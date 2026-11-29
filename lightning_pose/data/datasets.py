@@ -1066,11 +1066,10 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
             # triangulate keypoints (2D -> 3D)
             keypoints_3d = camgroup.triangulate_fast(keypoints_2d.copy())
 
-            # check number of properly triangulated points
-            valid_kps = np.sum(~(np.isnan(keypoints_3d).any(axis=1)))
-
-            # if fewer than 3 valid triangulated keypoints, cannot perform augmentation
-            if valid_kps < 3:
+            # Each image warp needs three observed points that also triangulated.
+            observed = np.isfinite(keypoints_2d).all(axis=2)
+            triangulated = np.isfinite(keypoints_3d).all(axis=1)
+            if ((observed & triangulated).sum(axis=1) < 3).any():
 
                 # keep 3d keypoints the same
                 keypoints_3d_aug = keypoints_3d.copy()
