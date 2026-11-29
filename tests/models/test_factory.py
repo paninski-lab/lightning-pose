@@ -55,6 +55,8 @@ class TestGetModel:
         torch.save({'state_dict': model.state_dict()}, ckpt_path)
 
         cfg_tmp.model.checkpoint = ckpt_path
+        # A fresh model with the original seed would match even if loading were skipped.
+        cfg_tmp.training.rng_seed_model_pt += 1
         loaded = self._build_model(cfg_tmp, base_dataset)
 
         for (k1, v1), (k2, v2) in zip(
