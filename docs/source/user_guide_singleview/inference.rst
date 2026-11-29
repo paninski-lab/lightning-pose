@@ -42,14 +42,17 @@ For the full list of options, see the CLI reference: :ref:`Predict <cli-predict>
 Inference on new images
 =======================
 
-Lightning pose also supports inference on images, as well 
-as computing pixel error against new labeled images. This is useful
-for evaluating a model on out-of-distribution data to see how well the
-model generalizes.
+For a single-view model, pass a PNG or JPEG file or a directory of images:
 
-Currently it's required to create a CSV file similar to
-the one used for training labeled frames. Once you have a CSV file,
-run: 
+.. code-block:: shell
+
+    litpose predict <model_dir> <image_directory> --skip_viz
+
+The CSV contains one row per filename in sorted order. Omit ``--skip_viz`` to also
+save a copy of each image with its predicted keypoints. Context models use neighboring
+numbered frames when available and repeat the center frame for missing neighbors.
+
+To compute pixel error against labeled images, supply a label CSV in training format:
 
 .. code-block:: shell
 
@@ -79,9 +82,9 @@ Image predictions are saved to:
 
     <model_dir>/
     └── image_preds/
-        └── <image_dirname | csv_filename | timestamp>/
+        └── <image_dirname | image_filename | csv_filename>/
             ├── predictions.csv
-            ├── predictions_<metric>.csv      (losses)
+            ├── predictions_<metric>.csv      (labeled CSV inputs)
             └── <image_filename>_labeled.png
 
 Inference on sample dataset

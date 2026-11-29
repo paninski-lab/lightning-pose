@@ -4,7 +4,11 @@ import argparse
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import numpy as np
+import pandas as pd
 import pytest
+from omegaconf import OmegaConf
+from PIL import Image
 
 from lightning_pose.cli.commands.predict import (
     _predict_multi_type,
@@ -405,6 +409,71 @@ class TestPredictMultiType:
         model.video_preds_dir.return_value = tmp_path / 'video_preds'
         return model
 
+    def test_parent_directory_output(self, tmp_path, mock_model, monkeypatch):
+        images = tmp_path / 'frames'
+        child = images / 'subdir'
+        child.mkdir(parents=True)
+        Image.new('RGB', (8, 8)).save(images / 'mouse.png')
+        monkeypatch.chdir(child)
+        with patch('lightning_pose.cli.commands.predict._predict_images') as predict:
+            _predict_multi_type(mock_model, Path('..'), skip_viz=True, skip_existing=False)
+        assert predict.call_args.args[2] == mock_model.image_preds_dir() / 'frames'
+
+    def test_predict_images_requires_keypoint_names(self, tmp_path, mock_model):
+        image = tmp_path / 'mouse.png'
+        Image.new('RGB', (8, 8)).save(image)
+        mock_model.cfg = OmegaConf.create({'data': {'keypoint_names': None}})
+        with pytest.raises(ValueError, match='keypoint_names'):
+            _predict_multi_type(mock_model, image, skip_viz=True, skip_existing=False)
+
+    @pytest.mark.parametrize('single_file', [False, True])
+    def test_predict_images(self, tmp_path, mock_model, single_file):
+        """Raw images produce one DLC row per file, in order, with optional annotations."""
+        frames = tmp_path / 'frames'
+        frames.mkdir()
+        for name, red in [('b.PNG', 20), ('a.png', 10)]:
+            Image.new('RGB', (12, 12), (red, 0, 0)).save(frames / name)
+        path = frames / 'a.png' if single_file else frames
+        mock_model.cfg = OmegaConf.create({
+            'model': {'model_type': 'heatmap'}, 'data': {'keypoint_names': ['nose']},
+            'eval': {'confidence_thresh_for_vid': 0.5},
+        })
+        mock_model.predict_frame.side_effect = lambda rgb: {
+            'keypoints': np.array([[rgb[0, 0, 0], 5]]), 'confidence': np.array([0.75]),
+        }
+
+        _predict_multi_type(mock_model, path, skip_viz=single_file, skip_existing=True)
+
+        output = mock_model.image_preds_dir() / path.name
+        df = pd.read_csv(output / 'predictions.csv', header=[0, 1, 2], index_col=0)
+        assert df.index.tolist() == (['a.png'] if single_file else ['a.png', 'b.PNG'])
+        assert df.columns.tolist() == [
+            ('heatmap_tracker', 'nose', coord) for coord in ['x', 'y', 'likelihood']
+        ]
+        expected = [[10, 5, .75]] if single_file else [[10, 5, .75], [20, 5, .75]]
+        np.testing.assert_allclose(df, expected)
+        if not single_file:
+            with Image.open(output / 'a.png_labeled.png') as labeled:
+                assert labeled.getpixel((10, 5)) != (10, 0, 0)
+        else:
+            assert not list(output.glob('*_labeled.png'))
+        _predict_multi_type(mock_model, path, skip_viz=single_file, skip_existing=True)
+        assert mock_model.predict_frame.call_count == len(df)
+
+    @pytest.mark.parametrize('name,expected', [
+        ('frame01.png', [10, 10, 20, 20, 20]), ('mouse.png', [30] * 5),
+    ])
+    def test_context_images(self, tmp_path, mock_model, name, expected):
+        for filename, value in [('frame00.png', 10), ('frame01.png', 20), ('mouse.png', 30)]:
+            Image.new('RGB', (8, 8), (value, 0, 0)).save(tmp_path / filename)
+        mock_model.cfg.model.model_type = 'heatmap_mhcrnn'
+        mock_model.cfg.data.keypoint_names = ['nose']
+        mock_model.predict_frame.return_value = {'keypoints': [[1, 2]], 'confidence': [.9]}
+
+        _predict_multi_type(mock_model, tmp_path / name, skip_viz=True, skip_existing=False)
+        stack = mock_model.predict_frame.call_args.args[0]
+        np.testing.assert_array_equal(stack[:, 0, 0, 0], expected)
+
     def test_csv_passes_bbox_file_when_bbox_dir_given(self, tmp_path, mock_model):
         """CSV input with bbox_dir passes <bbox_dir>/bbox.csv to predict_on_label_csv."""
         bbox_dir = tmp_path / 'bboxes'
@@ -466,6 +535,13 @@ class TestPredictMultiType:
         assert 'unsupported input type' in caplog.text
         assert '.avi' in caplog.text
         mock_model.predict_on_video_file.assert_not_called()
+
+    def test_directory_reports_unsupported_video(self, tmp_path, mock_model, caplog):
+        (tmp_path / 'example.avi').touch()
+        (tmp_path / 'example.mp4').touch()
+        _predict_multi_type(mock_model, tmp_path, skip_viz=True, skip_existing=True)
+        assert 'example.avi' in caplog.text
+        assert mock_model.predict_on_video_file.call_args.kwargs['video_file'].suffix == '.mp4'
 
 
 class TestPredictMultiTypeMultiView:
@@ -576,6 +652,15 @@ class TestHandle:
             anchor_keypoints='',
             detector_confidence_thresh=None,
         )
+
+    def test_duplicate_image_names(self, tmp_path, mock_model):
+        inputs = [tmp_path / session / 'frame.png' for session in ('day1', 'day2')]
+        args = self._make_args(tmp_path, inputs[0])
+        args.input_path = inputs
+        with patch('lightning_pose.api.Model.from_dir2', return_value=mock_model):
+            with pytest.raises(ValueError, match='share image_preds'):
+                handle(args)
+        mock_model.predict_frame.assert_not_called()
 
     def test_handle_threads_bbox_dir_to_predict_multi_type(self, tmp_path, mock_model):
         """handle() forwards args.bbox_dir to _predict_multi_type."""

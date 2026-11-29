@@ -38,7 +38,8 @@ run, without editing the model's config.yaml:
     litpose predict DATA_DIR/models/MODEL_NAME DATA_DIR/videos --batch_size 32
 
 This sets ``dali.base.predict.sequence_length`` (or ``dali.context.predict.sequence_length``
-for context models) for video inputs, and ``training.val_batch_size`` for CSV/image inputs.
+for context models) for video inputs, and ``training.val_batch_size`` for label CSV inputs.
+Raw PNG and JPEG inputs are processed one image at a time.
 
 For an existing model, by editing the config
 -----------------------------------------------

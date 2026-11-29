@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import textwrap
+from os.path import abspath
 from pathlib import Path
 from pprint import pformat
 from typing import TYPE_CHECKING, Any, get_args
@@ -24,6 +25,7 @@ _PRECISION_CHOICES = get_args(_Precision)
 _RUNTIME_CHOICES = get_args(_Runtime)
 _READER_CHOICES = get_args(_Reader)
 _ONNX_PRECISION_CHOICES = get_args(_OnnxPrecision)
+_IMAGE_SUFFIXES = ('.png', '.jpg', '.jpeg')
 
 
 def register_parser(subparsers: Any) -> argparse.ArgumentParser:
@@ -58,9 +60,9 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
 
             <model_dir>/
             └── image_preds/
-                └── <image_dirname | csv_filename | timestamp>/
+                └── <image_dirname | image_filename | csv_filename>/
                     ├── predictions.csv
-                    ├── predictions_<metric>.csv      (losses)
+                    ├── predictions_<metric>.csv      (labeled CSV inputs)
                     └── <image_filename>_labeled.png
         """
         ),
@@ -84,7 +86,7 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
             """\
             one or more  video files, image files, CSV files, or directories to run prediction on
 
-            * directories: iterates over videos or images in the directory
+            * directories: processes H.264 MP4 videos and (single-view models) PNG/JPEG images
             * CSV file: must be formatted as a label file. predicts on the frames and computes
                 pixel error against keypoint labels
             """
@@ -123,7 +125,8 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
             "override the batch size used during inference. For video inputs, sets "
             "dali.base.predict.sequence_length (or dali.context.predict.sequence_length "
             "for context models) -- the number of frames DALI loads per batch. For "
-            "CSV/image inputs, sets training.val_batch_size. Lower this if inference "
+            "label CSV inputs, sets training.val_batch_size. Raw images are processed "
+            "one at a time. Lower the batch size if inference "
             "runs out of GPU memory; raise it to speed up inference on a GPU with "
             "memory to spare. Equivalent to passing the corresponding --overrides "
             "KEY=VALUE by hand."
@@ -292,6 +295,8 @@ def handle(args: argparse.Namespace) -> None:
             bbox_dir=args.bbox_dir,
         )
     else:
+        if len(input_paths) > 1:
+            _check_image_output_names(input_paths)
         for p in input_paths:
             _predict_multi_type(
                 model, p, args.skip_viz, not args.overwrite,
@@ -406,6 +411,72 @@ def _predict_cropzoom(args: argparse.Namespace) -> None:
         )
 
 
+def _check_image_output_names(paths: list[Path]) -> None:
+    """Reject distinct image sources that would write the same predictions.csv."""
+    sources: dict[Path, Path] = {}
+    for path in paths:
+        if path.is_dir():
+            if not any(p.suffix.lower() in _IMAGE_SUFFIXES for p in path.iterdir() if p.is_file()):
+                continue
+        elif path.suffix.lower() not in _IMAGE_SUFFIXES:
+            continue
+        name = Path(abspath(path)).name
+        source = path.resolve()
+        previous = sources.setdefault(Path(name), source)
+        if previous != source:
+            raise ValueError(f'{previous} and {path} share image_preds/{name}. Rename one input.')
+
+
+def _predict_images(model: Model, images: list[Path], output: Path, skip_viz: bool) -> None:
+    """Predict on single-view images and save their coordinates in the usual DLC format."""
+    import re
+    from tempfile import TemporaryDirectory
+
+    import numpy as np
+    import pandas as pd
+    from PIL import Image, ImageDraw
+
+    from lightning_pose.utils.io import PREDICTIONS_CSV_NAME, get_context_img_paths
+    from lightning_pose.utils.predictions import _make_cmap, make_dlc_pandas_index
+
+    if model.cfg.data.get('keypoint_names') is None:
+        raise ValueError('must include `keypoint_names` field in cfg.data')
+    names = list(model.cfg.data.keypoint_names)
+    columns = make_dlc_pandas_index(model.cfg, names)
+    colors = _make_cmap(len(names), model.cfg.eval.get('colormap', 'cool')) if not skip_viz else []
+    context = model.cfg.model.model_type == 'heatmap_mhcrnn'
+    rows = []
+    output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output) as staging:
+        for image in images:
+            indexed = context and re.search(r'\d', image.stem)
+            paths = get_context_img_paths(image) if indexed else [image]
+            frames = []
+            for path in paths:
+                with Image.open(path if path.is_file() else image) as source:
+                    frames.append(np.asarray(source.convert('RGB')))
+            # An isolated image supplies its own missing neighbors, as in the labeled dataset.
+            if context and len(frames) == 1:
+                frames *= 5
+            pred = model.predict_frame(np.stack(frames) if context else frames[0])
+            points = np.column_stack((pred['keypoints'], pred['confidence']))
+            rows.append(points.ravel())
+            if not skip_viz:
+                labeled = Image.fromarray(frames[len(frames) // 2])
+                draw = ImageDraw.Draw(labeled)
+                threshold = model.cfg.eval.confidence_thresh_for_vid
+                for (x, y, confidence), color in zip(points, colors, strict=True):
+                    if confidence > threshold and np.isfinite([x, y]).all():
+                        draw.ellipse((x - 4, y - 4, x + 4, y + 4), fill=tuple(color.tolist()))
+                labeled.save(Path(staging) / f'{image.name}_labeled.png')
+        csv = Path(staging) / PREDICTIONS_CSV_NAME
+        pd.DataFrame(rows, index=pd.Index([p.name for p in images]), columns=columns).to_csv(csv)
+        # Publish the CSV last so an interrupted run can be retried.
+        for labeled_file in Path(staging).glob('*_labeled.png'):
+            labeled_file.replace(output / labeled_file.name)
+        csv.replace(output / csv.name)
+
+
 def _predict_multi_type(
     model: Model,
     path: Path,
@@ -431,19 +502,25 @@ def _predict_multi_type(
     from lightning_pose.utils.io_video import (
         bbox_csv_name,
         is_video_file,
-        list_video_files,
         prediction_csv_name,
     )
 
-    if path.is_dir():
-        image_files = [p for p in path.iterdir() if p.is_file() and p.suffix in [".png", ".jpg"]]
-        video_files = list_video_files(path)
-
-        if len(image_files) > 0:
-            raise NotImplementedError("Predicting on image dir.")
-
+    is_dir = path.is_dir()
+    if is_dir or path.suffix.lower() in _IMAGE_SUFFIXES:
+        files = sorted(p for p in path.iterdir() if p.is_file()) if is_dir else [path]
+        images = [p for p in files if p.suffix.lower() in _IMAGE_SUFFIXES]
+        if images:
+            if bbox_dir is not None:
+                raise ValueError('--bbox_dir with images requires a label CSV as input')
+            output = model.image_preds_dir() / Path(abspath(path)).name
+            if not (skip_existing and (output / PREDICTIONS_CSV_NAME).is_file()):
+                _predict_images(model, images, output, skip_viz)
+        if not is_dir:
+            return
         logger.info(f'processing directory {path}')
-        for p in video_files:
+        for p in files:
+            if p.suffix.lower() in (*_IMAGE_SUFFIXES, '.csv'):
+                continue
             _predict_multi_type(
                 model, p, skip_viz, skip_existing,
                 progress_file=progress_file,
@@ -476,14 +553,12 @@ def _predict_multi_type(
             csv_file=path,
             bbox_file=bbox_dir / BBOX_CSV_NAME if bbox_dir is not None else None,
         )
-    elif path.suffix in [".png", ".jpg"]:
-        raise NotImplementedError("Not yet implemented: predicting on image files.")
     else:
         logger.warning(
             f'skipping {path}: unsupported input type {path.suffix!r}. '
-            f'Supported inputs are .mp4 video files, directories of .mp4 videos, and .csv '
-            f'label files. Other video formats (e.g. .avi, .mov) must be converted to .mp4 '
-            f'(h.264 codec) first; see the FAQs on video formats.'
+            f'Supported inputs are .mp4 videos, PNG/JPEG images, directories of these files, '
+            f'and .csv label files. Convert other video formats (e.g. .avi, .mov) to H.264 MP4. '
+            f'See the FAQs on video formats.'
         )
 
 
