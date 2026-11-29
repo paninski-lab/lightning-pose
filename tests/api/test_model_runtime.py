@@ -9,6 +9,7 @@ import pytest
 import torch
 
 from lightning_pose.api import Model
+from lightning_pose.api.model_runtime import _build_onnx_forward
 from tests.api.model_helpers import _setup_test_model
 
 
@@ -901,6 +902,41 @@ class TestOnnxRuntimeUnit:
         session.run.assert_called_once()
         assert isinstance(result, torch.Tensor)
         assert result.shape == (1, 2, 4, 4)
+
+    @pytest.mark.parametrize(
+        'dtype,stride', [(torch.float16, 1), (torch.float32, 1), (torch.float16, 2)],
+    )
+    def test_cuda_binding_waits_for_input(self, monkeypatch, dtype, stride):
+        """ORT must see the decoder's writes and any subsequent FP16 copy in order."""
+        _, session = _fake_ort(input_type='tensor(float16)')
+        images = torch.arange(4, dtype=dtype)[::stride]
+        events = MagicMock()
+        contiguous = torch.Tensor.contiguous
+
+        def prepare(tensor):
+            result = contiguous(tensor)
+            events.prepared(result.data_ptr())
+            return result
+
+        monkeypatch.setattr(torch.Tensor, 'is_cuda', True)
+        monkeypatch.setattr(torch.Tensor, 'contiguous', prepare)
+        monkeypatch.setattr(torch.cuda, 'synchronize', events.decoder_ready)
+        monkeypatch.setattr(torch.cuda, 'current_stream', lambda device: events.stream)
+        events.cast.side_effect = images.to
+        monkeypatch.setattr(images, 'to', events.cast)
+        session.run_with_iobinding.side_effect = events.run
+        session.io_binding.return_value.copy_outputs_to_cpu.return_value = [np.ones(1)]
+
+        _build_onnx_forward(session)(images)
+
+        expected = ['decoder_ready', 'cast', 'prepared']
+        if dtype != torch.float16 or stride != 1:
+            expected.append('stream.synchronize')
+        assert [call[0] for call in events.mock_calls] == [*expected, 'run']
+        events.decoder_ready.assert_called_once_with(images.device)
+        bound = session.io_binding.return_value.bind_input.call_args.kwargs
+        events.prepared.assert_called_once_with(bound['buffer_ptr'])
+        assert bound['element_type'] == np.float16
 
     def test_onnx_forward_casts_input_to_export_dtype(self, tmp_path, mock_ckpt):
         """An fp16 export receives fp16 buffers, not hardcoded fp32."""
