@@ -60,6 +60,20 @@ class TestOptimizerNotImplementedError:
             raise OptimizerNotImplementedError('SGD')
 
 
+@pytest.mark.parametrize(
+    ('optimizer_params', 'expected_decay'),
+    [(None, 0.01), ({'weight_decay': 0.0}, 0.0), ({'weight_decay': 0.2}, 0.2)],
+)
+def test_adamw_weight_decay(optimizer_params: dict | None, expected_decay: float) -> None:
+    """AdamW honors explicit weight decay and keeps its default for old configs."""
+    model = BaseFeatureExtractor(
+        backbone='resnet18', pretrained=False,
+        optimizer='AdamW', optimizer_params=optimizer_params,
+    )
+    optimizer = model.configure_optimizers()['optimizer']
+    assert optimizer.param_groups[0]['weight_decay'] == expected_decay
+
+
 _TORCH_DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 BATCH_SIZE = 2
