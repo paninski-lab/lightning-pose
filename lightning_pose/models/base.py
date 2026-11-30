@@ -72,6 +72,7 @@ DEFAULT_LR_SCHEDULER_PARAMS = OmegaConf.create(
 DEFAULT_OPTIMIZER_PARAMS = OmegaConf.create(
     {
         "learning_rate": 1e-3,
+        "weight_decay": 0.01,
     }
 )
 
@@ -465,7 +466,10 @@ class BaseFeatureExtractor(LightningModule):
         if self.optimizer == "Adam":
             optimizer = optim.Adam(params, lr=self.optimizer_params.learning_rate)
         elif self.optimizer == "AdamW":
-            optimizer = optim.AdamW(params, lr=self.optimizer_params.learning_rate)
+            optimizer = optim.AdamW(
+                params, lr=self.optimizer_params.learning_rate,
+                weight_decay=self.optimizer_params.weight_decay,
+            )
         else:
             raise OptimizerNotImplementedError(self.optimizer)
 
