@@ -150,7 +150,9 @@ training:
   sampling_temperature: 2
   num_gpus: 1
   unfreezing_step: 3000
-  unfreeze_warmup_steps: 1000
+  # the backbone learning rate rises linearly (not x1.5 per step) over 1000 steps
+  unfreezing_ramp: linear
+  unfreezing_ramp_steps: 1000
   gradient_clip_val: 1.0
   # epoch length varies with temperature sampling, so schedules are step-based
   min_steps: 14000
@@ -158,7 +160,7 @@ training:
   log_every_n_steps: 10
   check_val_every_n_epoch: null
   val_check_interval: 250
-  rng_seed_data_pt: 2
+  rng_seed_data_pt: 0
   rng_seed_model_pt: 0
   optimizer: Adam
   optimizer_params:

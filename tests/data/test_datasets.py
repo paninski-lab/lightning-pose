@@ -1644,3 +1644,38 @@ class TestParseDatasetMetadata:
 
         with pytest.raises(ValueError, match='cannot parse dataset identity'):
             BaseTrackingDataset._parse_dataset_metadata(['labeled-data/a/img.png'], ['a'])
+
+
+class TestImgaugTransformFor:
+    """Test the method BaseTrackingDataset._imgaug_transform_for."""
+
+    @staticmethod
+    def _dataset(per_dataset: dict | None, dataset_ids: list[int] | None):
+        """Dataset shell with only the attributes the method reads (no CSV or images)."""
+        from lightning_pose.data.datasets import BaseTrackingDataset
+
+        dataset = object.__new__(BaseTrackingDataset)
+        dataset.imgaug_transform = 'global'  # type: ignore[assignment]
+        dataset.imgaug_transform_per_dataset = per_dataset
+        dataset.dataset_names = ['a', 'b', 'c'] if dataset_ids is not None else None
+        dataset.dataset_ids = (
+            torch.tensor(dataset_ids) if dataset_ids is not None else None
+        )
+        return dataset
+
+    def test_imgaug_transform_for_listed_dataset_uses_own_pipeline(self):
+        dataset = self._dataset({'b': 'pipeline_b'}, dataset_ids=[0, 1, 2])
+        assert dataset._imgaug_transform_for(1) == 'pipeline_b'
+
+    def test_imgaug_transform_for_unlisted_dataset_uses_global(self):
+        dataset = self._dataset({'b': 'pipeline_b'}, dataset_ids=[0, 1, 2])
+        assert dataset._imgaug_transform_for(0) == 'global'
+        assert dataset._imgaug_transform_for(2) == 'global'
+
+    def test_imgaug_transform_for_without_per_dataset_uses_global(self):
+        dataset = self._dataset(None, dataset_ids=[0, 1, 2])
+        assert dataset._imgaug_transform_for(1) == 'global'
+
+    def test_imgaug_transform_for_without_dataset_ids_uses_global(self):
+        dataset = self._dataset({'b': 'pipeline_b'}, dataset_ids=None)
+        assert dataset._imgaug_transform_for(0) == 'global'

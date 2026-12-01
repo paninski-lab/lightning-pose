@@ -7,6 +7,7 @@ import pytest
 import torch
 from lightning import LightningModule, Trainer
 from lightning.pytorch.callbacks import EarlyStopping, LearningRateMonitor, ModelCheckpoint
+from omegaconf import open_dict
 
 from lightning_pose.callbacks import (
     AnnealWeight,
@@ -805,12 +806,14 @@ class TestGetCallbacks:
         assert PatchMasking in types
 
 
-class TestUnfreezeBackboneLinearWarmup:
-    """Test the linear warmup_steps ramp of UnfreezeBackbone."""
+class TestUnfreezeBackboneLinearRamp:
+    """Test the linear ramp of UnfreezeBackbone."""
 
     def test_unfreeze_backbone_linear_warmup_ramp(self):
         from lightning_pose.callbacks import UnfreezeBackbone
-        cb = UnfreezeBackbone(unfreeze_step=100, warmup_steps=1000, initial_ratio=0.1)
+        cb = UnfreezeBackbone(
+            unfreeze_step=100, ramp='linear', ramp_steps=1000, initial_ratio=0.1,
+        )
         lr = 5e-5
         assert cb._get_backbone_lr(99, 0, lr) == 0.0
         assert cb._get_backbone_lr(100, 0, lr) == pytest.approx(0.1 * lr)
@@ -827,7 +830,34 @@ class TestUnfreezeBackboneLinearWarmup:
         lrs = [cb._get_backbone_lr(100 + k, 0, lr) for k in range(1, 7)]
         assert lrs[-1] == pytest.approx(lr)   # the stock ramp: full LR 6 steps after unfreezing
 
-    def test_unfreeze_backbone_warmup_steps_needs_step_mode(self):
+    def test_unfreeze_backbone_linear_ramp_needs_step_mode(self):
         from lightning_pose.callbacks import UnfreezeBackbone
         with pytest.raises(ValueError, match='needs unfreeze_step'):
-            UnfreezeBackbone(unfreeze_epoch=20, warmup_steps=1000)
+            UnfreezeBackbone(unfreeze_epoch=20, ramp='linear', ramp_steps=1000)
+
+    @pytest.mark.parametrize('ramp_steps', [None, 0])
+    def test_unfreeze_backbone_linear_ramp_needs_ramp_steps(self, ramp_steps):
+        from lightning_pose.callbacks import UnfreezeBackbone
+        with pytest.raises(ValueError, match='positive ramp_steps'):
+            UnfreezeBackbone(unfreeze_step=100, ramp='linear', ramp_steps=ramp_steps)
+
+    def test_unfreeze_backbone_geometric_rejects_ramp_steps(self):
+        from lightning_pose.callbacks import UnfreezeBackbone
+        with pytest.raises(ValueError, match="only used with ramp='linear'"):
+            UnfreezeBackbone(unfreeze_step=100, ramp_steps=1000)
+
+    def test_unfreeze_backbone_unknown_ramp(self):
+        from lightning_pose.callbacks import UnfreezeBackbone
+        with pytest.raises(ValueError, match='ramp must be'):
+            UnfreezeBackbone(unfreeze_step=100, ramp='cosine')  # type: ignore[arg-type]
+
+    def test_get_callbacks_linear_ramp_from_config(self, cfg):
+        cfg_tmp = copy.deepcopy(cfg)
+        with open_dict(cfg_tmp):
+            cfg_tmp.training.pop('unfreezing_epoch', None)
+            cfg_tmp.training.unfreezing_step = 100
+            cfg_tmp.training.unfreezing_ramp = 'linear'
+            cfg_tmp.training.unfreezing_ramp_steps = 50
+        callbacks = get_callbacks(cfg_tmp)
+        unfreeze = next(cb for cb in callbacks if isinstance(cb, UnfreezeBackbone))
+        assert (unfreeze.ramp, unfreeze.ramp_steps) == ('linear', 50)

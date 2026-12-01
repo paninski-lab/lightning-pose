@@ -192,6 +192,8 @@ class ModelConfig:
           :meth:`_validate_steps_vs_epochs`).
         - Temperature sampling is configured consistently (delegates to
           :meth:`_validate_sampling_temperature`).
+        - The backbone unfreezing ramp is configured consistently (delegates to
+          :meth:`_validate_unfreezing_ramp`).
 
         Raises:
             AssertionError: if any check fails.
@@ -228,6 +230,35 @@ class ModelConfig:
 
         self._validate_steps_vs_epochs()
         self._validate_sampling_temperature()
+        self._validate_unfreezing_ramp()
+
+    def _validate_unfreezing_ramp(self) -> None:
+        """Validate ``training.unfreezing_ramp`` and ``training.unfreezing_ramp_steps``.
+
+        The default ``geometric`` ramp takes no length. The ``linear`` ramp needs a positive
+        ``unfreezing_ramp_steps`` and a step-based schedule (``unfreezing_step``).
+
+        Raises:
+            AssertionError: if any requirement is not met.
+        """
+        ramp = self.cfg.training.get('unfreezing_ramp', 'geometric')
+        ramp_steps = self.cfg.training.get('unfreezing_ramp_steps')
+        assert ramp in ('geometric', 'linear'), (
+            f"training.unfreezing_ramp must be 'geometric' or 'linear', got '{ramp}'"
+        )
+        if ramp == 'linear':
+            assert 'unfreezing_step' in self.cfg.training, (
+                "training.unfreezing_ramp='linear' requires a step-based schedule "
+                '(training.unfreezing_step)'
+            )
+            assert ramp_steps is not None and ramp_steps > 0, (
+                "training.unfreezing_ramp='linear' requires a positive "
+                'training.unfreezing_ramp_steps'
+            )
+        else:
+            assert ramp_steps is None, (
+                "training.unfreezing_ramp_steps is only used with unfreezing_ramp='linear'"
+            )
 
     def _validate_sampling_temperature(self) -> None:
         """Validate ``training.sampling_temperature`` (multi-dataset temperature sampling).

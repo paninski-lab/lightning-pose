@@ -147,6 +147,16 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         self.bbox_path = bbox_path
         self.header_rows = header_rows
         self.do_context = do_context
+        # validate before touching any pipeline, so a bad mapping leaves them unmodified
+        if imgaug_transform_per_dataset is not None:
+            if dataset_names is None:
+                raise ValueError('imgaug_transform_per_dataset requires dataset_names')
+            unknown = set(imgaug_transform_per_dataset) - set(dataset_names)
+            if unknown:
+                raise ValueError(
+                    f'imgaug_transform_per_dataset names {sorted(unknown)} not present in '
+                    f'dataset_names {list(dataset_names)}'
+                )
         if resize:
             assert imgaug_transform is not None
             imgaug_transform.add(iaa.Resize({
@@ -160,15 +170,6 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
                         "width": image_resize_width,
                     }))
         self.imgaug_transform = imgaug_transform
-        if imgaug_transform_per_dataset is not None:
-            if dataset_names is None:
-                raise ValueError('imgaug_transform_per_dataset requires dataset_names')
-            unknown = set(imgaug_transform_per_dataset) - set(dataset_names)
-            if unknown:
-                raise ValueError(
-                    f'imgaug_transform_per_dataset names {sorted(unknown)} not present in '
-                    f'dataset_names {list(dataset_names)}'
-                )
         self.imgaug_transform_per_dataset = imgaug_transform_per_dataset
 
         # load csv data

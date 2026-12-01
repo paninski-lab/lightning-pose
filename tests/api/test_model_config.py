@@ -350,6 +350,48 @@ class TestValidateSamplingTemperature:
         _mc(cfg)._validate_sampling_temperature()
 
 
+class TestValidateUnfreezingRamp:
+    """Test ModelConfig._validate_unfreezing_ramp."""
+
+    @staticmethod
+    def _step_cfg(ramp: str | None, ramp_steps: int | None) -> dict:
+        cfg = _singleview_cfg_dict()
+        t = cfg['training']
+        for key in ('unfreezing_epoch', 'min_epochs', 'max_epochs'):
+            del t[key]
+        t.update({'unfreezing_step': 600, 'min_steps': 9000, 'max_steps': 9000})
+        t['lr_scheduler_params'] = {'multisteplr': {'milestone_steps': [4500], 'gamma': 0.5}}
+        if ramp is not None:
+            t['unfreezing_ramp'] = ramp
+        if ramp_steps is not None:
+            t['unfreezing_ramp_steps'] = ramp_steps
+        return cfg
+
+    @pytest.mark.parametrize(
+        'ramp,ramp_steps', [(None, None), ('geometric', None), ('linear', 500)],
+    )
+    def test_validate_unfreezing_ramp_valid(self, ramp, ramp_steps):
+        _mc(self._step_cfg(ramp, ramp_steps))._validate_unfreezing_ramp()
+
+    def test_validate_unfreezing_ramp_unknown(self):
+        with pytest.raises(AssertionError, match="'geometric' or 'linear'"):
+            _mc(self._step_cfg('cosine', None))._validate_unfreezing_ramp()
+
+    def test_validate_unfreezing_ramp_linear_needs_steps(self):
+        with pytest.raises(AssertionError, match='positive'):
+            _mc(self._step_cfg('linear', None))._validate_unfreezing_ramp()
+
+    def test_validate_unfreezing_ramp_linear_needs_step_schedule(self):
+        cfg = _singleview_cfg_dict()  # epoch-based
+        cfg['training'].update({'unfreezing_ramp': 'linear', 'unfreezing_ramp_steps': 500})
+        with pytest.raises(AssertionError, match='step-based'):
+            _mc(cfg)._validate_unfreezing_ramp()
+
+    def test_validate_unfreezing_ramp_geometric_rejects_steps(self):
+        with pytest.raises(AssertionError, match='only used with'):
+            _mc(self._step_cfg(None, 500))._validate_unfreezing_ramp()
+
+
 class TestValidateModel:
     """Test ModelConfig._validate_model."""
 

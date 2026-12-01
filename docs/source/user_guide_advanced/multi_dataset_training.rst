@@ -60,12 +60,16 @@ Model and optimization
      - (unset)
      - Learning-rate milestones in optimizer steps, applied every step (no rounding to
        epochs). Explicit epoch ``milestones`` keep their epoch behaviour.
-   * - ``training.unfreeze_warmup_steps``
+   * - ``training.unfreezing_ramp``
+     - ``geometric``
+     - How the backbone learning rate rises from 10 % to 100 % after ``training.unfreezing_step``.
+       ``geometric`` (stock) multiplies it by 1.5 every step, reaching the full rate about 6
+       steps after unfreezing, which can make ViT-B runs collapse at that step. ``linear`` raises
+       it evenly over ``training.unfreezing_ramp_steps`` steps; it needs ``unfreezing_step``.
+   * - ``training.unfreezing_ramp_steps``
      - ``null``
-     - With ``training.unfreezing_step``: after unfreezing, the backbone learning rate rises
-       linearly from 10 % to 100 % over this many steps. The stock ramp (x1.5 per step)
-       reaches the full rate about 6 steps after unfreezing, which can make ViT-B runs
-       collapse at that step.
+     - Length of the linear ramp in steps. Required with ``unfreezing_ramp: linear`` and not
+       allowed with ``geometric``.
    * - ``training.gradient_clip_val``
      - ``null``
      - Clip the global gradient norm to this value.

@@ -251,6 +251,19 @@ class TestGetDataModule:
         with pytest.raises(RuntimeError, match='requires an NVIDIA GPU with CUDA'):
             get_data_module(cfg, heatmap_dataset, video_dir='/fake/videos')
 
+    @pytest.mark.parametrize('temperature', [2, 'inf'])
+    def test_get_data_module_unsupervised_sampling_temperature_raises(
+        self, cfg, heatmap_dataset, mocker, temperature,
+    ):
+        """temperature sampling is supervised-only: the unlabeled loader has no dataset ids."""
+        cfg = self._unsupervised_multi_gpu_cfg(cfg)
+        cfg.training.sampling_temperature = temperature
+        mocker.patch('lightning_pose.utils.device.require_cuda_for_semi_supervised')
+        with pytest.raises(
+            NotImplementedError, match='sampling_temperature is not supported for semi-supervised',
+        ):
+            get_data_module(cfg, heatmap_dataset, video_dir='/fake/videos')
+
     @pytest.mark.parametrize('video_dir', [None, 'missing'])
     def test_get_data_module_unsupervised_raises_without_videos(
         self, cfg, heatmap_dataset, tmp_path, mocker, video_dir,
@@ -476,6 +489,19 @@ class TestGetDataset:
 
 class TestGetDatasetMultiDatasetGuards:
     """Test that get_dataset rejects the multi-dataset options for multiview models."""
+
+    def test_get_dataset_multiview_per_dataset_zoom_raises(
+        self, cfg_multiview, imgaug_transform, toy_mdata_dir,
+    ):
+        cfg_tmp = copy.deepcopy(cfg_multiview)
+        OmegaConf.set_struct(cfg_tmp, False)
+        # names must be valid for the zoom mapping to be built before the multiview check
+        cfg_tmp.data.dataset_names = ['a']
+        cfg_tmp.training.imgaug_per_dataset_zoom = {'a': 0.5}
+        with pytest.raises(
+            NotImplementedError, match='imgaug_per_dataset_zoom is not supported for multiview',
+        ):
+            get_dataset(cfg_tmp, data_dir=toy_mdata_dir, imgaug_transform=imgaug_transform)
 
     def test_get_dataset_multiview_dataset_names_raises(
         self, cfg_multiview, imgaug_transform, toy_mdata_dir,
