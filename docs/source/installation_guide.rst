@@ -12,6 +12,73 @@ Install on your operating system
 
 .. tab-set::
 
+   .. tab-item:: Linux / WSL2
+      :selected:
+
+      .. rubric:: What to expect
+
+      * All features, with an NVIDIA GPU and a driver supporting CUDA 12.0 or higher.
+      * Without an NVIDIA GPU: CPU only, and no semi-supervised training.
+      * On Windows, first `install WSL2 <https://learn.microsoft.com/en-us/windows/wsl/install>`_,
+        then run the commands below in the WSL terminal.
+
+      .. rubric:: 1. Install FFmpeg
+
+      .. code-block:: bash
+
+         # Ubuntu/WSL
+         sudo apt update && sudo apt install ffmpeg
+
+         # Verify installation
+         ffmpeg -version
+
+      .. rubric:: 2. Check the NVIDIA driver
+
+      .. code-block:: bash
+
+         nvidia-smi
+
+      The output should display a table showing your GPU model, Driver Version, and CUDA Version.
+
+      .. rubric:: 3. Create a conda environment
+
+      If you don't already have ``conda``, download and install it from
+      `here <https://conda-forge.org/download/>`_.
+
+      .. code-block:: bash
+
+         conda create -n lp python=3.12
+         conda activate lp
+
+      .. rubric:: 4. Install Lightning Pose
+
+      .. code-block:: bash
+
+         pip install lightning-pose lightning-pose-app
+
+   .. tab-item:: macOS
+
+      .. rubric:: What to expect
+
+      * Good for labeling and reviewing. Tested on Apple silicon.
+      * Training and prediction run on the CPU only, so training full models is very slow.
+      * No semi-supervised training: it requires an NVIDIA GPU and NVIDIA DALI.
+
+      .. rubric:: 1. Create a conda environment with FFmpeg
+
+      Install `Miniforge <https://conda-forge.org/download/>`_, open a new terminal, and run:
+
+      .. code-block:: bash
+
+         conda create -n lp -c conda-forge python=3.12 ffmpeg
+         conda activate lp
+
+      .. rubric:: 2. Install Lightning Pose
+
+      .. code-block:: bash
+
+         pip install lightning-pose lightning-pose-app
+
    .. tab-item:: Windows
 
       .. rubric:: What to expect
@@ -58,73 +125,6 @@ Install on your operating system
          if not exist tmp mkdir tmp
          set PYTHONUTF8=1
          litpose run_app
-
-   .. tab-item:: macOS
-
-      .. rubric:: What to expect
-
-      * Good for labeling and reviewing. Tested on Apple silicon.
-      * Training and prediction run on the CPU only, so training full models is very slow.
-      * No semi-supervised training: it requires an NVIDIA GPU and NVIDIA DALI.
-
-      .. rubric:: 1. Create a conda environment with FFmpeg
-
-      Install `Miniforge <https://conda-forge.org/download/>`_, open a new terminal, and run:
-
-      .. code-block:: bash
-
-         conda create -n lp -c conda-forge python=3.12 ffmpeg
-         conda activate lp
-
-      .. rubric:: 2. Install Lightning Pose
-
-      .. code-block:: bash
-
-         pip install lightning-pose lightning-pose-app
-
-   .. tab-item:: Linux / WSL2
-      :selected:
-
-      .. rubric:: What to expect
-
-      * All features, with an NVIDIA GPU and a driver supporting CUDA 12.0 or higher.
-      * Without an NVIDIA GPU: CPU only, and no semi-supervised training.
-      * On Windows, first `install WSL2 <https://learn.microsoft.com/en-us/windows/wsl/install>`_,
-        then run the commands below in the WSL terminal.
-
-      .. rubric:: 1. Install FFmpeg
-
-      .. code-block:: bash
-
-         # Ubuntu/WSL
-         sudo apt update && sudo apt install ffmpeg
-
-         # Verify installation
-         ffmpeg -version
-
-      .. rubric:: 2. Check the NVIDIA driver
-
-      .. code-block:: bash
-
-         nvidia-smi
-
-      The output should display a table showing your GPU model, Driver Version, and CUDA Version.
-
-      .. rubric:: 3. Create a conda environment
-
-      If you don't already have ``conda``, download and install it from
-      `here <https://conda-forge.org/download/>`_.
-
-      .. code-block:: bash
-
-         conda create -n lp python=3.12
-         conda activate lp
-
-      .. rubric:: 4. Install Lightning Pose
-
-      .. code-block:: bash
-
-         pip install lightning-pose lightning-pose-app
 
 .. tip::
 
