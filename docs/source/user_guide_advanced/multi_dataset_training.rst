@@ -98,29 +98,16 @@ Both options assume ``model.checkpoint`` points at the model being fine-tuned.
        (``all``), restricted to ``keypoints`` if given. ``conf_power > 0`` weights each term
        by the frozen model's heatmap peak. Labeled frames; single-view heatmap models.
 
-Example
-=======
+Example configs
+===============
 
-The settings of the head-fixed mouse model (ViT-B DINOv3 at 384 px; the per-dataset zoom ranges
-bring every source to the corpus's smallest and largest apparent scales):
+Complete, working configs for the head-fixed mouse model (ViT-B DINOv3 at 384 px) live in
+`scripts/configs/mighty-mouse/ <https://github.com/paninski-lab/lightning-pose/tree/main/scripts/configs/mighty-mouse>`_:
 
-.. code-block:: yaml
+* ``config_mighty-mouse.yaml``: train the base model on a corpus merged from 14 datasets
+  (stratified split, temperature sampling, per-dataset zoom, nonlinear head, unfreeze warm-up).
+* ``config_mighty-mouse_finetune.yaml``: fine-tune that model on a new dataset with LoRA and the
+  anchor loss.
 
-    data:
-      image_resize_dims: {height: 384, width: 384}
-      dataset_names: [facemap, ibl, kondo, ...]
-    model:
-      backbone: vitb_dinov3
-      head: heatmap_cnn_nonlinear
-    training:
-      sampling_temperature: 2
-      imgaug_hflip: true
-      imgaug_per_dataset_zoom: {facemap: [-0.15, 2.0], ibl: [-0.4, 0.15], ...}
-      unfreezing_step: 3000
-      unfreeze_warmup_steps: 1000
-      gradient_clip_val: 1.0
-      min_steps: 14000
-      max_steps: 14000
-      lr_scheduler_params:
-        multisteplr:
-          milestone_steps: [6000, 8000, 10000]
+These files are the reference for every option above, including values; edit the paths
+(``data.data_dir``, ``data.csv_file``, ``model.checkpoint``) before use.

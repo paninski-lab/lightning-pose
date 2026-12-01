@@ -1,0 +1,186 @@
+# Mighty Mouse fine-tuning: adapt the base model (`config_mighty-mouse.yaml`) to a new dataset
+# with LoRA adapters on the backbone, while an anchor loss keeps the keypoints the new dataset
+# does not label close to the base model's predictions. Shown for the ibl dataset.
+# For field descriptions see `config_default.yaml` in this directory; the fine-tuning options
+# are described in docs/source/user_guide_advanced/multi_dataset_training.rst.
+#
+# Set `data.data_dir` / `data.csv_file` to the new dataset, and `model.checkpoint` to the base
+# model's checkpoint. `data.keypoint_names` must be the base model's keypoints.
+
+data:
+  image_resize_dims:
+    height: 384
+    width: 384
+  data_dir: /path/to/head-fixed-v14
+  video_dir: ${data.data_dir}/videos
+  csv_file: CollectedData_ibl_train.csv
+  num_keypoints: 42
+  keypoint_names:
+    - eye_back_left
+    - eye_back_right
+    - eye_bottom_left
+    - eye_bottom_right
+    - eye_front_left
+    - eye_front_right
+    - eye_top_left
+    - eye_top_right
+    - pupil_center_left
+    - pupil_center_right
+    - upperlip_right
+    - upperlip_left
+    - tongue_end_right
+    - tongue_end_left
+    - nose_tip
+    - nose_top
+    - nose_bottom
+    - mouth
+    - lowerlip
+    - tongue_tip
+    - pad_top_left
+    - pad_top_right
+    - pad_side_left
+    - pad_side_right
+    - ear_top_left
+    - ear_top_right
+    - ear_tip_left
+    - ear_tip_right
+    - ear_bottom_left
+    - ear_bottom_right
+    - ear_base_left
+    - ear_base_right
+    - wrist_left
+    - wrist_right
+    - d1_tip_left
+    - d1_tip_right
+    - d2_tip_left
+    - d2_tip_right
+    - d3_tip_left
+    - d3_tip_right
+    - d4_tip_left
+    - d4_tip_right
+  columns_for_singleview_pca: null
+
+training:
+  imgaug: dlc
+  imgaug_hflip: true
+  train_batch_size: 32
+  val_batch_size: 64
+  test_batch_size: 64
+  train_prob: 0.95
+  val_prob: 0.05
+  train_frames: 1
+  num_gpus: 1
+  unfreezing_step: 1
+  min_steps: 6000
+  max_steps: 6000
+  log_every_n_steps: 10
+  check_val_every_n_epoch: null
+  val_check_interval: 250
+  rng_seed_data_pt: 0
+  rng_seed_model_pt: 0
+  optimizer: Adam
+  optimizer_params:
+    learning_rate: 5.0e-04
+  lr_scheduler: multisteplr
+  lr_scheduler_params:
+    multisteplr:
+      milestone_steps: [3000]
+      gamma: 0.5
+
+model:
+  losses_to_use: []
+  backbone: vitb_dinov3
+  model_type: heatmap
+  heatmap_loss_type: mse
+  head: heatmap_cnn_nonlinear
+  model_name: mighty-mouse-finetune
+  # the base model being fine-tuned (also the frozen anchor teacher)
+  checkpoint: /path/to/mighty-mouse/checkpoints/best.ckpt
+  lora:
+    rank: 64
+    alpha: 128
+    lr: 2.0e-04
+  anchor:
+    weight: 1.0
+    mode: unlabeled
+    conf_power: 1
+    # keypoints the base model was trained on
+    keypoints:
+      - d1_tip_left
+      - d1_tip_right
+      - d2_tip_left
+      - d2_tip_right
+      - d3_tip_left
+      - d3_tip_right
+      - d4_tip_left
+      - d4_tip_right
+      - ear_base_left
+      - ear_base_right
+      - ear_bottom_left
+      - ear_bottom_right
+      - ear_tip_left
+      - ear_tip_right
+      - ear_top_left
+      - ear_top_right
+      - eye_back_left
+      - eye_back_right
+      - eye_bottom_left
+      - eye_bottom_right
+      - eye_front_left
+      - eye_front_right
+      - eye_top_left
+      - eye_top_right
+      - lowerlip
+      - mouth
+      - nose_bottom
+      - nose_tip
+      - nose_top
+      - pad_side_left
+      - pad_side_right
+      - pad_top_left
+      - pad_top_right
+      - pupil_center_left
+      - pupil_center_right
+      - tongue_tip
+      - upperlip_left
+      - upperlip_right
+      - wrist_left
+      - wrist_right
+
+dali:
+  general:
+    seed: 123456
+  base:
+    train:
+      sequence_length: 32
+    predict:
+      sequence_length: 64
+  context:
+    train:
+      batch_size: 16
+    predict:
+      sequence_length: 64
+
+losses:
+  pca_singleview:
+    log_weight: 10.7
+    components_to_keep: 0.99
+    epsilon: null
+  temporal:
+    log_weight: 10.7
+    epsilon: 10.0
+    prob_threshold: 0.05
+
+eval:
+  predict_vids_after_training: false
+  save_vids_after_training: false
+  test_videos_directory: ${data.data_dir}/videos
+  confidence_thresh_for_vid: 0.9
+
+callbacks:
+  anneal_weight:
+    attr_name: total_unsupervised_importance
+    init_val: 0.0
+    increase_factor: 0.01
+    final_val: 1.0
+    freeze_until_epoch: 60

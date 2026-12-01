@@ -1,0 +1,216 @@
+# Mighty Mouse base model: one head-fixed mouse keypoint model trained on a corpus merged from
+# 14 labeled datasets (ViT-B DINOv3, 384x384 input, nonlinear heatmap head).
+# For field descriptions see `config_default.yaml` in this directory; the multi-dataset options
+# are described in docs/source/user_guide_advanced/multi_dataset_training.rst.
+#
+# Set `data.data_dir` to the merged project directory, and `data.csv_file` to its merged label
+# CSV, whose image paths have the form `labeled-data/<dataset>/<session>/<frame>`.
+# Fine-tune the resulting model on a new dataset with `config_mighty-mouse_finetune.yaml`.
+
+data:
+  image_resize_dims:
+    height: 384
+    width: 384
+  data_dir: /path/to/head-fixed-v14
+  video_dir: ${data.data_dir}/videos
+  csv_file: CollectedData_merged_train.csv
+  # ordered registry of source datasets; every image path must name one of them
+  dataset_names:
+    - facemap
+    - ibl
+    - cheese-2d
+    - cazettes-side
+    - kondo
+    - hantman-mv
+    - cheese-3d
+    - kaufman
+    - aind-vbn-body
+    - aind-vbn-face
+    - cavelli
+    - tyssowski
+    - kaufman-water
+    - murphy-1
+  num_keypoints: 42
+  keypoint_names:
+    - eye_back_left
+    - eye_back_right
+    - eye_bottom_left
+    - eye_bottom_right
+    - eye_front_left
+    - eye_front_right
+    - eye_top_left
+    - eye_top_right
+    - pupil_center_left
+    - pupil_center_right
+    - upperlip_right
+    - upperlip_left
+    - tongue_end_right
+    - tongue_end_left
+    - nose_tip
+    - nose_top
+    - nose_bottom
+    - mouth
+    - lowerlip
+    - tongue_tip
+    - pad_top_left
+    - pad_top_right
+    - pad_side_left
+    - pad_side_right
+    - ear_top_left
+    - ear_top_right
+    - ear_tip_left
+    - ear_tip_right
+    - ear_bottom_left
+    - ear_bottom_right
+    - ear_base_left
+    - ear_base_right
+    - wrist_left
+    - wrist_right
+    - d1_tip_left
+    - d1_tip_right
+    - d2_tip_left
+    - d2_tip_right
+    - d3_tip_left
+    - d3_tip_right
+    - d4_tip_left
+    - d4_tip_right
+  columns_for_singleview_pca: null
+
+training:
+  imgaug:
+    Rotate:
+      p: 0.4
+      kwargs:
+        rotate: [-25, 25]
+    MotionBlur:
+      p: 0.5
+      kwargs:
+        k: 5
+        angle: [-90, 90]
+    CoarseDropout:
+      p: 0.5
+      kwargs:
+        p: 0.02
+        size_percent: 0.3
+        per_channel: 0.5
+    CoarseSalt:
+      p: 0.5
+      kwargs:
+        p: 0.01
+        size_percent: [0.05, 0.1]
+    CoarsePepper:
+      p: 0.5
+      kwargs:
+        p: 0.01
+        size_percent: [0.05, 0.1]
+    ElasticTransformation:
+      p: 0.5
+      kwargs:
+        alpha: [0, 10]
+        sigma: 5
+    AllChannelsHistogramEqualization:
+      p: 0.1
+    AllChannelsCLAHE:
+      p: 0.1
+    Emboss:
+      p: 0.1
+      kwargs:
+        alpha: [0, 0.5]
+        strength: [0.5, 1.5]
+    CropAndPad:
+      p: 0.4
+      kwargs:
+        percent: [-0.15, 0.15]
+        keep_size: true
+  # per-dataset CropAndPad range [lower, upper] (negative = zoom in, positive = zoom out)
+  # that brings every source dataset to the corpus's smallest and largest apparent scales
+  imgaug_per_dataset_zoom:
+    facemap: [-0.15, 2.0]
+    cheese-2d: [-0.25, 1.0]
+    kondo: [-0.33, 0.5]
+    cazettes-side: [-0.375, 0.25]
+    ibl: [-0.4, 0.15]
+    hantman-mv: [-0.4, 0.15]
+    cheese-3d: [-0.25, 1.0]
+    kaufman: [-0.4, 0.15]
+    aind-vbn-body: [-0.4, 0.15]
+    aind-vbn-face: [-0.4, 0.15]
+    cavelli: [-0.4, 0.15]
+    tyssowski: [-0.4, 0.15]
+    kaufman-water: [-0.4, 0.15]
+    murphy-1: [-0.4, 0.15]
+  imgaug_hflip: true
+  train_batch_size: 32
+  val_batch_size: 64
+  test_batch_size: 64
+  train_prob: 0.95
+  val_prob: 0.05
+  train_frames: 1
+  # supervision share of dataset d proportional to (frames x labeled keypoints)^(1/T)
+  sampling_temperature: 2
+  num_gpus: 1
+  unfreezing_step: 3000
+  unfreeze_warmup_steps: 1000
+  gradient_clip_val: 1.0
+  # epoch length varies with temperature sampling, so schedules are step-based
+  min_steps: 14000
+  max_steps: 14000
+  log_every_n_steps: 10
+  check_val_every_n_epoch: null
+  val_check_interval: 250
+  rng_seed_data_pt: 2
+  rng_seed_model_pt: 0
+  optimizer: Adam
+  optimizer_params:
+    learning_rate: 5.0e-05
+  lr_scheduler: multisteplr
+  lr_scheduler_params:
+    multisteplr:
+      milestone_steps: [6000, 8000, 10000]
+      gamma: 0.5
+
+model:
+  losses_to_use: []
+  backbone: vitb_dinov3
+  model_type: heatmap
+  heatmap_loss_type: mse
+  head: heatmap_cnn_nonlinear
+  model_name: mighty-mouse
+
+dali:
+  general:
+    seed: 123456
+  base:
+    train:
+      sequence_length: 32
+    predict:
+      sequence_length: 64
+  context:
+    train:
+      batch_size: 16
+    predict:
+      sequence_length: 64
+
+losses:
+  pca_singleview:
+    log_weight: 10.7
+    components_to_keep: 0.99
+    epsilon: null
+  temporal:
+    log_weight: 10.7
+    epsilon: 10.0
+    prob_threshold: 0.05
+
+eval:
+  predict_vids_after_training: false
+  save_vids_after_training: false
+  test_videos_directory: ${data.data_dir}/videos
+  confidence_thresh_for_vid: 0.9
+
+callbacks:
+  anneal_weight:
+    attr_name: total_unsupervised_importance
+    init_val: 0.0
+    increase_factor: 0.01
+    final_val: 1.0
+    freeze_until_epoch: 60
