@@ -70,6 +70,7 @@ class HeatmapNonlinearHead(HeatmapHead):
         readout = nn.Conv2d(hidden_channels, out_channels, kernel_size=1)
         # same small init as the transposed convolutions of the linear head
         nn.init.xavier_uniform_(readout.weight, gain=0.01)
+        assert readout.bias is not None  # bias=True is the Conv2d default
         nn.init.zeros_(readout.bias)
         self.upsampling_layers = nn.Sequential(
             *self.upsampling_layers,

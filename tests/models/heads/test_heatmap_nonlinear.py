@@ -59,6 +59,7 @@ class TestHeatmapNonlinearHead:
     def test_nonlinear_head_init(self):
         head = self._head(hidden_channels=32)
         readout = list(head.upsampling_layers)[-1]
+        assert isinstance(readout, torch.nn.Conv2d) and readout.bias is not None
         assert torch.count_nonzero(readout.bias) == 0
         # small init, like the transposed convolutions of the linear head
         assert readout.weight.abs().max() < 0.1

@@ -1063,6 +1063,17 @@ class TestTensorRTRuntimeUnit:
         assert "fp32" in onnx_call.args[0]
 
 
+def _stand_in_projection(model: torch.nn.Module):
+    """Return the LoRA-wrapped ``q_proj`` that the tests attach to the backbone."""
+    from lightning_pose.models.backbones.lora import LoRALinear
+
+    backbone = model.backbone
+    assert isinstance(backbone, torch.nn.Module)
+    projection = backbone.get_submodule('q_proj')
+    assert isinstance(projection, LoRALinear)
+    return projection
+
+
 class TestLoadModelFromCheckpointLora:
     """Test the LoRA handling of load_model_from_checkpoint."""
 
@@ -1073,11 +1084,11 @@ class TestLoadModelFromCheckpointLora:
         from lightning_pose.models.heatmap_tracker import HeatmapTracker
 
         model = HeatmapTracker(num_keypoints=2, backbone='resnet18', pretrained=False)
-        model.backbone.q_proj = torch.nn.Linear(4, 4)
+        model.backbone.add_module('q_proj', torch.nn.Linear(4, 4))
         if with_lora:
             apply_lora(model.backbone, targets=['q_proj'], rank=2, alpha=4, freeze_rest=False)
             with torch.no_grad():
-                model.backbone.q_proj.lora_B.fill_(0.5)
+                _stand_in_projection(model).lora_B.fill_(0.5)
         path = tmp_path / 'model.ckpt'
         torch.save(
             {
@@ -1109,7 +1120,7 @@ class TestLoadModelFromCheckpointLora:
         from lightning_pose.models.backbones import lora
 
         def apply_to_stand_in(module, lora_cfg):
-            module.q_proj = torch.nn.Linear(4, 4)
+            module.add_module('q_proj', torch.nn.Linear(4, 4))
             return lora.apply_lora(
                 module,
                 targets=list(lora_cfg.targets),
@@ -1126,7 +1137,7 @@ class TestLoadModelFromCheckpointLora:
     def test_adapters_load_without_unexpected_key_warning(self, cfg, tmp_path, recwarn):
         path = self._checkpoint(tmp_path, with_lora=True)
         model = self._load(self._cfg(cfg, with_lora=True), path)
-        assert torch.all(model.backbone.q_proj.lora_B == 0.5)
+        assert bool((_stand_in_projection(model).lora_B == 0.5).all())
         assert not any('lora_' in str(w.message) for w in recwarn)
 
     def test_adapters_without_config_raise(self, cfg, tmp_path):

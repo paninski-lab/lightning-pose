@@ -30,6 +30,7 @@ own ``__call__`` signature, so neither list needs manual upkeep.
 
 from __future__ import annotations
 
+import copy
 import inspect
 import logging
 from collections import OrderedDict
