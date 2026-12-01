@@ -3,17 +3,20 @@ import filecmp
 import json
 import shutil
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
+import cv2
 import numpy as np
 import pandas as pd
 import pytest
+from moviepy import ImageSequenceClip, VideoClip, VideoFileClip
 from omegaconf import OmegaConf
 from PIL import Image
 
 from lightning_pose.utils.cropzoom import (
     _compute_bbox_df,
     _crop_image,
+    _crop_video_moviepy,
     crop_labeled_frames,
     crop_video,
     generate_bbox,
@@ -381,38 +384,105 @@ class TestCropVideoBboxValidation:
         }).to_csv(path)
         return path
 
-    def _mock_clip(self, n_frames: int, fps: float = 10.0) -> MagicMock:
-        """Return a mock VideoFileClip with the given frame count."""
-        clip = MagicMock()
-        clip.fps = fps
-        clip.duration = n_frames / fps
-        return clip
-
-    def test_crop_video_raises_when_bbox_has_too_few_rows(self, tmp_path):
-        """Raises ValueError when bbox CSV has fewer rows than video frames."""
-        bbox_file = self._make_bbox_csv(tmp_path / 'vid_bbox.csv', n_rows=30)
-        with patch(
-            'lightning_pose.utils.cropzoom.VideoFileClip', return_value=self._mock_clip(50)
-        ):
-            with pytest.raises(ValueError, match='bbox CSV has 30 rows but video has 50 frames'):
+    @pytest.mark.parametrize('n_rows', [30, 100])
+    def test_crop_video_raises_on_row_count_mismatch(self, tmp_path, n_rows):
+        """Raises ValueError when bbox CSV has fewer or more rows than video frames."""
+        bbox_file = self._make_bbox_csv(tmp_path / 'vid_bbox.csv', n_rows=n_rows)
+        with patch('lightning_pose.utils.cropzoom.count_frames', return_value=50):
+            with pytest.raises(
+                ValueError, match=f'bbox CSV has {n_rows} rows but video has 50 frames',
+            ):
                 crop_video(
                     input_video_file=tmp_path / 'dummy.mp4',
                     input_bbox_file=bbox_file,
                     output_file=tmp_path / 'out.mp4',
                 )
 
-    def test_crop_video_raises_when_bbox_has_too_many_rows(self, tmp_path):
-        """Raises ValueError when bbox CSV has more rows than video frames."""
-        bbox_file = self._make_bbox_csv(tmp_path / 'vid_bbox.csv', n_rows=100)
-        with patch(
-            'lightning_pose.utils.cropzoom.VideoFileClip', return_value=self._mock_clip(50)
+
+class TestCropVideoMoviepy:
+    """Test the function _crop_video_moviepy on real videos."""
+
+    HEIGHT = 32
+    WIDTH = 256
+    CROP_WIDTH = 16
+    # frames and rows are encoded modulo PERIOD, in steps large enough to survive color conversion
+    PERIOD = 24
+    STEP = 10
+
+    def _write_video(self, path: Path, n_frames: int, fps: int) -> None:
+        """Write a video whose pixels encode where (top half) and when (bottom half) they are.
+
+        The top half is a static gradient with value ``x`` in column ``x``; the bottom half of
+        frame ``i`` is uniform with value ``STEP * (i % PERIOD)``.
+        """
+        frames = []
+        for idx in range(n_frames):
+            frame = np.empty((self.HEIGHT, self.WIDTH, 3), dtype=np.uint8)
+            frame[:self.HEIGHT // 2] = np.arange(self.WIDTH, dtype=np.uint8)[None, :, None]
+            frame[self.HEIGHT // 2:] = self.STEP * (idx % self.PERIOD)
+            frames.append(frame)
+        ImageSequenceClip(frames, fps=fps).write_videofile(
+            str(path), codec='libx264', ffmpeg_params=['-crf', '0'], logger=None,
+        )
+
+    def _read_video(self, path: Path) -> list[np.ndarray]:
+        """Decode every frame of a video."""
+        cap = cv2.VideoCapture(str(path))
+        frames = []
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            frames.append(frame)
+        cap.release()
+        return frames
+
+    @pytest.mark.parametrize(
+        ('n_frames', 'fps', 'sign'),
+        [
+            (94, 250, 1),  # 0.376s, which moviepy reads as 0.38s = 95 frames
+            (93, 250, -1),  # 0.372s, which moviepy reads as 0.37s = 92 frames
+            (100, 250, 0),  # 0.4s exactly
+            (50, 30, 0),  # rounding to 0.01s never changes the frame count
+            (60, 25, 0),  # int(t * fps) is one too low at frames 29, 57 and 58
+        ],
+    )
+    def test_output_matches_bbox_rows_and_frames(self, tmp_path, n_frames, fps, sign):
+        """Output has one frame per bbox row, and frame i is video frame i cropped with row i."""
+        video_file = tmp_path / 'vid.mp4'
+        self._write_video(video_file, n_frames, fps)
+        # the cases above exercise moviepy's rounding in both directions
+        clip = VideoFileClip(str(video_file))
+        assert np.sign(round(clip.duration * clip.fps) - n_frames) == sign
+        clip.close()
+        idxs_expected = np.arange(n_frames) % self.PERIOD
+        bbox_df = pd.DataFrame({
+            'x': self.STEP * idxs_expected,
+            'y': 0,
+            'h': self.HEIGHT,
+            'w': self.CROP_WIDTH,
+        })
+
+        output_file = tmp_path / 'out.mp4'
+        # encode losslessly: the default settings blur small frames into their neighbors
+        write_videofile = VideoClip.write_videofile
+        with patch.object(
+            VideoClip,
+            'write_videofile',
+            lambda clip, filename, **kwargs: write_videofile(
+                clip, filename, ffmpeg_params=['-crf', '0'], logger=None, **kwargs,
+            ),
         ):
-            with pytest.raises(ValueError, match='bbox CSV has 100 rows but video has 50 frames'):
-                crop_video(
-                    input_video_file=tmp_path / 'dummy.mp4',
-                    input_bbox_file=bbox_file,
-                    output_file=tmp_path / 'out.mp4',
-                )
+            _crop_video_moviepy(video_file, bbox_df, output_file)
+
+        frames = self._read_video(output_file)
+        assert len(frames) == n_frames
+        # average away from the boundary between the two halves
+        offset = (self.CROP_WIDTH - 1) / 2
+        idxs_bbox = [(f[2:12].mean() - offset) / self.STEP for f in frames]
+        idxs_frame = [f[20:30].mean() / self.STEP for f in frames]
+        np.testing.assert_array_equal(np.round(idxs_bbox), idxs_expected)
+        np.testing.assert_array_equal(np.round(idxs_frame), idxs_expected)
 
 
 class TestSmoothBbox:
