@@ -154,84 +154,50 @@ class BaseDataModule(pl.LightningDataModule):
     def _split_indices(self) -> tuple[list[int], list[int], list[int]]:
         """Select train/val/test indices, stratified by source dataset when available.
 
-        When the underlying dataset carries no ``dataset_ids`` (stock Lightning Pose),
-        this reproduces the historical global ``random_split`` exactly, including its
-        use of a generator seeded with ``torch_seed`` — existing splits are unchanged.
-
-        In multi-dataset mode, the split probabilities are instead applied within each
-        source dataset (in registry-id order, deterministically), so every source is
-        represented in train and val at the same proportions regardless of size. The
-        concatenated train list is then reshuffled so that positional subsampling
-        (``train_frames``) draws uniformly across sources rather than from whichever
-        dataset happens to come first.
+        Without a corpus (stock Lightning Pose) this is the historical global ``random_split``
+        with a generator seeded by ``torch_seed``, so existing splits are unchanged. With one,
+        the split probabilities are applied within each source dataset
+        (:meth:`~lightning_pose.data.corpus.Corpus.split_indices`).
 
         Returns:
             tuple of (train, val, test) index lists into the full dataset.
         """
         generator = torch.Generator().manual_seed(self.torch_seed)
-        dataset_ids = getattr(self.dataset, 'dataset_ids', None)
-
-        if dataset_ids is None:
-            data_splits_list = split_sizes_from_probabilities(
-                len(self.dataset),
+        corpus = self.dataset.corpus
+        if corpus is not None:
+            return corpus.split_indices(
                 train_probability=self.train_probability,
                 val_probability=self.val_probability,
                 test_probability=self.test_probability,
-            )
-            splits = random_split(
-                range(len(self.dataset)),  # type: ignore[arg-type]
-                data_splits_list,
                 generator=generator,
             )
-            return tuple(list(s) for s in splits)  # type: ignore[return-value]
-
-        train_idxs: list[int] = []
-        val_idxs: list[int] = []
-        test_idxs: list[int] = []
-        for dataset_id in torch.unique(dataset_ids, sorted=True):
-            idxs = torch.nonzero(dataset_ids == dataset_id).flatten()
-            perm = idxs[torch.randperm(len(idxs), generator=generator)]
-            name = self.dataset.dataset_names[int(dataset_id)]  # type: ignore[index]
-            try:
-                n_train, n_val, _n_test = split_sizes_from_probabilities(
-                    len(idxs),
-                    train_probability=self.train_probability,
-                    val_probability=self.val_probability,
-                    test_probability=self.test_probability,
-                )
-            except ValueError as e:
-                raise ValueError(
-                    f'stratified split -- dataset "{name}" has {len(idxs)} labeled frame(s); '
-                    f'every source dataset needs at least one train and one validation frame'
-                ) from e
-            train_idxs += perm[:n_train].tolist()
-            val_idxs += perm[n_train:n_train + n_val].tolist()
-            test_idxs += perm[n_train + n_val:].tolist()
-            logger.info(
-                f'stratified split -- {name}: '
-                f'train {n_train}, val {n_val}, test {len(idxs) - n_train - n_val}'
-            )
-
-        # reshuffle so positional subsampling (train_frames) is not biased by source order
-        order = torch.randperm(len(train_idxs), generator=generator)
-        train_idxs = [train_idxs[i] for i in order]
-        return train_idxs, val_idxs, test_idxs
+        data_splits_list = split_sizes_from_probabilities(
+            len(self.dataset),
+            train_probability=self.train_probability,
+            val_probability=self.val_probability,
+            test_probability=self.test_probability,
+        )
+        splits = random_split(
+            range(len(self.dataset)),  # type: ignore[arg-type]
+            data_splits_list,
+            generator=generator,
+        )
+        return tuple(list(s) for s in splits)  # type: ignore[return-value]
 
     def _setup_train_sampler(self) -> None:
         """Install a temperature sampler over the training subset when configured.
 
         No sampler is constructed for ``sampling_temperature`` None or 1: T=1 is
         frame-proportional sampling, which the stock ``shuffle=True`` loader already
-        implements — leaving that path untouched keeps the T=1 cell of a temperature
+        implements -- leaving that path untouched keeps the T=1 cell of a temperature
         sweep exactly identical to a stock run rather than merely equivalent.
         """
         T = self.sampling_temperature
         if T is None or T == 1:
             return
 
-        dataset_ids = getattr(self.dataset, 'dataset_ids', None)
-        dataset_names = getattr(self.dataset, 'dataset_names', None)
-        if dataset_ids is None or dataset_names is None:
+        corpus = self.dataset.corpus
+        if corpus is None:
             raise ValueError(
                 f'sampling_temperature={T} requires a multi-dataset corpus: set '
                 f'data.dataset_names so per-example dataset ids are available'
@@ -239,33 +205,16 @@ class BaseDataModule(pl.LightningDataModule):
         if self.train_dataset is None:
             raise RuntimeError('the train/val/test split must exist before the sampler')
 
+        # kbar_d: mean labeled keypoints per frame, from the train split only -- deriving it
+        # from the full CSV would leak validation composition into the sampler
         train_idxs = list(self.train_dataset.indices)
-        train_ids = dataset_ids[train_idxs]
-
-        # kbar_d: mean labeled (visible==2) keypoints per frame, from the train split only —
-        # deriving it from the full CSV would leak validation composition into the sampler
-        visibility = getattr(self.dataset, 'visibility', None)
-        if visibility is not None:
-            labeled_per_frame = (visibility[train_idxs] == 2).sum(dim=1).double()
-        else:
-            # local import: datasets imports from this package at module level
-            from lightning_pose.data.datasets import MultiviewHeatmapDataset
-
-            if isinstance(self.dataset, MultiviewHeatmapDataset):
-                raise ValueError('sampling_temperature supports single-view datasets only')
-            keypoints = self.dataset.keypoints
-            labeled_per_frame = (~torch.isnan(keypoints[train_idxs, :, 0])).sum(dim=1).double()
-
-        num_datasets = len(dataset_names)
-        kbar = torch.zeros(num_datasets, dtype=torch.double)
-        for d in range(num_datasets):
-            mask = train_ids == d
-            if mask.any():
-                kbar[d] = labeled_per_frame[mask].mean()
+        kbar = corpus.mean_by_dataset(
+            train_idxs, self.dataset.labeled_per_frame(train_idxs),  # type: ignore[union-attr]
+        )
 
         # yields positions within train_dataset (the Subset resolves them to full-dataset rows)
         self.train_sampler = TemperatureSampler(
-            dataset_ids=train_ids,
+            dataset_ids=corpus.dataset_ids[train_idxs],
             kbar=kbar,
             temperature=float(T),
             seed=self.torch_seed,
@@ -274,42 +223,22 @@ class BaseDataModule(pl.LightningDataModule):
     def split_manifest(self) -> dict | None:
         """Reproducibility manifest for multi-dataset runs; None in stock mode.
 
-        Records the split seed, the registry, per-split per-dataset counts, and the
-        exact image names in each split. Downstream consumers (the temperature
-        sampler's ``k̄_d``, evaluation) must be reproducible from this manifest alone.
+        See :meth:`~lightning_pose.data.corpus.Corpus.manifest`.
         """
-        # local import: datasets imports from this package at module level
-        from lightning_pose.data.datasets import MultiviewHeatmapDataset
-
-        dataset_ids = getattr(self.dataset, 'dataset_ids', None)
-        dataset_names = getattr(self.dataset, 'dataset_names', None)
-        if (
-            dataset_ids is None
-            or dataset_names is None
-            or isinstance(self.dataset, MultiviewHeatmapDataset)
-        ):
+        corpus = self.dataset.corpus
+        if corpus is None:
             return None
         if self.train_dataset is None or self.val_dataset is None or self.test_dataset is None:
             raise RuntimeError('the train/val/test split must exist before its manifest')
-
-        names = self.dataset.image_names
-
-        def entry(subset: Subset) -> dict:
-            idxs = list(subset.indices)
-            counts = torch.bincount(dataset_ids[idxs], minlength=len(dataset_names))
-            return {
-                'n': len(idxs),
-                'per_dataset': {n: int(c) for n, c in zip(dataset_names, counts, strict=True)},
-                'image_names': [names[i] for i in idxs],
-            }
-
-        return {
-            'torch_seed': self.torch_seed,
-            'dataset_names': list(dataset_names),
-            'train': entry(self.train_dataset),
-            'val': entry(self.val_dataset),
-            'test': entry(self.test_dataset),
-        }
+        return corpus.manifest(
+            splits={
+                'train': list(self.train_dataset.indices),
+                'val': list(self.val_dataset.indices),
+                'test': list(self.test_dataset.indices),
+            },
+            image_names=self.dataset.image_names,  # type: ignore[union-attr]
+            torch_seed=self.torch_seed,
+        )
 
     def train_dataloader(self) -> torch.utils.data.DataLoader:
         """Return the training dataloader with shuffling enabled.

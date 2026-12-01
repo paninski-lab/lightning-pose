@@ -498,9 +498,7 @@ class TestGetDatasetMultiDatasetGuards:
         # names must be valid for the zoom mapping to be built before the multiview check
         cfg_tmp.data.dataset_names = ['a']
         cfg_tmp.training.imgaug_per_dataset_zoom = {'a': 0.5}
-        with pytest.raises(
-            NotImplementedError, match='imgaug_per_dataset_zoom is not supported for multiview',
-        ):
+        with pytest.raises(NotImplementedError, match='not supported for multiview'):
             get_dataset(cfg_tmp, data_dir=toy_mdata_dir, imgaug_transform=imgaug_transform)
 
     def test_get_dataset_multiview_dataset_names_raises(
@@ -509,12 +507,12 @@ class TestGetDatasetMultiDatasetGuards:
         cfg_tmp = copy.deepcopy(cfg_multiview)
         OmegaConf.set_struct(cfg_tmp, False)
         cfg_tmp.data.dataset_names = ['a', 'b']
-        with pytest.raises(NotImplementedError, match='dataset_names'):
+        with pytest.raises(NotImplementedError, match='not supported for multiview'):
             get_dataset(cfg_tmp, data_dir=toy_mdata_dir, imgaug_transform=imgaug_transform)
 
 
-class TestGetImgaugTransformsPerDataset:
-    """Test the function get_imgaug_transforms_per_dataset."""
+class TestGetCorpus:
+    """Test the function get_corpus."""
 
     @staticmethod
     def _cfg(zoom: dict | None, dataset_names: list[str] | None = None):
@@ -527,34 +525,42 @@ class TestGetImgaugTransformsPerDataset:
             },
         })
 
+    def test_get_corpus_off(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
 
-    def test_get_imgaug_transforms_per_dataset_off(self, tmp_path):
-        from lightning_pose.data.factory import get_imgaug_transforms_per_dataset
+        assert get_corpus(self._cfg(None), tmp_path) is None
 
-        assert get_imgaug_transforms_per_dataset(self._cfg(None), tmp_path) is None
+    def test_get_corpus_names_only(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
 
-    def test_get_imgaug_transforms_per_dataset_builds_listed_only(self, tmp_path):
-        from lightning_pose.data.factory import get_imgaug_transforms_per_dataset
+        corpus = get_corpus(self._cfg(None, ['a', 'b']), tmp_path)
+        assert corpus is not None
+        assert corpus.dataset_names == ['a', 'b']
+        assert corpus.transforms is None
+
+    def test_get_corpus_builds_listed_pipelines_only(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
 
         cfg = self._cfg({'a': 0.5, 'b': [-0.3, 0.6]}, dataset_names=['a', 'b', 'c'])
-        pipelines = get_imgaug_transforms_per_dataset(cfg, tmp_path)
-        assert pipelines is not None
-        assert set(pipelines) == {'a', 'b'}
+        corpus = get_corpus(cfg, tmp_path)
+        assert corpus is not None
+        assert corpus.transforms is not None
+        assert set(corpus.transforms) == {'a', 'b'}
 
-    def test_get_imgaug_transforms_per_dataset_needs_names(self, tmp_path):
-        from lightning_pose.data.factory import get_imgaug_transforms_per_dataset
+    def test_get_corpus_zoom_needs_names(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
 
         with pytest.raises(ValueError, match='requires data.dataset_names'):
-            get_imgaug_transforms_per_dataset(self._cfg({'a': 0.5}), tmp_path)
+            get_corpus(self._cfg({'a': 0.5}), tmp_path)
 
-    def test_get_imgaug_transforms_per_dataset_unknown_name(self, tmp_path):
-        from lightning_pose.data.factory import get_imgaug_transforms_per_dataset
+    def test_get_corpus_unknown_name(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
 
         with pytest.raises(ValueError, match='not present in'):
-            get_imgaug_transforms_per_dataset(self._cfg({'z': 0.5}, ['a']), tmp_path)
+            get_corpus(self._cfg({'z': 0.5}, ['a']), tmp_path)
 
-    def test_get_imgaug_transforms_per_dataset_bad_bounds(self, tmp_path):
-        from lightning_pose.data.factory import get_imgaug_transforms_per_dataset
+    def test_get_corpus_bad_bounds(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
 
         with pytest.raises(ValueError, match='must exceed'):
-            get_imgaug_transforms_per_dataset(self._cfg({'a': -0.5}, ['a']), tmp_path)
+            get_corpus(self._cfg({'a': -0.5}, ['a']), tmp_path)

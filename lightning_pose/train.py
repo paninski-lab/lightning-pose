@@ -344,7 +344,7 @@ def _train(cfg: DictConfig | ListConfig, status_file: Path | None = None) -> Mod
     if (
         "multisteplr" in cfg.training.lr_scheduler_params
         and "milestone_steps" in cfg.training.lr_scheduler_params.multisteplr
-        and getattr(data_module, "train_sampler", None) is None
+        and data_module.train_sampler is None
     ):
         milestone_steps = cfg.training.lr_scheduler_params.multisteplr.milestone_steps
         milestones = [math.ceil(s / steps_per_epoch) for s in milestone_steps]
@@ -375,7 +375,7 @@ def _train(cfg: DictConfig | ListConfig, status_file: Path | None = None) -> Mod
 
     # save train/val split manifest for multi-dataset runs; downstream consumers
     # (temperature sampler, evaluation) must be reproducible from this file alone
-    split_manifest = getattr(data_module, 'split_manifest', lambda: None)()
+    split_manifest = data_module.split_manifest()
     if split_manifest is not None:
         dest_manifest_file = Path(hydra_output_directory) / 'split_manifest.json'
         dest_manifest_file.write_text(json.dumps(split_manifest, indent=2) + '\n')

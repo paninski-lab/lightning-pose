@@ -16,6 +16,7 @@ from PIL import Image
 
 from lightning_pose.data.bboxes import norm_to_frame
 from lightning_pose.data.cameras import CameraGroup
+from lightning_pose.data.corpus import Corpus
 from lightning_pose.data.datamodules import BaseDataModule
 from lightning_pose.data.datasets import (
     BaseTrackingDataset,
@@ -1618,69 +1619,6 @@ class TestImgaugHflip:
         assert dm.test_dataset.dataset.imgaug_hflip is False  # type: ignore[union-attr]
 
 
-class TestParseDatasetMetadata:
-    """Test the method BaseTrackingDataset._parse_dataset_metadata."""
-
-    def test_parse_dataset_metadata_ids_follow_registry(self):
-        from lightning_pose.data.datasets import BaseTrackingDataset
-
-        names = [
-            'labeled-data/b/s1/img0.png',
-            'labeled-data/a/s2/img1.png',
-            'labeled-data/b/s3/img2.png',
-        ]
-        ids, sessions = BaseTrackingDataset._parse_dataset_metadata(names, ['a', 'b'])
-        assert ids.tolist() == [1, 0, 1]
-        assert sessions == ['b/s1', 'a/s2', 'b/s3']
-
-    def test_parse_dataset_metadata_unknown_dataset(self):
-        from lightning_pose.data.datasets import BaseTrackingDataset
-
-        with pytest.raises(ValueError, match='not in dataset_names'):
-            BaseTrackingDataset._parse_dataset_metadata(['labeled-data/c/s/img.png'], ['a'])
-
-    def test_parse_dataset_metadata_bad_path(self):
-        from lightning_pose.data.datasets import BaseTrackingDataset
-
-        with pytest.raises(ValueError, match='cannot parse dataset identity'):
-            BaseTrackingDataset._parse_dataset_metadata(['labeled-data/a/img.png'], ['a'])
-
-
-class TestImgaugTransformFor:
-    """Test the method BaseTrackingDataset._imgaug_transform_for."""
-
-    @staticmethod
-    def _dataset(per_dataset: dict | None, dataset_ids: list[int] | None):
-        """Dataset shell with only the attributes the method reads (no CSV or images)."""
-        from lightning_pose.data.datasets import BaseTrackingDataset
-
-        dataset = object.__new__(BaseTrackingDataset)
-        dataset.imgaug_transform = 'global'  # type: ignore[assignment]
-        dataset.imgaug_transform_per_dataset = per_dataset
-        dataset.dataset_names = ['a', 'b', 'c'] if dataset_ids is not None else None
-        dataset.dataset_ids = (
-            torch.tensor(dataset_ids) if dataset_ids is not None else None
-        )
-        return dataset
-
-    def test_imgaug_transform_for_listed_dataset_uses_own_pipeline(self):
-        dataset = self._dataset({'b': 'pipeline_b'}, dataset_ids=[0, 1, 2])
-        assert dataset._imgaug_transform_for(1) == 'pipeline_b'
-
-    def test_imgaug_transform_for_unlisted_dataset_uses_global(self):
-        dataset = self._dataset({'b': 'pipeline_b'}, dataset_ids=[0, 1, 2])
-        assert dataset._imgaug_transform_for(0) == 'global'
-        assert dataset._imgaug_transform_for(2) == 'global'
-
-    def test_imgaug_transform_for_without_per_dataset_uses_global(self):
-        dataset = self._dataset(None, dataset_ids=[0, 1, 2])
-        assert dataset._imgaug_transform_for(1) == 'global'
-
-    def test_imgaug_transform_for_without_dataset_ids_uses_global(self):
-        dataset = self._dataset({'b': 'pipeline_b'}, dataset_ids=None)
-        assert dataset._imgaug_transform_for(0) == 'global'
-
-
 class TestForEval:
     """Test the methods has_augmentation and for_eval of the dataset classes."""
 
@@ -1710,18 +1648,23 @@ class TestForEval:
         assert heatmap_dataset.has_augmentation
 
         heatmap_dataset.imgaug_hflip = False
-        heatmap_dataset.imgaug_transform_per_dataset = {}
+        heatmap_dataset.corpus = Corpus(['a'])
+        assert not heatmap_dataset.has_augmentation
+        heatmap_dataset.corpus = Corpus(['a'], transforms={})
         assert heatmap_dataset.has_augmentation
 
     def test_for_eval_strips_training_augmentation(self, heatmap_dataset):
         self._augment(heatmap_dataset)
         heatmap_dataset.imgaug_hflip = True
-        heatmap_dataset.imgaug_transform_per_dataset = {}
+        heatmap_dataset.corpus = Corpus(['a'], transforms={})
         eval_dataset = heatmap_dataset.for_eval()
         assert not eval_dataset.has_augmentation
         assert len(eval_dataset.imgaug_transform) == 1
         assert eval_dataset.imgaug_hflip is False
-        assert eval_dataset.imgaug_transform_per_dataset is None
+        # identity is kept (dataset_id is still emitted), only the pipelines are dropped
+        assert eval_dataset.corpus is not None
+        assert eval_dataset.corpus.transforms is None
+        assert heatmap_dataset.corpus.transforms == {}
 
     def test_for_eval_leaves_original_untouched(self, heatmap_dataset):
         self._augment(heatmap_dataset)
@@ -1746,3 +1689,30 @@ class TestForEval:
         multiview_heatmap_dataset.imgaug_transform = iaa.Sequential([iaa.Fliplr(0.5)])
         eval_dataset = multiview_heatmap_dataset.for_eval()
         assert str(eval_dataset.imgaug_transform[-1]).find('Resize') == 0
+
+
+class TestCorpusInGetitem:
+    """Test how BaseTrackingDataset.__getitem__ uses its corpus."""
+
+    @staticmethod
+    def _attach(dataset, transforms: dict | None) -> None:
+        corpus = Corpus(['a', 'b'], transforms=transforms)
+        corpus.bind([
+            f'labeled-data/{"a" if i % 2 == 0 else "b"}/s/img.png' for i in range(len(dataset))
+        ])
+        dataset.corpus = corpus
+
+    def test_getitem_without_corpus_has_no_dataset_id(self, base_dataset):
+        assert 'dataset_id' not in base_dataset[0]
+
+    def test_getitem_with_corpus_emits_dataset_id(self, base_dataset):
+        self._attach(base_dataset, None)
+        assert base_dataset[0]['dataset_id'] == 0
+        assert base_dataset[1]['dataset_id'] == 1
+
+    def test_getitem_uses_per_dataset_pipeline(self, base_dataset):
+        size = base_dataset.height * 2
+        own = iaa.Sequential([iaa.Resize({'height': size, 'width': size})])
+        self._attach(base_dataset, {'a': own})
+        assert base_dataset[0]['images'].shape[-1] == size  # dataset 'a': own pipeline
+        assert base_dataset[1]['images'].shape[-1] == base_dataset.width  # 'b': global

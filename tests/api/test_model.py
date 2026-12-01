@@ -463,7 +463,7 @@ class TestBuildDatamodulePred:
         data_module = _build_datamodule_pred(cfg_copy)
         assert data_module.sampling_temperature is None
         assert data_module.train_sampler is None
-        assert data_module.dataset.imgaug_transform_per_dataset is None
+        assert data_module.dataset.corpus is None
 
     def test_build_datamodule_pred_does_not_mutate_cfg(self, cfg):
         """the original config object is not modified."""

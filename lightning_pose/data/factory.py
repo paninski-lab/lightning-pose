@@ -22,10 +22,8 @@ model-side steps):
    subclass, add a branch in :func:`get_data_module`; otherwise no change is needed there.
 """
 
-import copy
 import warnings
 from pathlib import Path
-from typing import Any
 
 import imgaug.augmenters as iaa
 import numpy as np
@@ -34,8 +32,10 @@ from omegaconf.errors import ValidationError
 
 from lightning_pose.data.augmentations import (
     expand_imgaug_str_to_dict,
+    get_imgaug_transforms_per_dataset,
     imgaug_transform,
 )
+from lightning_pose.data.corpus import Corpus
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.data.datasets import (
     BaseTrackingDataset,
@@ -84,7 +84,7 @@ def _imgaug_params_dict(cfg: DictConfig | ListConfig, data_dir: str | Path) -> d
     """Resolve ``cfg.training.imgaug`` to a plain transform-parameters dictionary.
 
     Shared by :func:`get_imgaug_transform` (which builds the single global pipeline) and
-    :func:`get_imgaug_transforms_per_dataset` (which builds per-dataset variants of it).
+    :func:`get_corpus` (which builds per-dataset variants of it).
 
     Args:
         cfg: standard config file; see :func:`get_imgaug_transform` for the accepted
@@ -133,83 +133,45 @@ def _imgaug_params_dict(cfg: DictConfig | ListConfig, data_dir: str | Path) -> d
     return params_dict  # type: ignore[return-value]
 
 
-def get_imgaug_transforms_per_dataset(
-    cfg: DictConfig | ListConfig,
-    data_dir: str | Path,
-) -> dict[str, iaa.Sequential] | None:
-    """Build per-dataset variants of the imgaug pipeline with dataset-specific zoom-out bounds.
-
-    Reads ``cfg.training.imgaug_per_dataset_zoom``, a mapping from dataset name (an entry of
-    ``cfg.data.dataset_names``) to the upper bound of the CropAndPad ``percent`` range for that
-    dataset, or to a ``[lower, upper]`` pair that also sets the zoom-in (crop) bound. Each listed
-    dataset gets a copy of the base pipeline (``cfg.training.imgaug``) whose
-    CropAndPad upper bound is replaced by its own value; the lower bound, probability, and other
-    CropAndPad kwargs are inherited from the base pipeline's CropAndPad entry when present,
-    otherwise default to ``percent=(-0.15, <bound>)``, ``keep_size=True``, ``p=0.4``. Datasets
-    absent from the mapping fall back to the global pipeline at load time.
-
-    The motivation is scale-gap bridging in multi-dataset corpora: each source dataset should be
-    zoomed out only as far as needed to reach the smallest apparent scale in the corpus, rather
-    than all datasets sharing one (over-)aggressive range.
+def get_corpus(cfg: DictConfig | ListConfig, data_dir: str | Path) -> Corpus | None:
+    """Build the multi-dataset :class:`~lightning_pose.data.corpus.Corpus` from the config.
 
     Args:
-        cfg: standard config file; relevant parameters are
-            ``cfg.training.imgaug_per_dataset_zoom`` (mapping described above; absent/empty
-            disables the feature), ``cfg.training.imgaug`` (the base pipeline), and
-            ``cfg.data.dataset_names``.
+        cfg: standard config file; relevant parameters are ``cfg.data.dataset_names`` (the
+            registry) and ``cfg.training.imgaug_per_dataset_zoom`` (optional per-dataset zoom
+            bounds, see
+            :func:`~lightning_pose.data.augmentations.get_imgaug_transforms_per_dataset`).
         data_dir: root directory that camera calibration files are resolved relative to.
 
     Returns:
-        mapping from dataset name to its pipeline, or None when the feature is not configured.
+        the corpus, or None when ``cfg.data.dataset_names`` is not set (stock training).
 
     Raises:
-        ValueError: if the mapping is set without ``cfg.data.dataset_names``, references a name
-            missing from it, or a zoom bound does not exceed the CropAndPad lower bound.
+        ValueError: if per-dataset zoom is configured without ``cfg.data.dataset_names``, or its
+            bounds are invalid.
     """
-    zoom_cfg = cfg.training.get('imgaug_per_dataset_zoom', None)
-    if not zoom_cfg:
-        return None
-    zoom_obj = OmegaConf.to_container(zoom_cfg) if isinstance(zoom_cfg, DictConfig) else zoom_cfg
-    if not isinstance(zoom_obj, dict):
-        raise ValueError('training.imgaug_per_dataset_zoom must map dataset names to bounds')
-    zoom: dict[str, Any] = {str(k): v for k, v in zoom_obj.items()}
     dataset_names = cfg.data.get('dataset_names', None)
+    zoom_cfg = cfg.training.get('imgaug_per_dataset_zoom', None)
     if not dataset_names:
-        raise ValueError(
-            'training.imgaug_per_dataset_zoom requires data.dataset_names to be set'
-        )
-    unknown = set(zoom) - set(dataset_names)
-    if unknown:
-        raise ValueError(
-            f'training.imgaug_per_dataset_zoom names {sorted(unknown)} not present in '
-            f'data.dataset_names {list(dataset_names)}'
-        )
-    params_dict_base = _imgaug_params_dict(cfg, data_dir)
-    pipelines = {}
-    for name, bound in zoom.items():
-        params_dict = copy.deepcopy(params_dict_base)
-        entry = params_dict.get(
-            'CropAndPad', {'p': 0.4, 'kwargs': {'keep_size': True}},
-        )
-        kwargs = entry.setdefault('kwargs', {})
-        percent = kwargs.get('percent', (-0.15, None))
-        # a scalar is the zoom-out (upper) bound with the base lower bound; a [lower, upper]
-        # pair also sets the zoom-in bound (negative percent = crop = enlarge)
-        if isinstance(bound, (list, tuple)):
-            if len(bound) != 2:
-                raise ValueError(f'imgaug_per_dataset_zoom[{name}] pair must be [lower, upper]')
-            lower, upper = float(bound[0]), float(bound[1])
-        else:
-            lower, upper = float(percent[0]), float(bound)
-        if upper <= lower:
+        if zoom_cfg:
             raise ValueError(
-                f'imgaug_per_dataset_zoom[{name}]: upper bound {upper} must exceed the '
-                f'lower bound {lower}'
+                'training.imgaug_per_dataset_zoom requires data.dataset_names to be set'
             )
-        kwargs['percent'] = (lower, upper)
-        params_dict['CropAndPad'] = entry
-        pipelines[name] = imgaug_transform(params_dict)
-    return pipelines
+        return None
+
+    transforms = None
+    if zoom_cfg:
+        zoom_obj = (
+            OmegaConf.to_container(zoom_cfg) if isinstance(zoom_cfg, DictConfig) else zoom_cfg
+        )
+        if not isinstance(zoom_obj, dict):
+            raise ValueError('training.imgaug_per_dataset_zoom must map dataset names to bounds')
+        transforms = get_imgaug_transforms_per_dataset(
+            params_dict=_imgaug_params_dict(cfg, data_dir),
+            zoom={str(k): v for k, v in zoom_obj.items()},
+            dataset_names=list(dataset_names),
+        )
+    return Corpus(dataset_names=list(dataset_names), transforms=transforms)
 
 
 def get_dataset(
@@ -246,7 +208,7 @@ def get_dataset(
     """
 
     imgaug_hflip = bool(cfg.training.get('imgaug_hflip', False))
-    imgaug_transform_per_dataset = get_imgaug_transforms_per_dataset(cfg, data_dir)
+    corpus = get_corpus(cfg, data_dir)
 
     if cfg.model.model_type == 'regression':
         if cfg.data.get('view_names', None) and len(cfg.data.view_names) > 1:
@@ -261,8 +223,7 @@ def get_dataset(
                 do_context=False,  # no context for regression models
                 bbox_path=cfg.data.get('bbox_file', None),
                 imgaug_hflip=imgaug_hflip,
-                dataset_names=cfg.data.get('dataset_names', None),
-                imgaug_transform_per_dataset=imgaug_transform_per_dataset,
+                corpus=corpus,
             )
     elif cfg.model.model_type.find('heatmap') > -1:
         if cfg.data.get('view_names', None) and len(cfg.data.view_names) > 1:
@@ -270,14 +231,10 @@ def get_dataset(
                 raise ValueError(
                     'imgaug_hflip is not supported for multiview models'
                 )
-            if imgaug_transform_per_dataset is not None:
+            if corpus is not None:
                 raise NotImplementedError(
-                    'imgaug_per_dataset_zoom is not supported for multiview models'
-                )
-            if cfg.data.get('dataset_names', None):
-                raise NotImplementedError(
-                    'data.dataset_names (multi-dataset training) is not supported for '
-                    'multiview models'
+                    'data.dataset_names / imgaug_per_dataset_zoom (multi-dataset training) are '
+                    'not supported for multiview models'
                 )
             UserWarning(
                 'No precautions regarding the size of the images were considered here, '
@@ -321,8 +278,7 @@ def get_dataset(
                 uniform_heatmaps=cfg.training.get('uniform_heatmaps_for_nan_keypoints', False),
                 bbox_path=cfg.data.get('bbox_file', None),
                 imgaug_hflip=imgaug_hflip,
-                dataset_names=cfg.data.get('dataset_names', None),
-                imgaug_transform_per_dataset=imgaug_transform_per_dataset,
+                corpus=corpus,
             )
 
     else:

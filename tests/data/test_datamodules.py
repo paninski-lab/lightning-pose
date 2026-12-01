@@ -8,7 +8,9 @@ import torch
 from lightning.pytorch.utilities import CombinedLoader
 from torch.utils.data import RandomSampler, TensorDataset
 
+from lightning_pose.data.corpus import Corpus
 from lightning_pose.data.datamodules import BaseDataModule
+from lightning_pose.data.datasets import BaseTrackingDataset
 from lightning_pose.data.samplers import TemperatureSampler
 from lightning_pose.data.utils import split_sizes_from_probabilities
 
@@ -446,22 +448,26 @@ class _MultiDatasetStub(torch.utils.data.Dataset):
         with_visibility: bool = True,
     ) -> None:
         n = sum(frames_per_dataset)
-        self.dataset_names = [f'ds{i}' for i in range(len(frames_per_dataset))]
-        self.dataset_ids = (
-            torch.cat([torch.full((c,), i) for i, c in enumerate(frames_per_dataset)])
-            if with_ids else None
-        )
-        self.image_names = [f'labeled-data/img{i:03d}.png' for i in range(n)]
+        dataset_ids = torch.cat([torch.full((c,), i) for i, c in enumerate(frames_per_dataset)])
+        self.image_names = [
+            f'labeled-data/ds{int(dataset_ids[i])}/session/img{i:03d}.png' for i in range(n)
+        ]
+        self.corpus = None
+        if with_ids:
+            self.corpus = Corpus([f'ds{i}' for i in range(len(frames_per_dataset))])
+            self.corpus.bind(self.image_names)
         # dataset i labels i + 1 of its 3 keypoints in every frame
         visibility = torch.zeros(n, 3, dtype=torch.long)
         keypoints = torch.full((n, 3, 2), float('nan'))
         for i in range(len(frames_per_dataset)):
-            rows = self.dataset_ids == i if with_ids else torch.ones(n, dtype=torch.bool)
+            rows = dataset_ids == i if with_ids else torch.ones(n, dtype=torch.bool)
             visibility[rows, : i + 1] = 2
             keypoints[rows, : i + 1] = 1.0
         self.visibility = visibility if with_visibility else None
         self.keypoints = keypoints
         self.has_augmentation = False   # the shared-subset path
+
+    labeled_per_frame = BaseTrackingDataset.labeled_per_frame
 
     def __len__(self) -> int:
         return len(self.image_names)
@@ -492,8 +498,8 @@ class TestSplitIndices:
     def test_split_indices_stratified_by_dataset(self):
         dataset = _MultiDatasetStub([100, 20])
         dm = _data_module(dataset)
-        ids = dataset.dataset_ids
-        assert ids is not None
+        assert dataset.corpus is not None
+        ids = dataset.corpus.dataset_ids
         # the split proportions are applied within each source dataset
         sizes = [split_sizes_from_probabilities(n, 0.8, 0.1, 0.1) for n in (100, 20)]
         for split, subset in enumerate([dm.train_dataset, dm.val_dataset, dm.test_dataset]):

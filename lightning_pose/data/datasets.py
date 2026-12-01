@@ -50,6 +50,7 @@ from torchvision import transforms
 from lightning_pose.data import _IMAGENET_MEAN, _IMAGENET_STD
 from lightning_pose.data.bboxes import norm_to_frame
 from lightning_pose.data.cameras import CameraGroup
+from lightning_pose.data.corpus import Corpus
 from lightning_pose.data.datatypes import (
     BaseLabeledExampleDict,
     HeatmapLabeledExampleDict,
@@ -117,8 +118,7 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         resize: bool = True,
         bbox_path: str | None = None,
         imgaug_hflip: bool = False,
-        dataset_names: list[str] | None = None,
-        imgaug_transform_per_dataset: dict[str, iaa.Sequential] | None = None,
+        corpus: Corpus | None = None,
     ) -> None:
         """Initialize a dataset for regression (rather than heatmap) models.
 
@@ -153,19 +153,13 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
                 that label identity is preserved. Every ``_left`` keypoint must have a matching
                 ``_right`` keypoint and vice versa, or a ValueError is raised. Disabled
                 automatically for validation and test subsets by the data module.
-            dataset_names: explicit ordered registry of source-dataset names for corpora merged
-                from multiple labeled datasets. When provided, every image path must have the
-                form ``labeled-data/<dataset>/<session>/<frame>`` with ``<dataset>`` present in
-                this list; ``dataset_ids`` / ``session_ids`` are parsed from the paths, and each
-                example returned by ``__getitem__`` carries a ``dataset_id`` (the name's index in
-                this list — ids are never assigned from CSV appearance order). When None
-                (default), behavior is identical to stock Lightning Pose and no per-example
-                ``dataset_id`` is emitted.
-            imgaug_transform_per_dataset: optional mapping from dataset name (an entry of
-                ``dataset_names``, which must then be provided) to a dataset-specific imgaug
-                pipeline; frames from a listed dataset are augmented with their own pipeline,
-                all others fall back to ``imgaug_transform``. Stripped from validation and test
-                subsets by the data module, exactly like the global pipeline.
+            corpus: source-dataset identity for corpora merged from multiple labeled datasets
+                (see :class:`~lightning_pose.data.corpus.Corpus`). It is bound to the image
+                paths of this dataset, so every path must have the form
+                ``labeled-data/<dataset>/<session>/<frame>``; each example returned by
+                ``__getitem__`` then carries a ``dataset_id``, and the corpus may supply
+                per-dataset augmentation pipelines. When None (default), behavior is identical
+                to stock Lightning Pose and no per-example ``dataset_id`` is emitted.
 
         """
         self.root_directory = Path(root_directory)
@@ -175,30 +169,16 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         self.bbox_path = bbox_path
         self.header_rows = header_rows
         self.do_context = do_context
-        # validate before touching any pipeline, so a bad mapping leaves them unmodified
-        if imgaug_transform_per_dataset is not None:
-            if dataset_names is None:
-                raise ValueError('imgaug_transform_per_dataset requires dataset_names')
-            unknown = set(imgaug_transform_per_dataset) - set(dataset_names)
-            if unknown:
-                raise ValueError(
-                    f'imgaug_transform_per_dataset names {sorted(unknown)} not present in '
-                    f'dataset_names {list(dataset_names)}'
-                )
         if resize:
             assert imgaug_transform is not None
             imgaug_transform.add(iaa.Resize({
                 "height": image_resize_height,
                 "width": image_resize_width,
             }))
-            if imgaug_transform_per_dataset is not None:
-                for per_dataset_transform in imgaug_transform_per_dataset.values():
-                    per_dataset_transform.add(iaa.Resize({
-                        "height": image_resize_height,
-                        "width": image_resize_width,
-                    }))
+            if corpus is not None:
+                corpus.append_resize(image_resize_height, image_resize_width)
         self.imgaug_transform = imgaug_transform
-        self.imgaug_transform_per_dataset = imgaug_transform_per_dataset
+        self.corpus = corpus
 
         # load csv data
         csv_file = io_utils.resolve_path(csv_path, root_directory)
@@ -241,14 +221,8 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         self.data_length = len(self.image_names)
 
         # parse per-example dataset/session identity from image paths (multi-dataset corpora)
-        self.dataset_names = list(dataset_names) if dataset_names is not None else None
-        if self.dataset_names is not None:
-            self.dataset_ids, self.session_ids = self._parse_dataset_metadata(
-                self.image_names, self.dataset_names,
-            )
-        else:
-            self.dataset_ids: torch.Tensor | None = None
-            self.session_ids: list[str] | None = None
+        if self.corpus is not None:
+            self.corpus.bind(self.image_names)
 
         # load bounding box data
         if bbox_path:
@@ -305,48 +279,6 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
 
         return np.array(indices, dtype=np.intp)
 
-    @staticmethod
-    def _parse_dataset_metadata(
-        image_names: list[str],
-        dataset_names: list[str],
-    ) -> tuple[torch.Tensor, list[str]]:
-        """Parse per-example dataset and session identity from labeled-data image paths.
-
-        Args:
-            image_names: image paths from the label CSV, expected to have the form
-                ``labeled-data/<dataset>/<session>/<frame>``.
-            dataset_names: explicit ordered registry of allowed dataset names; a path's
-                dataset id is its name's index in this list.
-
-        Returns:
-            tuple of (dataset_ids, session_ids): a long tensor of shape (num_examples,)
-            and a list of ``<dataset>/<session>`` strings aligned with dataset indices.
-
-        Raises:
-            ValueError: if any path does not match the expected structure, or names a
-                dataset absent from ``dataset_names``.
-        """
-        name_to_id = {name: i for i, name in enumerate(dataset_names)}
-        dataset_ids = torch.empty(len(image_names), dtype=torch.long)
-        session_ids: list[str] = []
-        for i, img_name in enumerate(image_names):
-            parts = Path(img_name).parts
-            if len(parts) < 4 or parts[0] != 'labeled-data':
-                raise ValueError(
-                    f'cannot parse dataset identity from image path "{img_name}"; expected '
-                    f'"labeled-data/<dataset>/<session>/<frame>" when dataset_names is set'
-                )
-            dataset, session = parts[1], parts[2]
-            if dataset not in name_to_id:
-                raise ValueError(
-                    f'image path "{img_name}" names dataset "{dataset}", which is not in '
-                    f'dataset_names {dataset_names}; ids are never assigned from appearance '
-                    f'order, so every dataset in the CSV must be declared explicitly'
-                )
-            dataset_ids[i] = name_to_id[dataset]
-            session_ids.append(f'{dataset}/{session}')
-        return dataset_ids, session_ids
-
     @property
     def height(self) -> int:
         """Image height in pixels after resizing."""
@@ -372,7 +304,7 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         return (
             len(self.imgaug_transform) != 1  # type: ignore[arg-type]
             or self.imgaug_hflip
-            or self.imgaug_transform_per_dataset is not None
+            or (self.corpus is not None and self.corpus.transforms is not None)
         )
 
     def for_eval(self: _DatasetT) -> _DatasetT:
@@ -389,27 +321,23 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
             self.imgaug_transform, self.height, self.width,  # type: ignore[arg-type]
         )
         eval_dataset.imgaug_hflip = False  # type: ignore[attr-defined]
-        eval_dataset.imgaug_transform_per_dataset = None  # type: ignore[attr-defined]
+        if eval_dataset.corpus is not None:  # type: ignore[attr-defined]
+            eval_dataset.corpus = eval_dataset.corpus.without_transforms()  # type: ignore
         return eval_dataset
 
-    def _imgaug_transform_for(self, idx: int) -> iaa.Sequential | None:
-        """Return the imgaug pipeline for one example: its dataset's own, else the global one.
+    def labeled_per_frame(self, idxs: list[int]) -> torch.Tensor:
+        """Count the labeled keypoints of each requested frame.
 
         Args:
-            idx: index into the dataset.
+            idxs: frame indices.
 
         Returns:
-            the example's source dataset's pipeline when per-dataset pipelines are configured
-            and its dataset is listed; otherwise ``self.imgaug_transform``.
+            double tensor ``(len(idxs),)``: the number of ``visible == 2`` keypoints when the
+            CSV has visibility, else the number of keypoints with non-NaN coordinates.
         """
-        if (
-            self.imgaug_transform_per_dataset is None
-            or self.dataset_ids is None
-            or self.dataset_names is None
-        ):
-            return self.imgaug_transform
-        name = self.dataset_names[int(self.dataset_ids[idx])]
-        return self.imgaug_transform_per_dataset.get(name, self.imgaug_transform)
+        if self.visibility is not None:
+            return (self.visibility[idxs] == 2).sum(dim=1).double()
+        return (~torch.isnan(self.keypoints[idxs, :, 0])).sum(dim=1).double()
 
     def __getitem__(self, idx: int) -> BaseLabeledExampleDict:
         """Return one labeled example as a dictionary.
@@ -423,7 +351,9 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         img_name = self.image_names[idx]
         keypoints_on_image = self.keypoints[idx]
         img_path = self.root_directory / img_name
-        imgaug_pipeline = self._imgaug_transform_for(idx)
+        imgaug_pipeline = self.imgaug_transform
+        if self.corpus is not None:
+            imgaug_pipeline = self.corpus.transform_for(idx, self.imgaug_transform)
         if not self.do_context:
             do_hflip = self.imgaug_hflip and np.random.random() < 0.5
             # read image from file and apply transformations (if any)
@@ -527,10 +457,10 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
             bbox=bbox,
             visibility=vis,
         )
-        # only emitted in multi-dataset mode so that stock (dataset_names=None) examples
+        # only emitted in multi-dataset mode so that stock (corpus=None) examples
         # are field-for-field identical to upstream Lightning Pose
-        if self.dataset_ids is not None:
-            example['dataset_id'] = int(self.dataset_ids[idx])
+        if self.corpus is not None:
+            example['dataset_id'] = int(self.corpus.dataset_ids[idx])
         return example
 
 
@@ -563,8 +493,7 @@ class HeatmapDataset(BaseTrackingDataset):
         uniform_heatmaps: bool = False,
         bbox_path: str | None = None,
         imgaug_hflip: bool = False,
-        dataset_names: list[str] | None = None,
-        imgaug_transform_per_dataset: dict[str, iaa.Sequential] | None = None,
+        corpus: Corpus | None = None,
     ) -> None:
         """Initialize the Heatmap Dataset.
 
@@ -594,9 +523,7 @@ class HeatmapDataset(BaseTrackingDataset):
             bbox_path: path to csv file that contains bounding box information; rows must be in
                 same order as csv file
             imgaug_hflip: see :class:`BaseTrackingDataset` for full documentation.
-            dataset_names: see :class:`BaseTrackingDataset` for full documentation.
-            imgaug_transform_per_dataset: see :class:`BaseTrackingDataset` for full
-                documentation.
+            corpus: see :class:`BaseTrackingDataset` for full documentation.
 
         """
         super().__init__(
@@ -610,8 +537,7 @@ class HeatmapDataset(BaseTrackingDataset):
             resize=resize,
             bbox_path=bbox_path,
             imgaug_hflip=imgaug_hflip,
-            dataset_names=dataset_names,
-            imgaug_transform_per_dataset=imgaug_transform_per_dataset,
+            corpus=corpus,
         )
 
         if self.height % 128 != 0 or self.height % 128 != 0:
@@ -802,6 +728,7 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         if len(view_names) != len(csv_paths):
             raise ValueError("number of names does not match with the number of files!")
         logger.info('using MultiviewHeatmapDataset')
+        self.corpus: Corpus | None = None  # multi-dataset corpora are single-view only
         self.root_directory = root_directory
         self.csv_paths = csv_paths
         self.bbox_paths = bbox_paths or [None] * len(view_names)

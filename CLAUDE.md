@@ -260,11 +260,17 @@ create a circular import.
 Reference configs (the source of truth for option values; the docs do not repeat them) are in
 `scripts/configs/mighty-mouse/`. All options are off by default, so stock runs are unchanged.
 
-- `data.dataset_names` gives every example a `dataset_id` (parsed from
-  `labeled-data/<dataset>/<session>/<frame>`), enables the stratified split in
-  `BaseDataModule._split_indices` and writes `split_manifest.json`. Prediction on a CSV other
-  than the training CSV clears it (`predict_on_label_csv`), since new CSVs need not follow the
-  path layout.
+- All multi-dataset state lives in `data/corpus.py::Corpus`, built by `get_corpus` in
+  `data/factory.py` and held as `dataset.corpus` (`None` = stock Lightning Pose; every dataset
+  class has the attribute). The corpus owns the dataset registry, the per-example ids parsed from
+  `labeled-data/<dataset>/<session>/<frame>`, the per-dataset augmentation pipelines
+  (`imgaug_per_dataset_zoom`, built by `data/augmentations.py::get_imgaug_transforms_per_dataset`),
+  the stratified split and the split manifest. Extend multi-dataset behavior there rather than
+  adding attributes to datasets or data modules. `BaseDataModule` only delegates to it
+  (`_split_indices`, `_setup_train_sampler`, `split_manifest`).
+- `data.dataset_names` makes a corpus: every example then carries a `dataset_id`, the split is
+  stratified, and `split_manifest.json` is written. Prediction on a CSV other than the training
+  CSV clears it (`predict_on_label_csv`), since new CSVs need not follow the path layout.
 - `training.sampling_temperature` installs `data/samplers.py::TemperatureSampler`; epochs then
   vary in length, so `train()` leaves `milestone_steps` unconverted and `base.py` applies them
   per optimizer step (otherwise they are converted to epoch milestones, the historical
@@ -291,10 +297,11 @@ Three dataset classes, with a clear inheritance structure; see module docstring.
    coordinate space.
 3. For context mode, generate any random decision once before the per-frame loop and reuse it for
    all frames so the same transform is applied consistently across the sequence.
-4. Set `self.imgaug_hflip = False` (or equivalent sentinel) on `MultiviewHeatmapDataset` so the
-   data module can safely reset it without `AttributeError`.
-5. Update the data module's `_setup` condition (see comment there) if the new augmentation must
-   also be disabled for val/test subsets.
+4. Include the augmentation in `has_augmentation` and switch it off in `for_eval()` (on
+   `BaseTrackingDataset`, and on `MultiviewHeatmapDataset` if it applies there). The data module
+   only calls these two members, so it never needs to change for a new augmentation.
+5. Do not add sentinel attributes to `MultiviewHeatmapDataset` for augmentations it does not
+   support; reject the config in `get_dataset` instead.
 6. **Also set the flag to `False` in `_build_datamodule_pred`** (`lightning_pose/api/model.py`).
    That function deep-copies the training config and overrides `cfg_pred.training.imgaug =
    "default"`, but it does **not** automatically clear other training-only flags. Any augmentation
