@@ -11,6 +11,7 @@ from omegaconf import OmegaConf
 
 from lightning_pose.api import Model
 from lightning_pose.api.model import _build_datamodule_pred
+from lightning_pose.api.model_config import ModelConfig
 from tests.api.model_helpers import _setup_test_model
 from tests.fetch_test_data import fetch_test_data_if_needed
 
@@ -243,6 +244,39 @@ class TestPredictOnVideoFile:
                     [tmp_path / 'a_top.mp4', tmp_path / 'a_bot.mp4'],
                     bbox_file_per_view=[tmp_path / 'one.csv'],
                 )
+
+
+@pytest.mark.parametrize('kind,expected_x,expected_conf', [
+    ('heatmap', [0, 2, 4], [0.75, 0.25, 0.5]),
+    ('heatmap_mhcrnn', [0, 8, 4], [0.75, 0.75, 0.5]),
+    ('regression', [0, 2, 4], [1, 1, 1]),
+])
+@pytest.mark.parametrize('dtype', [torch.float32, torch.bfloat16])
+def test_predict_frame_numpy_outputs(tmp_path, cfg, kind, expected_x, expected_conf, dtype):
+    model = Model(
+        tmp_path, ModelConfig(cfg), precision='bf16' if dtype == torch.bfloat16 else 'fp32',
+    )
+    context = kind == 'heatmap_mhcrnn'
+    tracker = MagicMock(do_context=context, num_keypoints=3, device=torch.device('cpu'))
+    model.model = tracker
+    batch = 2 if context else 1  # context outputs include both single- and multi-frame predictions
+    with torch.inference_mode():
+        keypoints = torch.arange(6 * batch, dtype=dtype).reshape(batch, 6)
+        outputs = {'keypoints_pred': keypoints}
+        if kind != 'regression':
+            outputs['confidences'] = torch.tensor(
+                [[0.75, 0.25, 0.5], [0.25, 0.75, 0.5]][:batch], dtype=dtype
+            )
+        tracker.get_loss_inputs_labeled.return_value = outputs
+    shape = (5, 128, 128, 3) if context else (128, 128, 3)
+    result = model.predict_frame(np.zeros(shape, dtype=np.uint8))
+    with torch.inference_mode():
+        for tensor in outputs.values():
+            tensor.zero_()
+
+    assert result['keypoints'].dtype == result['confidence'].dtype == np.float32
+    np.testing.assert_array_equal(result['keypoints'], [[x, x + 1] for x in expected_x])
+    np.testing.assert_array_equal(result['confidence'], expected_conf)
 
 
 class TestPredictFrame:

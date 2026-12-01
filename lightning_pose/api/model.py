@@ -476,7 +476,6 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
         # --- Extract predictions ---
         kp_pred = result["keypoints_pred"]
-        has_confidence = "confidences" in result
 
         if is_context_model:
             # Context model's get_loss_inputs_labeled concatenates [sf; mf] along batch dim
@@ -489,24 +488,24 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             conf_mf = result["confidences"][n:]  # type: ignore[typeddict-item]
             # Merge: pick higher-confidence prediction per keypoint
             mf_better = conf_mf > conf_sf
-            kp_sf[mf_better] = kp_mf[mf_better]
-            conf_merged = conf_sf.clone()
-            conf_merged[mf_better] = conf_mf[mf_better]
-            kp = kp_sf[0].cpu().numpy().astype(np.float32)
-            conf = conf_merged[0].cpu().numpy().astype(np.float32)
-        elif has_confidence:
+            kp_pred = torch.where(mf_better.unsqueeze(-1), kp_mf, kp_sf)
+            conf_pred = torch.where(mf_better, conf_mf, conf_sf)
+        elif "confidences" in result:
             # Heatmap model — keypoints already in original frame coords
             # (get_loss_inputs_labeled calls model_to_frame_batch internally)
-            kp = kp_pred[0].cpu().numpy().reshape(-1, 2).astype(np.float32)
-            conf = result["confidences"][0].cpu().numpy().astype(np.float32)
+            conf_pred = result["confidences"]
         else:
             # Regression model — get_loss_inputs_labeled does not call
             # model_to_frame_batch, so we apply the remap ourselves.
             kp_pred = model_to_frame_batch(batch_dict, kp_pred, in_place=False)  # type: ignore[arg-type]
-            kp = kp_pred[0].cpu().numpy().reshape(-1, 2).astype(np.float32)
-            conf = np.ones(num_kp, dtype=np.float32)
+            conf_pred = torch.ones(1, num_kp)
 
-        return {"keypoints": kp, "confidence": conf}
+        return {
+            "keypoints": kp_pred[0].reshape(-1, 2).to(
+                device="cpu", dtype=torch.float32, copy=True
+            ).numpy(),
+            "confidence": conf_pred[0].to(device="cpu", dtype=torch.float32, copy=True).numpy(),
+        }
 
     def predict_on_label_csv(
         self,
