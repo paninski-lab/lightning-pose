@@ -1,5 +1,6 @@
 """Test the function convert (and its helper _load_labels_for_video_dir)."""
 
+import sys
 from unittest.mock import patch
 
 import pandas as pd
@@ -118,6 +119,37 @@ class TestLoadLabelsForVideoDir:
         mock_read_hdf.assert_called_once()
         assert result is not None
         assert list(result.index) == ['labeled-data/vid1/img00000000.png']
+
+    def test_h5_without_pytables_raises_install_hint(self, tmp_path):
+        video_dir = tmp_path / 'labeled-data' / 'vid1'
+        video_dir.mkdir(parents=True)
+        (video_dir / 'CollectedData_scorer.h5').touch()
+
+        # None in sys.modules makes `import tables` raise, as on an install without PyTables
+        with (
+            patch.dict(sys.modules, {'tables': None}),
+            pytest.raises(ImportError, match='pip install tables') as excinfo,
+        ):
+            _load_labels_for_video_dir(tmp_path, 'vid1')
+
+        assert 'CollectedData_scorer.h5' in str(excinfo.value)
+
+    def test_reads_real_h5(self, tmp_path):
+        pytest.importorskip('tables')
+        video_dir = tmp_path / 'labeled-data' / 'vid1'
+        video_dir.mkdir(parents=True)
+        columns = pd.MultiIndex.from_product(
+            [['scorer'], ['nose'], ['x', 'y']], names=['scorer', 'bodyparts', 'coords'],
+        )
+        df = pd.DataFrame(
+            [[1.0, 2.0]], columns=columns, index=pd.Index(['labeled-data/vid1/img00000000.png']),
+        )
+        df.to_hdf(video_dir / 'CollectedData_scorer.h5', key='df_with_missing')
+
+        result = _load_labels_for_video_dir(tmp_path, 'vid1')
+
+        assert result is not None
+        pd.testing.assert_frame_equal(result, df)
 
     def test_h5_multiindex_scheme_rewrites_index(self, tmp_path):
         video_dir = tmp_path / 'labeled-data' / 'vid1'
