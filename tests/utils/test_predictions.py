@@ -8,11 +8,13 @@ import cv2
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 from omegaconf import OmegaConf
 
 from lightning_pose.losses import get_loss_factories
 from lightning_pose.models import get_model
 from lightning_pose.utils.predictions import (
+    PredictionHandler,
     generate_labeled_video,
     make_dlc_pandas_index,
     predict_dataset,
@@ -51,6 +53,31 @@ class TestMakeDlcPandasIndex:
 
         coords = idx.get_level_values('coords').unique().tolist()
         assert coords == ['x', 'y', 'likelihood']
+
+
+class TestPredictionHandler:
+    """Test the PredictionHandler class."""
+
+    @pytest.mark.parametrize('view_names', [None, ['top', 'bot']])
+    def test_call_bf16_preds(self, view_names):
+        """Predictions from bf16 autocast convert to a dataframe (numpy has no bfloat16)."""
+        num_views = len(view_names) if view_names else 1
+        preds = 100 * torch.rand(3, 4 * num_views, dtype=torch.bfloat16)
+        confs = torch.rand(3, 2 * num_views, dtype=torch.bfloat16)
+        cfg = OmegaConf.create({
+            'data': {'keypoint_names': ['nose', 'tail'], 'view_names': view_names},
+            'model': {'model_type': 'heatmap'},
+        })
+
+        with patch('lightning_pose.utils.predictions.count_frames', return_value=3):
+            handler = PredictionHandler(cfg=cfg, video_file='vid.mp4')
+            result = handler(preds=[(preds, confs)], is_multiview_video=view_names is not None)
+
+        dfs = [result[view] for view in view_names] if view_names else [result]
+        for idx, df in enumerate(dfs):
+            assert df.shape == (3, 6)
+            xy = df.to_numpy()[:, [0, 1, 3, 4]]
+            np.testing.assert_array_equal(xy, preds[:, 4 * idx:4 * idx + 4].float().numpy())
 
 
 class TestPredictDataset:
