@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import warnings
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 from omegaconf import DictConfig, ListConfig, OmegaConf, open_dict
 
@@ -20,6 +21,44 @@ from lightning_pose.utils.io_video import (
 
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
+
+# training-only options and the value that switches each off for prediction. Every option that
+# changes how training data is augmented or ordered belongs here; if it is missing, labeled-frame
+# prediction silently runs with it and evaluation metrics are wrong.
+TRAINING_ONLY_OPTIONS: dict[str, Any] = {
+    'imgaug': 'default',  # resize only
+    'imgaug_hflip': False,
+    'imgaug_per_dataset_zoom': None,
+    'sampling_temperature': None,  # prediction iterates the data in order
+}
+
+
+def cfg_for_prediction(
+    cfg: DictConfig | ListConfig,
+    new_csv: bool = False,
+) -> DictConfig | ListConfig:
+    """Return a copy of ``cfg`` with everything that only matters for training switched off.
+
+    Single place to reset training-only state before building a prediction data module (see
+    :data:`TRAINING_ONLY_OPTIONS`). Idempotent, and the input is not modified.
+
+    Args:
+        cfg: model config, possibly in struct mode and possibly saved by an older version that
+            lacks the training-only keys (they are added, hence ``open_dict``).
+        new_csv: True when predicting on a label CSV other than the training CSV. Such a CSV
+            need not follow the ``labeled-data/<dataset>/<session>/<frame>`` layout that
+            ``data.dataset_names`` ids are parsed from, so multi-dataset identity is cleared.
+
+    Returns:
+        the prediction config.
+    """
+    cfg_pred = copy.deepcopy(cfg)
+    with open_dict(cfg_pred):
+        for key, value in TRAINING_ONLY_OPTIONS.items():
+            cfg_pred.training[key] = value
+        if new_csv:
+            cfg_pred.data.dataset_names = None
+    return cfg_pred
 
 
 class ModelConfig:

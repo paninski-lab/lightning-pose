@@ -6,7 +6,11 @@ from unittest.mock import patch
 import pytest
 from omegaconf import OmegaConf
 
-from lightning_pose.api.model_config import ModelConfig
+from lightning_pose.api.model_config import (
+    TRAINING_ONLY_OPTIONS,
+    ModelConfig,
+    cfg_for_prediction,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -616,3 +620,50 @@ class TestValidate:
         cfg['losses']['temporal_norm'] = {'log_weight': 'bad'}
         with pytest.raises(AssertionError, match='log_weight must be numeric'):
             _mc(cfg).validate()
+
+
+class TestCfgForPrediction:
+    """Test the function cfg_for_prediction."""
+
+    @staticmethod
+    def _cfg(**training) -> OmegaConf:
+        cfg = _singleview_cfg_dict()
+        cfg['training'].update(training)
+        return OmegaConf.create(cfg)
+
+    def test_cfg_for_prediction_switches_off_every_training_only_option(self):
+        cfg = self._cfg(
+            imgaug_hflip=True, imgaug_per_dataset_zoom={'a': 0.5}, sampling_temperature=2,
+        )
+        cfg_pred = cfg_for_prediction(cfg)
+        for key, value in TRAINING_ONLY_OPTIONS.items():
+            assert cfg_pred.training[key] == value
+
+    def test_cfg_for_prediction_does_not_mutate_input(self):
+        cfg = self._cfg(imgaug_hflip=True)
+        cfg_for_prediction(cfg)
+        assert cfg.training.imgaug == 'dlc'
+        assert cfg.training.imgaug_hflip is True
+
+    def test_cfg_for_prediction_struct_mode_with_missing_keys(self):
+        # configs saved by older versions lack the newer training-only keys
+        cfg = self._cfg()
+        assert 'imgaug_hflip' not in cfg.training
+        OmegaConf.set_struct(cfg, True)
+        cfg_pred = cfg_for_prediction(cfg)
+        assert cfg_pred.training.imgaug_hflip is False
+
+    def test_cfg_for_prediction_idempotent(self):
+        once = cfg_for_prediction(self._cfg(sampling_temperature=2))
+        assert cfg_for_prediction(once) == once
+
+    def test_cfg_for_prediction_new_csv_clears_dataset_names(self):
+        cfg = self._cfg()
+        cfg.data.dataset_names = ['a', 'b']
+        assert cfg_for_prediction(cfg).data.dataset_names == ['a', 'b']
+        assert cfg_for_prediction(cfg, new_csv=True).data.dataset_names is None
+
+    def test_cfg_for_prediction_new_csv_struct_mode_missing_key(self):
+        cfg = self._cfg()
+        OmegaConf.set_struct(cfg, True)
+        assert cfg_for_prediction(cfg, new_csv=True).data.dataset_names is None

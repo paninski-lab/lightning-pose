@@ -275,8 +275,8 @@ Reference configs (the source of truth for option values; the docs do not repeat
   vary in length, so `train()` leaves `milestone_steps` unconverted and `base.py` applies them
   per optimizer step (otherwise they are converted to epoch milestones, the historical
   behavior). `ModelConfig._validate_sampling_temperature` enforces the requirements.
-- Training-only flags (`imgaug_per_dataset_zoom`, `sampling_temperature`) must be cleared in
-  `_build_datamodule_pred`, like `imgaug_hflip`. All multi-dataset options are single-view only;
+- Training-only flags (`imgaug_per_dataset_zoom`, `sampling_temperature`) are in
+  `TRAINING_ONLY_OPTIONS`, like `imgaug_hflip`. All multi-dataset options are single-view only;
   `get_dataset` raises for multiview.
 - `model.lora` (`models/backbones/lora.py`): `load_model_from_checkpoint` sets adapter tensors
   aside, rebuilds the adapters from the config and loads them, so a LoRA config must match the
@@ -302,20 +302,15 @@ Three dataset classes, with a clear inheritance structure; see module docstring.
    only calls these two members, so it never needs to change for a new augmentation.
 5. Do not add sentinel attributes to `MultiviewHeatmapDataset` for augmentations it does not
    support; reject the config in `get_dataset` instead.
-6. **Also set the flag to `False` in `_build_datamodule_pred`** (`lightning_pose/api/model.py`).
-   That function deep-copies the training config and overrides `cfg_pred.training.imgaug =
-   "default"`, but it does **not** automatically clear other training-only flags. Any augmentation
-   flag that is not cleared here will remain active during prediction, causing randomly-augmented
-   inference on labeled frames and silently wrong evaluation metrics. The fix pattern is:
-   ```python
-   with open_dict(cfg_pred.training):
-       cfg_pred.training.imgaug = "default"
-       cfg_pred.training.<your_flag> = False   # ← must be explicit
-   ```
-   The `open_dict` wrapper is required, not optional: `cfg` may be struct-mode (e.g. composed via
-   `Model.from_dir2`'s `hydra_overrides`), and configs saved by older LP versions won't have your
-   new flag as a key at all, so a plain assignment raises `ConfigAttributeError`. The same applies
-   anywhere else a new/renamed config key is merged or assigned onto a loaded model's `cfg` (see
+6. **Also add the flag to `TRAINING_ONLY_OPTIONS`** (`lightning_pose/api/model_config.py`),
+   mapping it to the value that switches it off. `cfg_for_prediction` applies that table, and
+   `_build_datamodule_pred` and `predict_on_label_csv` both go through it. A training-only flag
+   missing from the table remains active during prediction, causing randomly-augmented
+   inference on labeled frames and silently wrong evaluation metrics. Do not clear flags by hand
+   at call sites. `cfg_for_prediction` wraps its assignments in `open_dict`, which is required:
+   `cfg` may be struct-mode (e.g. composed via `Model.from_dir2`'s `hydra_overrides`), and configs
+   saved by older LP versions won't have your new flag as a key at all. The same applies anywhere
+   else a new/renamed config key is merged or assigned onto a loaded model's `cfg` (see
    `predict_on_label_csv` and `predict_on_label_csv_multiview`, which wrap their
    `OmegaConf.merge(self.cfg, cfg_overrides)` calls the same way).
 
