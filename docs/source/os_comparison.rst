@@ -25,9 +25,9 @@ Lightning Pose
    :header-rows: 1
 
    * - Feature
-     - Windows
-     - macOS
      - Linux / WSL2
+     - macOS
+     - Windows
    * - Hardware used
      - NVIDIA GPU
      - CPU
@@ -45,9 +45,9 @@ Lightning Pose
      - 🟡 CPU
      - ✅ Yes
    * - Semi-supervised training [1]_
-     - ❌ :abbr:`No (Requires NVIDIA DALI, which is not available for Windows)`
-     - ❌ :abbr:`No (Requires an NVIDIA GPU and NVIDIA DALI, which are not available on macOS)`
      - ✅ Yes
+     - ❌ :abbr:`No (Requires an NVIDIA GPU and NVIDIA DALI, which are not available on macOS)`
+     - ❌ :abbr:`No (Requires NVIDIA DALI, which is not available for Windows)`
    * - Prediction on videos
      - ✅ Yes
      - 🟡 CPU
@@ -65,9 +65,9 @@ Lightning Pose
      - ✅ Yes
      - ✅ Yes
    * - Video reader: DALI
-     - ❌ :abbr:`No (NVIDIA DALI is not available for Windows)`
-     - ❌ :abbr:`No (NVIDIA DALI is not available for macOS)`
      - ✅ Yes
+     - ❌ :abbr:`No (NVIDIA DALI is not available for macOS)`
+     - ❌ :abbr:`No (NVIDIA DALI is not available for Windows)`
    * - Video reader: PyNvVideoCodec [11]_
      - ✅ Yes
      - ❌ :abbr:`No (Requires an NVIDIA GPU)`
@@ -81,17 +81,17 @@ Lightning Pose
      - ✅ Yes
      - ✅ Yes
    * - ``recommend`` [3]_
-     - ⚠️ Limited
-     - ⚠️ Limited
      - ✅ Yes
+     - ⚠️ Limited
+     - ⚠️ Limited
    * - ``export`` to ONNX [4]_
      - ⚠️ Limited
      - ⚠️ Limited
      - ⚠️ Limited
    * - ``export`` to TensorRT
-     - ❓ Not tested
-     - ❌ :abbr:`No (Requires an NVIDIA GPU)`
      - ✅ Yes
+     - ❌ :abbr:`No (Requires an NVIDIA GPU)`
+     - ❓ Not tested
    * - ``convert`` [7]_
      - ⚠️ Limited
      - ⚠️ Limited
@@ -106,9 +106,9 @@ Lightning Pose App
    :header-rows: 1
 
    * - Feature
-     - Windows
-     - macOS
      - Linux / WSL2
+     - macOS
+     - Windows
    * - Create projects, extract frames, save labels
      - ✅ Yes
      - ✅ Yes
@@ -118,41 +118,41 @@ Lightning Pose App
      - ✅ Yes
      - ✅ Yes
    * - File Manager [5]_
+     - ✅ Yes
+     - ✅ Yes
      - ⚠️ Limited
-     - ✅ Yes
-     - ✅ Yes
    * - Supervised training [8]_
-     - ⚠️ Limited
-     - 🟡 CPU
      - ✅ Yes
+     - 🟡 CPU
+     - ⚠️ Limited
    * - Semi-supervised training [1]_
-     - ❌ :abbr:`No (Requires NVIDIA DALI, which is not available for Windows)`
+     - ✅ Yes
      - ❌ :abbr:`No (Requires an NVIDIA GPU and NVIDIA DALI, which are not available on macOS)`
-     - ✅ Yes
+     - ❌ :abbr:`No (Requires NVIDIA DALI, which is not available for Windows)`
    * - Inference [6]_ [8]_ [9]_
-     - ⚠️ Limited
-     - 🟡 CPU
      - ✅ Yes
+     - 🟡 CPU
+     - ⚠️ Limited
    * - Play videos in the Viewer [10]_
      - ✅ Yes
      - ✅ Yes
      - ✅ Yes
    * - Show predictions in the Viewer [5]_ [10]_
+     - ✅ Yes
+     - ✅ Yes
      - ❌ :abbr:`No (The app does not handle Windows paths correctly, so the Viewer does not find the predictions)`
-     - ✅ Yes
-     - ✅ Yes
    * - EKS [8]_
+     - ✅ Yes
+     - ✅ Yes
      - ⚠️ Limited
-     - ✅ Yes
-     - ✅ Yes
    * - EKS with calibration (3D) [8]_
+     - ✅ Yes
+     - ✅ Yes
      - ⚠️ Limited
-     - ✅ Yes
-     - ✅ Yes
    * - Refine calibration (bundle adjustment)
-     - ❌ :abbr:`No (Fails with a permission error on Windows; issue 218 in the app repository)`
-     - ❓ Not tested
      - ✅ Yes
+     - ❓ Not tested
+     - ❌ :abbr:`No (Fails with a permission error on Windows; issue 218 in the app repository)`
 
 ------
 Notes
