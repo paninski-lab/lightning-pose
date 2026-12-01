@@ -196,6 +196,7 @@ It covers the end-to-end workflow of labeling, training, and evaluation.
    :caption: 🚀 Getting started
 
    source/installation_guide
+   source/os_comparison
    source/core_concepts
    source/lightning_pose_3d
    source/mighty_mouse
