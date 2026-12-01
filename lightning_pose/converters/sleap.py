@@ -81,6 +81,24 @@ def _extract_frames(pkg_slp_file: Path, lp_dir: Path) -> None:
                     logger.info(f'saved frame {frame_number} as {frame_name}')
 
 
+def _get_skeleton_keypoints(metadata: dict, skeleton_idx: int) -> list[str]:
+    """Return the keypoint names of one skeleton, in the order its points are stored.
+
+    ``metadata['nodes']`` is the file's global node list, whose order is unrelated to the order of
+    points within an instance. Each skeleton lists its own nodes in point order, as ids that index
+    into that global list.
+
+    Args:
+        metadata: decoded ``json`` attribute of the file's ``metadata`` group.
+        skeleton_idx: index into ``metadata['skeletons']``.
+
+    Returns:
+        keypoint names in the skeleton's node order.
+    """
+    skeleton = metadata['skeletons'][skeleton_idx]
+    return [metadata['nodes'][node['id']]['name'] for node in skeleton['nodes']]
+
+
 def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
     """Extract keypoint labels from a ``.pkg.slp`` file as a Lightning Pose label DataFrame.
 
@@ -94,6 +112,7 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
 
     Raises:
         RuntimeError: if no embedded video groups are found in the file.
+        ValueError: if the labels of one video use more than one skeleton.
     """
     video_names = _extract_video_names(pkg_slp_file)
     if len(video_names) == 0:
@@ -122,6 +141,7 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
             instances_dataset = cast(h5py.Dataset, hdf_file['instances'])
 
             data = []
+            skeleton_idxs = set()
             for idx, instance in enumerate(instances_dataset):
                 try:
                     frame_id = instance['frame_id']
@@ -137,14 +157,21 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
                             x, y = None, None
                         keypoints_flat.extend([x, y])
 
+                    skeleton_idx = int(instance['skeleton'])
                     data.append([frame_idx] + keypoints_flat)
+                    skeleton_idxs.add(skeleton_idx)
                 except Exception as e:
                     logger.warning(f'skipping invalid instance {idx}: {e}')
 
             if data:
+                if len(skeleton_idxs) > 1:
+                    raise ValueError(
+                        f'labels for {video_filename} use {len(skeleton_idxs)} different '
+                        'skeletons; only single-skeleton SLEAP projects are supported'
+                    )
                 metadata_ds = cast(h5py.Dataset, hdf_file['metadata'])
                 metadata_dict = _decode_json_attr(metadata_ds.attrs['json'])
-                keypoints = [node['name'] for node in metadata_dict['nodes']]
+                keypoints = _get_skeleton_keypoints(metadata_dict, skeleton_idxs.pop())
                 columns = pd.MultiIndex.from_product(
                     [['lightning_tracker'], keypoints, ['x', 'y']],
                     names=['scorer', 'bodyparts', 'coords'],
