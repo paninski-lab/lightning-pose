@@ -157,11 +157,10 @@ class TestGetLossFactories:
         cfg_tmp.model.model_type = 'heatmap'
         names = list(base_data_module.dataset.keypoint_names)
         cfg_tmp.model.anchor = {
-            'weight': 2.0, 'keypoints': names[1:3], 'mode': 'all',
+            'weight': 2.0, 'keypoints': names[1:3],
         }
         factories = get_loss_factories(cfg_tmp, data_module=base_data_module)
         loss = factories['supervised'].loss_instance_dict['anchor_heatmap']
-        assert loss.mode == 'all'
         assert loss.keypoint_idx == [1, 2]
         # weight relative to the supervised heatmap loss
         heatmap_loss = factories['supervised'].loss_instance_dict['heatmap_mse']

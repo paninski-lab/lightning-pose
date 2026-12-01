@@ -171,10 +171,9 @@ def get_loss_factories(
         loss_params_dict['supervised']['anchor_heatmap'] = {
             'log_weight': -float(np.log(weight)),
             'keypoint_idx': keypoint_idx,
-            'mode': str(anchor_cfg.get('mode', 'unlabeled')),
         }
         logger.info(
-            f'anchor loss: weight {weight:g}, mode {anchor_cfg.get("mode", "unlabeled")}, '
+            f'anchor loss: weight {weight:g}, '
             f'{len(keypoint_idx) if keypoint_idx else "all"} eligible keypoints'
         )
 

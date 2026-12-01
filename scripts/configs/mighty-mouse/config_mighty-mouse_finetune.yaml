@@ -102,7 +102,6 @@ model:
     lr: 2.0e-04
   anchor:
     weight: 1.0
-    mode: unlabeled
     # keypoints the base model was trained on
     keypoints:
       - d1_tip_left

@@ -858,19 +858,18 @@ class TestAnchorHeatmapLoss:
         loss, _ = AnchorHeatmapLoss()(heatmaps_pred=pred, heatmaps_targ=targ)
         assert loss.item() == 0.0
 
-    def test_anchor_heatmap_loss_unlabeled_mode_skips_labelled(self):
+    def test_anchor_heatmap_loss_skips_labelled_channels(self):
         from lightning_pose.losses.losses import AnchorHeatmapLoss
 
         pred, targ, teacher = self._maps()
         teacher[:, 1:] = pred[:, 1:]  # teacher == student on every unlabelled channel
-        loss, _ = AnchorHeatmapLoss(mode='unlabeled')(
+        loss, _ = AnchorHeatmapLoss()(
             heatmaps_pred=pred, heatmaps_targ=targ, heatmaps_teacher=teacher,
         )
         assert loss.item() == pytest.approx(0.0)
-        loss_all, _ = AnchorHeatmapLoss(mode='all')(
-            heatmaps_pred=pred, heatmaps_targ=targ, heatmaps_teacher=teacher,
-        )
-        assert loss_all.item() > 0.0
+        # without targets (unlabeled video batches) every channel is anchored
+        loss_no_targ, _ = AnchorHeatmapLoss()(heatmaps_pred=pred, heatmaps_teacher=teacher)
+        assert loss_no_targ.item() > 0.0
 
     def test_anchor_heatmap_loss_keypoint_idx(self):
         from lightning_pose.losses.losses import AnchorHeatmapLoss
@@ -888,22 +887,9 @@ class TestAnchorHeatmapLoss:
 
         pred, targ, teacher = self._maps()
         teacher = teacher / teacher.amax(dim=(-2, -1), keepdim=True)  # every peak equals 1
-        loss, _ = AnchorHeatmapLoss(mode='all')(
-            heatmaps_pred=pred, heatmaps_targ=targ, heatmaps_teacher=teacher,
-        )
+        loss, _ = AnchorHeatmapLoss()(heatmaps_pred=pred, heatmaps_teacher=teacher)
         b, k, h, w = pred.shape
         expected = HeatmapMSELoss().compute_loss(
             targets=teacher.reshape(b * k, h, w), predictions=pred.reshape(b * k, h, w),
         ).mean()
         assert loss.item() == pytest.approx(expected.item(), rel=1e-5)
-
-    def test_anchor_heatmap_loss_bad_mode(self):
-        from lightning_pose.losses.losses import AnchorHeatmapLoss
-
-        pred, targ, teacher = self._maps()
-        loss, _ = AnchorHeatmapLoss()(
-            heatmaps_pred=pred, heatmaps_targ=targ, heatmaps_teacher=teacher,
-        )
-        assert torch.isfinite(loss) and loss.item() > 0.0
-        with pytest.raises(ValueError, match='anchor mode'):
-            AnchorHeatmapLoss(mode='video')  # pyright: ignore[reportArgumentType]

@@ -343,8 +343,9 @@ class AnchorHeatmapLoss(Loss):
     lab gets "for free") drifts with the shared features. This loss keeps those channels
     anchored to the trunk's own predictions on the fine-tuning images: an MSE between the
     student's and the teacher's heatmaps, restricted to ``keypoint_idx`` (the channels the
-    teacher actually trained) and, in ``mode='unlabeled'``, to channels whose target heatmap
-    is empty in that frame. Labeled channels keep their supervised loss untouched.
+    teacher actually trained) and to channels whose target heatmap is empty in that frame (all
+    eligible channels when no targets are given, as for unlabeled video batches). Labeled
+    channels keep their supervised loss untouched: anchoring them would pull against it.
 
     Each (frame, channel) term is weighted by the teacher's heatmap peak (normalized to mean 1
     over the anchored set), so channels the teacher cannot see (out of view, occluded)
@@ -359,7 +360,6 @@ class AnchorHeatmapLoss(Loss):
         data_module: BaseDataModule | UnlabeledDataModule | None = None,
         log_weight: float = 0.0,
         keypoint_idx: list[int] | None = None,
-        mode: Literal['unlabeled', 'all'] = 'unlabeled',
         **kwargs: Any,
     ) -> None:
         """Initialize AnchorHeatmapLoss.
@@ -370,14 +370,9 @@ class AnchorHeatmapLoss(Loss):
                 anchor term weight ``w`` relative to the supervised heatmap loss.
             keypoint_idx: channels eligible for anchoring (the teacher's trained keypoints);
                 ``None`` means every channel.
-            mode: ``'unlabeled'`` anchors only channels with an empty target heatmap in the
-                frame; ``'all'`` anchors every eligible channel regardless of labels.
         """
         super().__init__(data_module=data_module, log_weight=log_weight)
         self.keypoint_idx = sorted(set(int(i) for i in keypoint_idx)) if keypoint_idx else None
-        if mode not in ('unlabeled', 'all'):
-            raise ValueError(f"anchor mode must be 'unlabeled' or 'all', got '{mode}'")
-        self.mode = mode
 
     def __call__(
         self,
@@ -405,7 +400,7 @@ class AnchorHeatmapLoss(Loss):
             mask[:] = True
         else:
             mask[:, self.keypoint_idx] = True
-        if self.mode == 'unlabeled' and heatmaps_targ is not None:
+        if heatmaps_targ is not None:
             unlabeled = torch.all(heatmaps_targ.reshape(b, k, -1) == 0.0, dim=-1)
             mask = mask & unlabeled
         if not bool(mask.any()):
