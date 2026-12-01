@@ -443,17 +443,29 @@ class BaseFeatureExtractor(LightningModule):
         if self.lr_scheduler not in ("multistep_lr", "multisteplr"):
             raise LrNotImplementedError(self.lr_scheduler)
         # define a scheduler that reduces the base learning rate
-        # saved historical configs may also contain derived epoch milestones;
-        # explicit optimizer-step milestones take precedence, including an empty list.
-        if 'milestone_steps' in self.lr_scheduler_params:
-            milestones = self.lr_scheduler_params.milestone_steps
-        else:
-            milestones = self.lr_scheduler_params.milestones
+        milestones, _ = self._milestones_and_interval()
         gamma = self.lr_scheduler_params.gamma
 
         scheduler = MultiStepLR(optimizer, milestones=milestones, gamma=gamma)
 
         return scheduler
+
+    def _milestones_and_interval(self) -> tuple[list[int], str]:
+        """Pick the scheduler milestones and the interval at which the scheduler steps.
+
+        ``train()`` converts ``milestone_steps`` to epoch ``milestones`` (the historical
+        behavior), so a config carrying both is scheduled per epoch. ``milestone_steps`` alone
+        (left unconverted when epochs do not have a fixed length, e.g. with the temperature
+        sampler) is applied per optimizer step.
+
+        Returns:
+            tuple of the milestones and the Lightning scheduler interval (``'epoch'`` or
+            ``'step'``).
+        """
+        params = self.lr_scheduler_params
+        if 'milestones' not in params and 'milestone_steps' in params:
+            return params.milestone_steps, 'step'
+        return params.milestones, 'epoch'
 
     def get_parameters(self) -> Iterator[torch.nn.Parameter]:
         """Return an iterator over trainable (requires_grad) model parameters.
@@ -483,12 +495,13 @@ class BaseFeatureExtractor(LightningModule):
 
         # get learning rate scheduler
         scheduler = self.get_scheduler(optimizer)
+        _, interval = self._milestones_and_interval()
 
         return {
             "optimizer": optimizer,
             "lr_scheduler": {
                 'scheduler': scheduler,
-                'interval': 'step' if 'milestone_steps' in self.lr_scheduler_params else 'epoch',
+                'interval': interval,
                 'frequency': 1,
             },
             "monitor": "val_supervised_loss",

@@ -3,10 +3,10 @@
 import copy
 
 import pytest
+import torch
 
-pytestmark = pytest.mark.gpu
 
-
+@pytest.mark.gpu
 def test_supervised_heatmap(
     cfg,
     heatmap_data_module,
@@ -28,6 +28,7 @@ def test_supervised_heatmap(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vitb_sam(
     cfg,
     heatmap_data_module,
@@ -50,6 +51,7 @@ def test_supervised_heatmap_vitb_sam(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vits_sam2(
     cfg,
     heatmap_data_module,
@@ -72,6 +74,7 @@ def test_supervised_heatmap_vits_sam2(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vitb_imagenet(
     cfg,
     heatmap_data_module,
@@ -94,6 +97,7 @@ def test_supervised_heatmap_vitb_imagenet(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vits_dino(
     cfg,
     heatmap_data_module,
@@ -116,6 +120,7 @@ def test_supervised_heatmap_vits_dino(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vits_dinov2(
     cfg,
     heatmap_data_module,
@@ -138,6 +143,7 @@ def test_supervised_heatmap_vits_dinov2(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vits_dinov3(
         cfg,
         heatmap_data_module,
@@ -180,6 +186,7 @@ def test_supervised_heatmap_vits_dinov3(
             )
 
 
+@pytest.mark.gpu
 def test_supervised_multiview_heatmap(
     cfg_multiview,
     multiview_heatmap_data_module,
@@ -201,6 +208,7 @@ def test_supervised_multiview_heatmap(
     )
 
 
+@pytest.mark.gpu
 def test_semisupervised_heatmap_temporal_pcasingleview(
     cfg,
     heatmap_data_module_combined,
@@ -222,6 +230,7 @@ def test_semisupervised_heatmap_temporal_pcasingleview(
     )
 
 
+@pytest.mark.gpu
 def test_semisupervised_multiview_heatmap_multiview(
     cfg_multiview,
     multiview_heatmap_data_module_combined,
@@ -241,3 +250,17 @@ def test_semisupervised_multiview_heatmap_multiview(
         video_dataloader=video_dataloader,
         trainer=trainer,
     )
+
+
+def test_anchor_teacher_stays_in_eval_mode():
+    """The teacher is outside the module tree, so student.train() must not reach it."""
+    from lightning_pose.models.heatmap_tracker import HeatmapTracker
+
+    student = HeatmapTracker(num_keypoints=3, backbone='resnet18', pretrained=False)
+    teacher = HeatmapTracker(num_keypoints=3, backbone='resnet18', pretrained=False)
+    teacher.train()
+    object.__setattr__(student, '_anchor_teacher', teacher)
+    student.train()
+    heatmaps = student._teacher_heatmaps(torch.zeros(1, 3, 64, 64))
+    assert heatmaps is not None
+    assert not teacher.training

@@ -407,13 +407,21 @@ class TestOptimizerStepSchedule:
             factor = 1 if step < 3 else 0.5
             assert rates == pytest.approx([lr * factor for lr in [0.001, 0.01, 0.0001]])
 
-    def test_empty_steps_override_historical_derived_epochs(self, tmp_path: Path) -> None:
-        """An empty explicit step schedule stays constant even with a saved epoch field."""
+    def test_empty_steps_stay_constant(self, tmp_path: Path) -> None:
+        """An empty step schedule without epoch milestones stays constant."""
         model = _ScheduleProbe(milestones=[])
-        model.lr_scheduler_params.milestones = [1]
         _fit_schedule_probe(model, tmp_path)
         for _, rates in model.trace:
             assert rates == pytest.approx([0.001, 0.01, 0.0001])
+
+    def test_converted_epochs_take_precedence(self, tmp_path: Path) -> None:
+        """Steps converted to epoch milestones by ``train()`` are scheduled per epoch."""
+        model = _ScheduleProbe(milestones=[4, 5])
+        model.lr_scheduler_params.milestones = [1]
+        _fit_schedule_probe(model, tmp_path, batches=3)
+        for step, rates in model.trace:
+            factor = 1 if step < 3 else 0.5
+            assert rates == pytest.approx([lr * factor for lr in [0.001, 0.01, 0.0001]])
 
     @pytest.mark.gpu
     def test_cuda_accumulation(self, tmp_path: Path) -> None:

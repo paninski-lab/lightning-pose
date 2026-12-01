@@ -882,11 +882,26 @@ class TestAnchorHeatmapLoss:
         )
         assert loss.item() == pytest.approx(0.0)
 
-    def test_anchor_heatmap_loss_conf_power_and_bad_mode(self):
+    def test_anchor_heatmap_loss_matches_heatmap_mse_scale(self):
+        """With equal teacher peaks the weights are 1 and the scale matches HeatmapMSELoss."""
+        from lightning_pose.losses.losses import AnchorHeatmapLoss, HeatmapMSELoss
+
+        pred, targ, teacher = self._maps()
+        teacher = teacher / teacher.amax(dim=(-2, -1), keepdim=True)  # every peak equals 1
+        loss, _ = AnchorHeatmapLoss(mode='all')(
+            heatmaps_pred=pred, heatmaps_targ=targ, heatmaps_teacher=teacher,
+        )
+        b, k, h, w = pred.shape
+        expected = HeatmapMSELoss().compute_loss(
+            targets=teacher.reshape(b * k, h, w), predictions=pred.reshape(b * k, h, w),
+        ).mean()
+        assert loss.item() == pytest.approx(expected.item(), rel=1e-5)
+
+    def test_anchor_heatmap_loss_bad_mode(self):
         from lightning_pose.losses.losses import AnchorHeatmapLoss
 
         pred, targ, teacher = self._maps()
-        loss, _ = AnchorHeatmapLoss(conf_power=2.0)(
+        loss, _ = AnchorHeatmapLoss()(
             heatmaps_pred=pred, heatmaps_targ=targ, heatmaps_teacher=teacher,
         )
         assert torch.isfinite(loss) and loss.item() > 0.0

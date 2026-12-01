@@ -345,6 +345,11 @@ class AnchorHeatmapLoss(Loss):
     student's and the teacher's heatmaps, restricted to ``keypoint_idx`` (the channels the
     teacher actually trained) and, in ``mode='unlabeled'``, to channels whose target heatmap
     is empty in that frame. Labeled channels keep their supervised loss untouched.
+
+    Each (frame, channel) term is weighted by the teacher's heatmap peak (normalized to mean 1
+    over the anchored set), so channels the teacher cannot see (out of view, occluded)
+    contribute ~nothing. Like :class:`HeatmapMSELoss`, the pixel-wise MSE is scaled by the
+    heatmap area ``h * w``.
     """
 
     loss_name = 'anchor_heatmap'
@@ -355,7 +360,6 @@ class AnchorHeatmapLoss(Loss):
         log_weight: float = 0.0,
         keypoint_idx: list[int] | None = None,
         mode: Literal['unlabeled', 'all'] = 'unlabeled',
-        conf_power: float = 0.0,
         **kwargs: Any,
     ) -> None:
         """Initialize AnchorHeatmapLoss.
@@ -368,16 +372,12 @@ class AnchorHeatmapLoss(Loss):
                 ``None`` means every channel.
             mode: ``'unlabeled'`` anchors only channels with an empty target heatmap in the
                 frame; ``'all'`` anchors every eligible channel regardless of labels.
-            conf_power: weight each (frame, channel) term by the teacher's heatmap peak raised
-                to this power, normalized over the anchored set — channels the teacher cannot
-                see (out of view, occluded) then contribute ~nothing. ``0`` = uniform weights.
         """
         super().__init__(data_module=data_module, log_weight=log_weight)
         self.keypoint_idx = sorted(set(int(i) for i in keypoint_idx)) if keypoint_idx else None
         if mode not in ('unlabeled', 'all'):
             raise ValueError(f"anchor mode must be 'unlabeled' or 'all', got '{mode}'")
         self.mode = mode
-        self.conf_power = float(conf_power)
 
     def __call__(
         self,
@@ -413,14 +413,10 @@ class AnchorHeatmapLoss(Loss):
         else:
             teacher = heatmaps_teacher[mask].detach()
             elementwise = F.mse_loss(heatmaps_pred[mask], teacher, reduction='none') * h * w
-            if self.conf_power > 0:
-                # per-(frame, channel) weight from the teacher's peak, normalized to mean 1
-                conf = teacher.reshape(teacher.shape[0], -1).amax(dim=-1).clamp(min=0.0)
-                wts = conf.pow(self.conf_power)
-                wts = wts / wts.mean().clamp(min=1e-8)
-                loss = (elementwise.mean(dim=(1, 2)) * wts).mean()
-            else:
-                loss = self.reduce_loss(elementwise, method='mean')
+            # per-(frame, channel) weight from the teacher's peak, normalized to mean 1
+            conf = teacher.reshape(teacher.shape[0], -1).amax(dim=-1).clamp(min=0.0)
+            wts = conf / conf.mean().clamp(min=1e-8)
+            loss = (elementwise.mean(dim=(1, 2)) * wts).mean()
         return loss, self.log_loss(loss=loss, stage=stage)
 
 

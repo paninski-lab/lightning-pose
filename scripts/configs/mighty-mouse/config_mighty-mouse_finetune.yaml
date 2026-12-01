@@ -103,7 +103,6 @@ model:
   anchor:
     weight: 1.0
     mode: unlabeled
-    conf_power: 1
     # keypoints the base model was trained on
     keypoints:
       - d1_tip_left

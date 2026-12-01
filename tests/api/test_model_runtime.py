@@ -1061,3 +1061,80 @@ class TestTensorRTRuntimeUnit:
             model._attach_tensorrt_runtime("fp32")
         onnx_call = fake_module.InferenceSession.call_args
         assert "fp32" in onnx_call.args[0]
+
+
+class TestLoadModelFromCheckpointLora:
+    """Test the LoRA handling of load_model_from_checkpoint."""
+
+    @staticmethod
+    def _checkpoint(tmp_path: Path, with_lora: bool) -> Path:
+        """Save a tiny heatmap-model checkpoint, with adapters on a stand-in projection."""
+        from lightning_pose.models.backbones.lora import apply_lora
+        from lightning_pose.models.heatmap_tracker import HeatmapTracker
+
+        model = HeatmapTracker(num_keypoints=2, backbone='resnet18', pretrained=False)
+        model.backbone.q_proj = torch.nn.Linear(4, 4)
+        if with_lora:
+            apply_lora(model.backbone, targets=['q_proj'], rank=2, alpha=4, freeze_rest=False)
+            with torch.no_grad():
+                model.backbone.q_proj.lora_B.fill_(0.5)
+        path = tmp_path / 'model.ckpt'
+        torch.save(
+            {
+                'state_dict': model.state_dict(),
+                'hyper_parameters': dict(model.hparams),
+                'pytorch-lightning_version': '2.0.0',
+            },
+            path,
+        )
+        return path
+
+    @staticmethod
+    def _cfg(cfg, with_lora: bool, rank: int = 2):
+        """Config for the tiny model; adapters are rebuilt on the stand-in projection."""
+        import copy
+
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.backbone = 'resnet18'
+        if with_lora:
+            cfg_tmp.model.lora = {'rank': rank, 'alpha': 2 * rank, 'targets': ['q_proj']}
+        return cfg_tmp
+
+    @staticmethod
+    def _load(cfg_tmp, path: Path):
+        """Load, adding the stand-in projection where the real backbone would have one."""
+        from lightning_pose.api.model_runtime import load_model_from_checkpoint
+        from lightning_pose.models.backbones import lora
+
+        def apply_to_stand_in(module, lora_cfg):
+            module.q_proj = torch.nn.Linear(4, 4)
+            return lora.apply_lora(
+                module,
+                targets=list(lora_cfg.targets),
+                rank=lora_cfg.rank,
+                alpha=lora_cfg.alpha,
+                freeze_rest=False,
+            )
+
+        with patch.object(lora, 'apply_lora_from_config', apply_to_stand_in):
+            return load_model_from_checkpoint(
+                cfg=cfg_tmp, ckpt_file=str(path), skip_data_module=True,
+            )
+
+    def test_adapters_load_without_unexpected_key_warning(self, cfg, tmp_path, recwarn):
+        path = self._checkpoint(tmp_path, with_lora=True)
+        model = self._load(self._cfg(cfg, with_lora=True), path)
+        assert torch.all(model.backbone.q_proj.lora_B == 0.5)
+        assert not any('lora_' in str(w.message) for w in recwarn)
+
+    def test_adapters_without_config_raise(self, cfg, tmp_path):
+        path = self._checkpoint(tmp_path, with_lora=True)
+        with pytest.raises(RuntimeError, match='no model.lora block'):
+            self._load(self._cfg(cfg, with_lora=False), path)
+
+    def test_adapter_shape_mismatch_raises(self, cfg, tmp_path):
+        path = self._checkpoint(tmp_path, with_lora=True)
+        with pytest.raises(RuntimeError):
+            self._load(self._cfg(cfg, with_lora=True, rank=3), path)

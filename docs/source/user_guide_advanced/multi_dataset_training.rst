@@ -91,12 +91,13 @@ Both options assume ``model.checkpoint`` points at the model being fine-tuned.
        checkpoints contain the adapters and reload with the same block.
    * - ``model.anchor``
      - ``null``
-     - ``{weight: 1.0, keypoints: null, mode: unlabeled, conf_power: 0}``: keep the keypoints
+     - ``{weight: 1.0, keypoints: null, mode: unlabeled}``: keep the keypoints
        the new dataset does not label close to the original model. Adds an MSE between the
        heatmaps of the model being trained and those of a frozen copy of ``model.checkpoint``,
        on channels without a label in the frame (``mode: unlabeled``) or on every channel
-       (``all``), restricted to ``keypoints`` if given. ``conf_power > 0`` weights each term
-       by the frozen model's heatmap peak. Labeled frames; single-view heatmap models.
+       (``all``), restricted to ``keypoints`` if given. Each term is weighted by the frozen model's
+       heatmap peak, so channels it cannot see contribute little. Labeled frames; single-view
+       heatmap models.
 
 Example configs
 ===============

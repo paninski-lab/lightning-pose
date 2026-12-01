@@ -183,6 +183,10 @@ class HeatmapTracker(BaseSupervisedTracker):
         teacher = self.__dict__.get("_anchor_teacher")
         if teacher is None:
             return None
+        # note: not yet checked for multi-GPU (DDP) training or for ONNX / TensorRT export;
+        # the teacher sits outside the module tree, so neither wrapper knows about it
+        # always eval: the teacher is not a submodule, so student.train() never reaches it
+        teacher.eval()
         if next(teacher.parameters()).device != images.device:
             teacher.to(images.device)
         with torch.no_grad():
