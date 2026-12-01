@@ -5,6 +5,7 @@ import json
 
 import h5py
 import numpy as np
+import numpy.lib.recfunctions as rfn
 import pytest
 from PIL import Image
 
@@ -26,6 +27,7 @@ def _make_pkg_slp(
     json_attrs_as_bytes=False,
     node_order=None,
     skeleton_idxs=(0,),
+    include_skeleton_field=True,
 ):
     """Build a minimal single-video, single-instance .pkg.slp file for testing.
 
@@ -34,6 +36,7 @@ def _make_pkg_slp(
         node_order: the names in the order of the file's global node list; defaults to
             ``keypoints``.
         skeleton_idxs: skeleton of each instance; every instance has the same two points.
+        include_skeleton_field: whether instances say which skeleton they use.
         json_attrs_as_bytes: some SLEAP export versions write ``json`` attributes using a
             fixed-length HDF5 string dtype, which h5py reads back as ``numpy.bytes_`` rather
             than ``str``. Set this to reproduce that shape.
@@ -81,6 +84,8 @@ def _make_pkg_slp(
             instances = np.array(
                 [(0, skeleton_idx, 0, 2) for skeleton_idx in skeleton_idxs], dtype=instances_dtype,
             )
+            if not include_skeleton_field:
+                instances = rfn.drop_fields(instances, 'skeleton', usemask=False)
             f.create_dataset('instances', data=instances)
 
             node_order = list(node_order or keypoints)
@@ -214,6 +219,31 @@ class TestExtractLabels:
         _make_pkg_slp(slp_file, include_frames=False, skeleton_idxs=(0, 1))
 
         with pytest.raises(ValueError, match='2 different skeletons'):
+            _extract_labels(slp_file)
+
+    @pytest.mark.parametrize('node_order', [('nose', 'tail'), ('tail', 'nose')])
+    def test_no_skeleton_field_single_skeleton(self, tmp_path, node_order):
+        # regression test: instances without a skeleton field were all skipped with a warning
+        slp_file = tmp_path / 'project.pkg.slp'
+        _make_pkg_slp(
+            slp_file, include_frames=False, node_order=node_order, include_skeleton_field=False,
+        )
+
+        df = _extract_labels(slp_file)
+
+        assert df is not None
+        assert list(df.index) == ['labeled-data/vid1/img00000000.png']
+        row = df.loc['labeled-data/vid1/img00000000.png', 'lightning_tracker']
+        assert row['nose'].tolist() == [10.0, 20.0]
+        assert row['tail'].tolist() == [30.0, 40.0]
+
+    def test_no_skeleton_field_multiple_skeletons_raises(self, tmp_path):
+        slp_file = tmp_path / 'project.pkg.slp'
+        _make_pkg_slp(
+            slp_file, include_frames=False, skeleton_idxs=(0, 1), include_skeleton_field=False,
+        )
+
+        with pytest.raises(ValueError, match='no skeleton field and the file defines 2 skeletons'):
             _extract_labels(slp_file)
 
     def test_no_instances_returns_none(self, tmp_path):

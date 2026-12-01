@@ -112,7 +112,8 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
 
     Raises:
         RuntimeError: if no embedded video groups are found in the file.
-        ValueError: if the labels of one video use more than one skeleton.
+        ValueError: if the labels of one video use more than one skeleton, or if the instances do
+            not say which skeleton they use and the file does not define exactly one.
     """
     video_names = _extract_video_names(pkg_slp_file)
     if len(video_names) == 0:
@@ -139,6 +140,7 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
 
             points_dataset = cast(h5py.Dataset, hdf_file['points'])
             instances_dataset = cast(h5py.Dataset, hdf_file['instances'])
+            has_skeleton_field = 'skeleton' in (instances_dataset.dtype.names or ())
 
             data = []
             skeleton_idxs = set()
@@ -157,11 +159,12 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
                             x, y = None, None
                         keypoints_flat.extend([x, y])
 
-                    skeleton_idx = int(instance['skeleton'])
                     data.append([frame_idx] + keypoints_flat)
-                    skeleton_idxs.add(skeleton_idx)
                 except Exception as e:
                     logger.warning(f'skipping invalid instance {idx}: {e}')
+                else:
+                    if has_skeleton_field:
+                        skeleton_idxs.add(int(instance['skeleton']))
 
             if data:
                 if len(skeleton_idxs) > 1:
@@ -171,6 +174,15 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
                     )
                 metadata_ds = cast(h5py.Dataset, hdf_file['metadata'])
                 metadata_dict = _decode_json_attr(metadata_ds.attrs['json'])
+                if not has_skeleton_field:
+                    n_skeletons = len(metadata_dict.get('skeletons', []))
+                    if n_skeletons != 1:
+                        raise ValueError(
+                            f'cannot tell which skeleton the labels for {video_filename} use: '
+                            'the instances have no skeleton field and the file defines '
+                            f'{n_skeletons} skeletons (expected 1)'
+                        )
+                    skeleton_idxs.add(0)
                 keypoints = _get_skeleton_keypoints(metadata_dict, skeleton_idxs.pop())
                 columns = pd.MultiIndex.from_product(
                     [['lightning_tracker'], keypoints, ['x', 'y']],
