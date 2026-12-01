@@ -741,6 +741,30 @@ class TestExportUnit:
         assert mock_export.call_args.args[0] is model.model
         assert mock_export.call_args.args[1][0].dtype == torch.float32
 
+    @pytest.mark.parametrize("name", ["onnx", "onnxscript"])
+    def test_export_missing_package_raises_install_hint(self, tmp_path, mock_ckpt, name):
+        """A package torch needs to export but can't import is named, with how to install it."""
+        model = _make_mock_model(tmp_path)
+        error = ModuleNotFoundError(f"No module named '{name}'", name=name)
+        with (
+            patch("torch.onnx.export", side_effect=error),
+            pytest.raises(ImportError, match="pip install onnx onnxscript") as excinfo,
+        ):
+            model.export("onnx", onnx_precision="fp32")
+        assert f"requires the {name} package" in str(excinfo.value)
+        assert "#onnx-installation" in str(excinfo.value)
+        assert excinfo.value.__cause__ is error
+
+    def test_export_unrelated_import_error_is_not_rewritten(self, tmp_path, mock_ckpt):
+        """Only the export's own packages get the install hint."""
+        model = _make_mock_model(tmp_path)
+        error = ModuleNotFoundError("No module named 'other'", name="other")
+        with (
+            patch("torch.onnx.export", side_effect=error),
+            pytest.raises(ModuleNotFoundError, match="No module named 'other'"),
+        ):
+            model.export("onnx", onnx_precision="fp32")
+
     def test_export_raises_when_model_fails_to_load(self, tmp_path, mock_ckpt):
         """A model that stays None after _load() raises rather than crashing later."""
         model = _make_mock_model(tmp_path)

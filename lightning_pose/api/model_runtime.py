@@ -45,6 +45,9 @@ _ORT_TYPE_TO_NUMPY: dict[str, Any] = {
     "tensor(float16)": np.float16,
 }
 
+# Optional packages that torch.onnx.export may import.
+_ONNX_EXPORT_PACKAGES = ("onnx", "onnxscript")
+
 
 # torch.compile's inductor backend emits Triton kernels, which need Volta or newer.
 _TORCH_COMPILE_MIN_CUDA_CAPABILITY = (7, 0)
@@ -612,6 +615,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             FileNotFoundError: if no checkpoint file is found in
                 ``model_dir`` (``runtime="onnx"``), or if the required ONNX
                 export doesn't exist yet (``runtime="tensorrt"``).
+            ImportError: if an optional package the export needs is not installed.
             RuntimeError: if the model fails to load.
 
         Examples:
@@ -667,16 +671,28 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             dummy = dummy.half()
 
         module_to_export.eval()
-        torch.onnx.export(
-            module_to_export,
-            (dummy,),
-            str(onnx_path),
-            input_names=["images"],
-            output_names=["heatmaps"],
-            dynamic_axes={"images": {0: "batch"}, "heatmaps": {0: "batch"}},
-            opset_version=17,
-            do_constant_folding=True,
-        )
+        try:
+            torch.onnx.export(
+                module_to_export,
+                (dummy,),
+                str(onnx_path),
+                input_names=["images"],
+                output_names=["heatmaps"],
+                dynamic_axes={"images": {0: "batch"}, "heatmaps": {0: "batch"}},
+                opset_version=17,
+                do_constant_folding=True,
+            )
+        except ImportError as e:
+            # torch imports these only when exporting, and which ones depends on its version
+            if (e.name or "").split(".")[0] not in _ONNX_EXPORT_PACKAGES:
+                raise
+            raise ImportError(
+                f"exporting to ONNX requires the {e.name} package, which is not installed. "
+                f"Install with `pip install {' '.join(_ONNX_EXPORT_PACKAGES)}` (or "
+                "`pip install \"lightning-pose[onnx]\"`). See "
+                "https://lightning-pose.readthedocs.io/en/latest/source/"
+                "user_guide_advanced/increasing_inference_speed.html#onnx-installation"
+            ) from e
 
         if onnx_precision == "fp16":
             del module_to_export

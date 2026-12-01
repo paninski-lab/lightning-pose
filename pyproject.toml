@@ -85,6 +85,12 @@ dev = [
     "sphinx_rtd_theme",
     "tbparse (<1.0.0)",
 ]
+# exporting models with `litpose export`; running an exported model also needs onnxruntime or
+# onnxruntime-gpu, which conflict with each other and so are left for the user to choose
+onnx = [
+    "onnx",
+    "onnxscript",
+]
 
 [tool.ruff]
 line-length = 99
