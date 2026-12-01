@@ -1,7 +1,9 @@
 """Test the recommender module."""
 
 import dataclasses
+import sys
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 from PIL import Image
@@ -18,6 +20,16 @@ from lightning_pose.utils.recommender import (
     format_report,
     recommend,
 )
+
+
+@pytest.fixture
+def semi_supervised_available():
+    """Make `recommend` see a machine with both CUDA and DALI, whatever the test machine has."""
+    with (
+        patch('lightning_pose.utils.device.torch.cuda.is_available', return_value=True),
+        patch.dict(sys.modules, {'lightning_pose.data.video.dali': MagicMock()}),
+    ):
+        yield
 
 
 def _write_label_csv(
@@ -337,6 +349,7 @@ class TestAnalyzeDataset:
             analyze_dataset(data_dir)
 
 
+@pytest.mark.usefixtures('semi_supervised_available')
 class TestRecommend:
     """Test the function recommend."""
 
@@ -429,6 +442,33 @@ class TestRecommend:
         rec = recommend(analysis, gpu=None)
         assert rec.losses_to_use == ['temporal']
 
+    def test_losses_without_cuda(self):
+        # regression test: these losses were recommended on machines that then refuse to train
+        # with them
+        analysis = self._analysis(has_videos=True, n_frames=200, num_keypoints=5)
+        with patch('lightning_pose.utils.device.torch.cuda.is_available', return_value=False):
+            rec = recommend(analysis, gpu=None)
+        assert rec.losses_to_use == []
+        # the reason the losses fit this dataset is kept, along with why they were dropped
+        assert 'enough labeled frames' in rec.rationale['losses_to_use']
+        assert 'pca_singleview' in rec.rationale['losses_to_use']
+        assert 'requires an NVIDIA GPU with CUDA' in rec.rationale['losses_to_use']
+        # sized as a fully supervised model
+        supervised = recommend(self._analysis(has_videos=False), gpu=None)
+        assert rec.train_batch_size == supervised.train_batch_size
+        assert rec.dali_train_sequence_length is None
+
+    def test_losses_with_cuda_without_dali(self):
+        # e.g. native Windows, which has CUDA but no DALI wheels
+        gpu = GpuInfo(name='A100', vram_gb=40.0)
+        analysis = self._analysis(has_videos=True, n_frames=5, num_keypoints=5)
+        with patch.dict(sys.modules, {'lightning_pose.data.video.dali': None}):
+            rec = recommend(analysis, gpu=gpu)
+        assert rec.losses_to_use == []
+        assert 'omitting pca_singleview' in rec.rationale['losses_to_use']
+        assert 'requires the nvidia-dali package' in rec.rationale['losses_to_use']
+        assert rec.dali_train_sequence_length is None
+
     def test_losses_multiview_with_videos_not_auto_recommended(self):
         analysis = self._analysis(
             has_videos=True,
@@ -492,6 +532,7 @@ class TestRecommend:
             assert name in rec.rationale
 
 
+@pytest.mark.usefixtures('semi_supervised_available')
 class TestBuildConfig:
     """Test the function build_config."""
 
