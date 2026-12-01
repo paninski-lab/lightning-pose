@@ -159,6 +159,19 @@ class TemperatureSampler(Sampler[int]):
             self._current = self._materialize(self._epoch)
         return len(self._current)
 
+    def set_epoch(self, epoch: int) -> None:
+        """Select the epoch whose draw sequence is yielded next.
+
+        Lightning calls this at the start of every epoch, so a run resumed from a checkpoint
+        continues with the sequence of its current epoch instead of restarting at epoch 0.
+
+        Args:
+            epoch: epoch index.
+        """
+        if epoch != self._epoch:
+            self._epoch = epoch
+            self._current = None
+
     def state_dict(self) -> dict:
         """Serializable position in the epoch stream; restore() reproduces the sequence."""
         return {'seed': self.seed, 'epoch': self._epoch, 'temperature': self.temperature}

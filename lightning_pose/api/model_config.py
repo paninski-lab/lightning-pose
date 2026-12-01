@@ -190,6 +190,8 @@ class ModelConfig:
         - LR scheduler milestones do not exceed ``max_epochs`` (or ``max_steps``).
         - Step- and epoch-based fields are not mixed (delegates to
           :meth:`_validate_steps_vs_epochs`).
+        - Temperature sampling is configured consistently (delegates to
+          :meth:`_validate_sampling_temperature`).
 
         Raises:
             AssertionError: if any check fails.
@@ -225,6 +227,34 @@ class ModelConfig:
                 )
 
         self._validate_steps_vs_epochs()
+        self._validate_sampling_temperature()
+
+    def _validate_sampling_temperature(self) -> None:
+        """Validate ``training.sampling_temperature`` (multi-dataset temperature sampling).
+
+        Temperature sampling (a value other than ``null`` or 1) needs per-example dataset ids
+        (``data.dataset_names``) and a single-view model. Its epochs vary in length, so the
+        schedule must be step-based.
+
+        Raises:
+            AssertionError: if any requirement is not met.
+        """
+        temperature = self.cfg.training.get('sampling_temperature')
+        if temperature is None or float(temperature) == 1:
+            return
+        assert float(temperature) > 1, (
+            f'training.sampling_temperature must be null, 1, or > 1, got {temperature}'
+        )
+        assert self.cfg.data.get('dataset_names'), (
+            'training.sampling_temperature requires data.dataset_names'
+        )
+        assert not self.is_multi_view(), (
+            'training.sampling_temperature is not supported for multiview models'
+        )
+        assert 'max_steps' in self.cfg.training, (
+            'training.sampling_temperature changes the epoch length, so the schedule must be '
+            'step-based (min_steps, max_steps, unfreezing_step, milestone_steps)'
+        )
 
     def _validate_camera_dependent_loss(self, loss_name: str) -> None:
         """Validate a single camera-dependent multi-view loss, if active.

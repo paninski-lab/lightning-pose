@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
-from omegaconf import OmegaConf
+from omegaconf import OmegaConf, open_dict
 
 from lightning_pose.api import Model
 from lightning_pose.api.model import _build_datamodule_pred
@@ -451,6 +451,16 @@ class TestBuildDatamodulePred:
         cfg_copy.training.imgaug_hflip = True
         data_module = _build_datamodule_pred(cfg_copy)
         assert data_module.dataset.imgaug_hflip is False
+
+    def test_build_datamodule_pred_training_only_flags_cleared(self, cfg):
+        """sampling_temperature and per-dataset zoom are cleared for prediction."""
+        cfg_copy = copy.deepcopy(cfg)
+        OmegaConf.set_struct(cfg_copy, True)
+        with open_dict(cfg_copy.training):
+            cfg_copy.training.sampling_temperature = 2
+        data_module = _build_datamodule_pred(cfg_copy)
+        assert data_module.sampling_temperature is None
+        assert data_module.train_sampler is None
 
     def test_build_datamodule_pred_does_not_mutate_cfg(self, cfg):
         """the original config object is not modified."""

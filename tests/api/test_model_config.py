@@ -308,6 +308,48 @@ class TestValidateTraining:
 # _validate_model
 # ---------------------------------------------------------------------------
 
+class TestValidateSamplingTemperature:
+    """Test ModelConfig._validate_sampling_temperature."""
+
+    @staticmethod
+    def _step_cfg(temperature: float | str | None) -> dict:
+        cfg = _singleview_cfg_dict()
+        t = cfg['training']
+        for key in ('unfreezing_epoch', 'min_epochs', 'max_epochs'):
+            del t[key]
+        t.update({'unfreezing_step': 600, 'min_steps': 9000, 'max_steps': 9000})
+        t['lr_scheduler_params'] = {'multisteplr': {'milestone_steps': [4500], 'gamma': 0.5}}
+        t['sampling_temperature'] = temperature
+        cfg['data']['dataset_names'] = ['a', 'b']
+        return cfg
+
+    @pytest.mark.parametrize('temperature', [None, 1, 2, 'inf'])
+    def test_validate_sampling_temperature_valid(self, temperature):
+        _mc(self._step_cfg(temperature))._validate_sampling_temperature()
+
+    def test_validate_sampling_temperature_below_one(self):
+        with pytest.raises(AssertionError, match='null, 1, or > 1'):
+            _mc(self._step_cfg(0.5))._validate_sampling_temperature()
+
+    def test_validate_sampling_temperature_needs_dataset_names(self):
+        cfg = self._step_cfg(2)
+        cfg['data']['dataset_names'] = None
+        with pytest.raises(AssertionError, match='requires data.dataset_names'):
+            _mc(cfg)._validate_sampling_temperature()
+
+    def test_validate_sampling_temperature_needs_step_schedule(self):
+        cfg = _singleview_cfg_dict()
+        cfg['data']['dataset_names'] = ['a', 'b']
+        cfg['training']['sampling_temperature'] = 2
+        with pytest.raises(AssertionError, match='step-based'):
+            _mc(cfg)._validate_sampling_temperature()
+
+    def test_validate_sampling_temperature_off_needs_nothing(self):
+        cfg = _singleview_cfg_dict()
+        cfg['training']['sampling_temperature'] = 1
+        _mc(cfg)._validate_sampling_temperature()
+
+
 class TestValidateModel:
     """Test ModelConfig._validate_model."""
 

@@ -474,6 +474,19 @@ class TestGetDataset:
         assert mock_init.call_args.kwargs.get('resize') is False
 
 
+class TestGetDatasetMultiDatasetGuards:
+    """Test that get_dataset rejects the multi-dataset options for multiview models."""
+
+    def test_get_dataset_multiview_dataset_names_raises(
+        self, cfg_multiview, imgaug_transform, toy_mdata_dir,
+    ):
+        cfg_tmp = copy.deepcopy(cfg_multiview)
+        OmegaConf.set_struct(cfg_tmp, False)
+        cfg_tmp.data.dataset_names = ['a', 'b']
+        with pytest.raises(NotImplementedError, match='dataset_names'):
+            get_dataset(cfg_tmp, data_dir=toy_mdata_dir, imgaug_transform=imgaug_transform)
+
+
 class TestGetImgaugTransformsPerDataset:
     """Test the function get_imgaug_transforms_per_dataset."""
 

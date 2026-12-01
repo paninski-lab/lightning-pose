@@ -568,6 +568,9 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         # Avoid annotating set=train/val/test for CSV file other than the training CSV file.
         if not add_train_val_test_set:
             cfg_overrides.update({"train_prob": 1, "val_prob": 0, "train_frames": 1})
+            # dataset ids exist only to stratify the training split; a new CSV need not follow
+            # the labeled-data/<dataset>/<session>/<frame> layout they are parsed from
+            cfg_overrides["data"]["dataset_names"] = None
 
         # open_dict: cfg_overrides may introduce keys (e.g. data.bbox_file) that are
         # absent from configs saved by older LP versions -- merging those into a
@@ -933,6 +936,8 @@ def _build_datamodule_pred(cfg: DictConfig | ListConfig) -> BaseDataModule | Unl
         cfg_pred.training.imgaug_hflip = False
         # training-only per-dataset zoom; cleared so labeled-frame prediction is not augmented
         cfg_pred.training.imgaug_per_dataset_zoom = None
+        # training-only sampler; prediction iterates the data in order
+        cfg_pred.training.sampling_temperature = None
     imgaug_transform_pred = get_imgaug_transform(cfg=cfg_pred, data_dir=cfg_pred.data.data_dir)
     dataset_pred = get_dataset(
         cfg=cfg_pred,

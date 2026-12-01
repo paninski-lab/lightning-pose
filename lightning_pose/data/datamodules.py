@@ -237,16 +237,22 @@ class BaseDataModule(pl.LightningDataModule):
         for dataset_id in torch.unique(dataset_ids, sorted=True):
             idxs = torch.nonzero(dataset_ids == dataset_id).flatten()
             perm = idxs[torch.randperm(len(idxs), generator=generator)]
-            n_train, n_val, _n_test = split_sizes_from_probabilities(
-                len(idxs),
-                train_probability=self.train_probability,
-                val_probability=self.val_probability,
-                test_probability=self.test_probability,
-            )
+            name = self.dataset.dataset_names[int(dataset_id)]  # type: ignore[index]
+            try:
+                n_train, n_val, _n_test = split_sizes_from_probabilities(
+                    len(idxs),
+                    train_probability=self.train_probability,
+                    val_probability=self.val_probability,
+                    test_probability=self.test_probability,
+                )
+            except ValueError as e:
+                raise ValueError(
+                    f'stratified split -- dataset "{name}" has {len(idxs)} labeled frame(s); '
+                    f'every source dataset needs at least one train and one validation frame'
+                ) from e
             train_idxs += perm[:n_train].tolist()
             val_idxs += perm[n_train:n_train + n_val].tolist()
             test_idxs += perm[n_train + n_val:].tolist()
-            name = self.dataset.dataset_names[int(dataset_id)]  # type: ignore[index]
             logger.info(
                 f'stratified split -- {name}: '
                 f'train {n_train}, val {n_val}, test {len(idxs) - n_train - n_val}'

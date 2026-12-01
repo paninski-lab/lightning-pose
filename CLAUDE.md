@@ -255,6 +255,30 @@ inside the helper functions, not at module level. `factory.py` is loaded during
 `backbones/__init__.py` initialisation, so a top-level `lightning_pose` import there would
 create a circular import.
 
+### Multi-dataset training and fine-tuning (`docs/source/user_guide_advanced/multi_dataset_training.rst`)
+
+Reference configs (the source of truth for option values; the docs do not repeat them) are in
+`scripts/configs/mighty-mouse/`. All options are off by default, so stock runs are unchanged.
+
+- `data.dataset_names` gives every example a `dataset_id` (parsed from
+  `labeled-data/<dataset>/<session>/<frame>`), enables the stratified split in
+  `BaseDataModule._split_indices` and writes `split_manifest.json`. Prediction on a CSV other
+  than the training CSV clears it (`predict_on_label_csv`), since new CSVs need not follow the
+  path layout.
+- `training.sampling_temperature` installs `data/samplers.py::TemperatureSampler`; epochs then
+  vary in length, so `train()` leaves `milestone_steps` unconverted and `base.py` applies them
+  per optimizer step (otherwise they are converted to epoch milestones, the historical
+  behavior). `ModelConfig._validate_sampling_temperature` enforces the requirements.
+- Training-only flags (`imgaug_per_dataset_zoom`, `sampling_temperature`) must be cleared in
+  `_build_datamodule_pred`, like `imgaug_hflip`. All multi-dataset options are single-view only;
+  `get_dataset` raises for multiview.
+- `model.lora` (`models/backbones/lora.py`): `load_model_from_checkpoint` sets adapter tensors
+  aside, rebuilds the adapters from the config and loads them, so a LoRA config must match the
+  checkpoint's rank and targets.
+- `model.anchor`: `models/factory.py` attaches a frozen teacher outside the module tree
+  (not in `state_dict`); `AnchorHeatmapLoss` consumes its heatmaps. Not yet checked for
+  multi-GPU or export.
+
 ### Dataset class hierarchy (`lightning_pose/data/datasets.py`)
 
 Three dataset classes, with a clear inheritance structure; see module docstring.

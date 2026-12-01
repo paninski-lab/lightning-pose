@@ -240,8 +240,9 @@ def get_dataset(
         dataset instance appropriate for the configured model type.
 
     Raises:
-        NotImplementedError: if ``cfg.model.model_type`` is not a recognised value, or if
-            a multi-view regression model is requested.
+        NotImplementedError: if ``cfg.model.model_type`` is not a recognised value, if
+            a multi-view regression model is requested, or if a multi-view model is combined
+            with the multi-dataset options (``imgaug_per_dataset_zoom``, ``dataset_names``).
     """
 
     imgaug_hflip = bool(cfg.training.get('imgaug_hflip', False))
@@ -272,6 +273,11 @@ def get_dataset(
             if imgaug_transform_per_dataset is not None:
                 raise NotImplementedError(
                     'imgaug_per_dataset_zoom is not supported for multiview models'
+                )
+            if cfg.data.get('dataset_names', None):
+                raise NotImplementedError(
+                    'data.dataset_names (multi-dataset training) is not supported for '
+                    'multiview models'
                 )
             UserWarning(
                 'No precautions regarding the size of the images were considered here, '

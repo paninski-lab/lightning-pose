@@ -39,6 +39,17 @@ class TestTemperatureSampler:
         assert all(0 <= i < len(ids) for i in a)
         assert len(set(a)) == len(a)  # no frame twice within one epoch
 
+    def test_temperature_sampler_set_epoch_matches_iteration(self):
+        """Lightning's set_epoch on a resumed run reproduces the sequence of that epoch."""
+        ids = _ids([30, 20])
+        kbar = torch.tensor([1.0, 1.0])
+        sampler = TemperatureSampler(ids, kbar, temperature=2.0, seed=3)
+        list(sampler)
+        second = list(sampler)
+        resumed = TemperatureSampler(ids, kbar, temperature=2.0, seed=3)
+        resumed.set_epoch(1)
+        assert list(resumed) == second
+
     def test_temperature_sampler_state_dict_roundtrip(self):
         ids = _ids([30, 20])
         kbar = torch.tensor([1.0, 1.0])

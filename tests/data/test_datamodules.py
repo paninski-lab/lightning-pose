@@ -504,6 +504,10 @@ class TestSplitIndices:
         all_idxs += _indices(dm.test_dataset)
         assert sorted(all_idxs) == list(range(120))
 
+    def test_split_indices_names_dataset_too_small_to_split(self):
+        with pytest.raises(ValueError, match='dataset "ds1" has 1 labeled frame'):
+            _data_module(_MultiDatasetStub([100, 1]))
+
     def test_split_indices_without_ids_matches_random_split(self):
         dm = _data_module(_MultiDatasetStub([50], with_ids=False))
         expected = torch.utils.data.random_split(
