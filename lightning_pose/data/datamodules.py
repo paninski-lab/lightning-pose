@@ -4,15 +4,13 @@
 :class:`UnlabeledDataModule` (extends ``BaseDataModule``) additionally builds a DALI video
 dataloader for semi-supervised training.
 
-**Split logic** (``BaseDataModule._setup``): the imgaug pipeline always contains at least one
-element (a final resize transform appended by ``BaseTrackingDataset.__init__``), so
-``len(imgaug_transform) == 1`` means "resize only, no augmentations." When that's true *and*
-``imgaug_hflip`` is False, all three splits share one underlying dataset object (cheap path).
-Otherwise three deep-copied datasets are created, with the val/test copies' pipelines reset to
-resize-only and ``imgaug_hflip`` reset to False. Any new augmentation applied outside the
-imgaug pipeline (like ``imgaug_hflip``) must be added to this condition and explicitly
-stripped from val/test in the ``else`` branch -- see ``datasets.py``'s module docstring for the
-full "adding a keypoint-affecting augmentation" recipe.
+**Split logic** (``BaseDataModule._setup``): the data module never inspects augmentations
+itself. When ``dataset.has_augmentation`` is False, all three splits share one underlying
+dataset object (cheap path). Otherwise the train split gets a deep copy and val/test get
+``dataset.for_eval()`` copies with every training-only augmentation stripped. A new augmentation
+therefore only has to be reflected in the datasets' ``has_augmentation``/``for_eval`` -- see
+``datasets.py``'s module docstring for the full "adding a keypoint-affecting augmentation"
+recipe.
 """
 
 from __future__ import annotations
@@ -29,7 +27,6 @@ if TYPE_CHECKING:
         MultiviewHeatmapDataset,
     )
 
-import imgaug.augmenters as iaa
 import lightning.pytorch as pl
 import torch
 from lightning.pytorch.utilities import CombinedLoader
@@ -126,60 +123,17 @@ class BaseDataModule(pl.LightningDataModule):
         # select indices for each split; stratified by source dataset in multi-dataset mode
         train_idxs, val_idxs, test_idxs = self._split_indices()
 
-        imgaug_hflip = getattr(self.dataset, 'imgaug_hflip', False)
-        imgaug_per_dataset = getattr(self.dataset, 'imgaug_transform_per_dataset', None)
-        # the imgaug pipeline always contains at least one element (the final resize transform);
-        # len == 1 therefore means "no augmentations" and subsets can safely share the same
-        # underlying dataset object. imgaug_hflip and imgaug_transform_per_dataset are checked
-        # separately because they are applied outside the global pipeline in __getitem__ and
-        # must also be stripped from val/test.
-        if (
-            len(self.dataset.imgaug_transform) == 1  # type: ignore[arg-type]
-            and not imgaug_hflip
-            and imgaug_per_dataset is None
-        ):
-            # no augmentations in the pipeline; subsets can share same underlying dataset
+        if not self.dataset.has_augmentation:
+            # nothing to strip; subsets can share the same underlying dataset
             self.train_dataset = Subset(self.dataset, indices=train_idxs)
             self.val_dataset = Subset(self.dataset, indices=val_idxs)
             self.test_dataset = Subset(self.dataset, indices=test_idxs)
         else:
-            # augmentations in the pipeline; we want validation and test datasets that only resize
-            # we can't simply change the imgaug pipeline in the datasets after they've been split
-            # because the subsets actually point to the same underlying dataset, so we create
-            # separate datasets here
+            # the subsets of a Subset-wrapped dataset all point to the same underlying object, so
+            # val/test get their own copies with the training-only augmentations stripped
             self.train_dataset = Subset(copy.deepcopy(self.dataset), indices=train_idxs)
-            self.val_dataset = Subset(copy.deepcopy(self.dataset), indices=val_idxs)
-            self.test_dataset = Subset(copy.deepcopy(self.dataset), indices=test_idxs)
-
-            # only use the final resize transform for the validation and test datasets
-            if self.dataset.imgaug_transform[-1].__str__().find("Resize") == 0:  # type: ignore[index]
-                final_transform = iaa.Sequential([self.dataset.imgaug_transform[-1]])  # type: ignore[index]
-            else:
-                # if we're here it's because the dataset is a MultiviewHeatmapDataset that doesn't
-                # resize by default in the pipeline; we enforce resizing here on val/test batches
-                height = self.dataset.height
-                width = self.dataset.width
-                final_transform = iaa.Sequential([iaa.Resize({"height": height, "width": width})])
-
-            self.val_dataset.dataset.imgaug_transform = final_transform  # type: ignore[union-attr]
-            self.val_dataset.dataset.imgaug_hflip = False  # type: ignore[union-attr]
-            self.val_dataset.dataset.imgaug_transform_per_dataset = None  # type: ignore[union-attr]
-            if hasattr(self.val_dataset.dataset, "dataset"):
-                # this will get triggered for multiview datasets
-                logger.debug('val: updating children datasets with resize imgaug pipeline')
-                for _view_name, dset in self.val_dataset.dataset.dataset.items():  # type: ignore[union-attr]
-                    dset.imgaug_transform = final_transform
-                    dset.imgaug_hflip = False
-
-            self.test_dataset.dataset.imgaug_transform = final_transform  # type: ignore[union-attr]
-            self.test_dataset.dataset.imgaug_hflip = False  # type: ignore[union-attr]
-            self.test_dataset.dataset.imgaug_transform_per_dataset = None  # type: ignore[union-attr]
-            if hasattr(self.test_dataset.dataset, "dataset"):
-                # this will get triggered for multiview datasets
-                logger.debug('test: updating children datasets with resize imgaug pipeline')
-                for _view_name, dset in self.test_dataset.dataset.dataset.items():  # type: ignore[union-attr]
-                    dset.imgaug_transform = final_transform
-                    dset.imgaug_hflip = False
+            self.val_dataset = Subset(self.dataset.for_eval(), indices=val_idxs)
+            self.test_dataset = Subset(self.dataset.for_eval(), indices=test_idxs)
 
         # further subsample training data if desired
         if self.train_frames is not None:

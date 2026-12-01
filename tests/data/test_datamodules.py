@@ -461,8 +461,7 @@ class _MultiDatasetStub(torch.utils.data.Dataset):
             keypoints[rows, : i + 1] = 1.0
         self.visibility = visibility if with_visibility else None
         self.keypoints = keypoints
-        self.imgaug_transform = [object()]   # resize only: the shared-subset path
-        self.imgaug_hflip = False
+        self.has_augmentation = False   # the shared-subset path
 
     def __len__(self) -> int:
         return len(self.image_names)

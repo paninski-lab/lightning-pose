@@ -10,8 +10,11 @@ Three classes, in a hierarchy:
   ``HeatmapLabeledExampleDict``.
 - :class:`MultiviewHeatmapDataset` -- does **not** inherit from ``BaseTrackingDataset``. Holds
   a ``dict[str, HeatmapDataset]`` at ``self.dataset`` (keyed by view name); ``__getitem__``
-  delegates to each child and stacks results. Shares ``imgaug_transform``/``imgaug_hflip``
-  attributes with child datasets so the data module can update them in one pass.
+  delegates to each child and stacks results. Shares ``imgaug_transform`` with its child
+  datasets (see ``for_eval``).
+
+Every dataset class exposes ``has_augmentation`` and ``for_eval()``; the data module uses them
+to build val/test subsets without knowing which augmentations exist.
 
 ``__getitem__`` branching: both ``BaseTrackingDataset`` and ``HeatmapDataset`` branch on
 ``self.do_context`` at the top of ``__getitem__`` -- the non-context branch loads a single PIL
@@ -24,13 +27,14 @@ each ``__getitem__`` branch (not outside them, since the two paths are structura
 independent); apply it *after* the imgaug pipeline so keypoints are already in resized
 coordinate space; for context mode, draw the random decision once and reuse it for every frame
 in the sequence. See CLAUDE.md's "Adding an augmentation that affects keypoints" section for
-the full step-by-step, including the ``imgaug_hflip``-reset requirements in
-``datamodules.py``'s ``_setup`` and in ``api/model.py``'s ``_build_datamodule_pred``.
+the full step-by-step, including the requirements in ``has_augmentation``/``for_eval`` and in
+``api/model.py``'s ``_build_datamodule_pred``.
 """
 
+import copy
 import logging
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, TypeVar, cast
 
 import cv2
 import imgaug.augmenters as iaa
@@ -58,6 +62,30 @@ logger = logging.getLogger(__name__)
 
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
+
+_DatasetT = TypeVar('_DatasetT', bound='BaseTrackingDataset | MultiviewHeatmapDataset')
+
+
+def _resize_only_pipeline(
+    imgaug_transform: iaa.Sequential,
+    height: int,
+    width: int,
+) -> iaa.Sequential:
+    """Build a pipeline that only resizes, for validation/test/prediction.
+
+    Args:
+        imgaug_transform: a training pipeline; if it ends in a resize (the normal case, see
+            ``resize`` in the dataset constructors) that final transform is reused.
+        height: target height, used when the pipeline has no final resize (e.g. multiview
+            datasets that resize inside ``__getitem__`` for 3D augmentation)
+        width: target width, used under the same condition
+
+    Returns:
+        a ``Sequential`` containing a single resize transform.
+    """
+    if imgaug_transform[-1].__str__().find('Resize') == 0:
+        return iaa.Sequential([imgaug_transform[-1]])
+    return iaa.Sequential([iaa.Resize({'height': height, 'width': width})])
 
 
 def _patched_prevent(axis_size: int, crop_start: int, crop_end: int) -> tuple[int, ...]:
@@ -332,6 +360,37 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
     def __len__(self) -> int:
         """Return the number of labeled examples in the dataset."""
         return self.data_length
+
+    @property
+    def has_augmentation(self) -> bool:
+        """Whether any training-only augmentation is active.
+
+        The imgaug pipeline always ends in a resize (appended in ``__init__``), so a pipeline of
+        length 1 means "resize only". Augmentations applied outside the global pipeline
+        (``imgaug_hflip``, per-dataset pipelines) must each be included here.
+        """
+        return (
+            len(self.imgaug_transform) != 1  # type: ignore[arg-type]
+            or self.imgaug_hflip
+            or self.imgaug_transform_per_dataset is not None
+        )
+
+    def for_eval(self: _DatasetT) -> _DatasetT:
+        """Return a copy with all training-only augmentation stripped (resize only).
+
+        Any new augmentation that is applied in ``__getitem__`` must be switched off here, so
+        that data modules never need to know which augmentations exist.
+
+        Returns:
+            a deep copy of this dataset that resizes but does not augment.
+        """
+        eval_dataset = copy.deepcopy(self)
+        eval_dataset.imgaug_transform = _resize_only_pipeline(
+            self.imgaug_transform, self.height, self.width,  # type: ignore[arg-type]
+        )
+        eval_dataset.imgaug_hflip = False  # type: ignore[attr-defined]
+        eval_dataset.imgaug_transform_per_dataset = None  # type: ignore[attr-defined]
+        return eval_dataset
 
     def _imgaug_transform_for(self, idx: int) -> iaa.Sequential | None:
         """Return the imgaug pipeline for one example: its dataset's own, else the global one.
@@ -684,12 +743,9 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
     ``__getitem__`` calls each child dataset and stacks the results into a single
     :class:`~lightning_pose.data.datatypes.MultiviewHeatmapLabeledExampleDict`.
 
-    The shared ``imgaug_transform`` and ``imgaug_hflip`` attributes on this class are replicated
-    to each child dataset so that the data module can update them in one place. ``imgaug_hflip``
-    is always ``False`` here (multiview hflip is not supported; setting it in the config raises a
-    ``ValueError`` in the factory). The data module checks ``hasattr(dataset, 'dataset')`` to
-    detect the multiview case and iterate over child datasets when stripping val/test
-    augmentations.
+    The shared ``imgaug_transform`` attribute on this class is replicated to each child dataset;
+    ``for_eval`` replaces it everywhere in one call. Multiview hflip is not supported (setting it
+    in the config raises a ``ValueError`` in the factory).
 
     Does **not** inherit from :class:`BaseTrackingDataset`; augmentation routing is delegated
     entirely to the child :class:`HeatmapDataset` instances.
@@ -746,8 +802,6 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         if len(view_names) != len(csv_paths):
             raise ValueError("number of names does not match with the number of files!")
         logger.info('using MultiviewHeatmapDataset')
-        self.imgaug_hflip = False  # not supported for multiview; sentinel for data module
-        self.imgaug_transform_per_dataset = None  # not supported for multiview; same sentinel
         self.root_directory = root_directory
         self.csv_paths = csv_paths
         self.bbox_paths = bbox_paths or [None] * len(view_names)
@@ -974,6 +1028,26 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
     def __len__(self) -> int:
         """Return the number of labeled examples in the dataset."""
         return self.data_length
+
+    @property
+    def has_augmentation(self) -> bool:
+        """Whether the imgaug pipeline contains anything beyond the final resize."""
+        return len(self.imgaug_transform) != 1  # type: ignore[arg-type]
+
+    def for_eval(self) -> 'MultiviewHeatmapDataset':
+        """Return a copy that resizes but does not augment, replicated to every view.
+
+        Returns:
+            a deep copy of this dataset whose view datasets share one resize-only pipeline.
+        """
+        eval_dataset = copy.deepcopy(self)
+        eval_transform = _resize_only_pipeline(
+            self.imgaug_transform, self.height, self.width,  # type: ignore[arg-type]
+        )
+        eval_dataset.imgaug_transform = eval_transform
+        for child in eval_dataset.dataset.values():
+            child.imgaug_transform = eval_transform
+        return eval_dataset
 
     @property
     def output_shape(self) -> tuple:

@@ -1679,3 +1679,70 @@ class TestImgaugTransformFor:
     def test_imgaug_transform_for_without_dataset_ids_uses_global(self):
         dataset = self._dataset({'b': 'pipeline_b'}, dataset_ids=None)
         assert dataset._imgaug_transform_for(0) == 'global'
+
+
+class TestForEval:
+    """Test the methods has_augmentation and for_eval of the dataset classes."""
+
+    @staticmethod
+    def _resize_only(dataset) -> None:
+        """Replace the pipeline with a bare final resize (no augmentation)."""
+        dataset.imgaug_transform = iaa.Sequential([iaa.Resize({'height': 8, 'width': 8})])
+
+    @staticmethod
+    def _augment(dataset) -> None:
+        """Replace the pipeline with one real augmentation followed by the final resize."""
+        dataset.imgaug_transform = iaa.Sequential(
+            [iaa.Fliplr(0.5), iaa.Resize({'height': 8, 'width': 8})],
+        )
+
+    def test_has_augmentation_resize_only_is_false(self, heatmap_dataset):
+        self._resize_only(heatmap_dataset)
+        assert not heatmap_dataset.has_augmentation
+
+    def test_has_augmentation_pipeline_hflip_per_dataset(self, heatmap_dataset):
+        self._augment(heatmap_dataset)
+        assert heatmap_dataset.has_augmentation
+
+        self._resize_only(heatmap_dataset)
+        assert not heatmap_dataset.has_augmentation
+        heatmap_dataset.imgaug_hflip = True
+        assert heatmap_dataset.has_augmentation
+
+        heatmap_dataset.imgaug_hflip = False
+        heatmap_dataset.imgaug_transform_per_dataset = {}
+        assert heatmap_dataset.has_augmentation
+
+    def test_for_eval_strips_training_augmentation(self, heatmap_dataset):
+        self._augment(heatmap_dataset)
+        heatmap_dataset.imgaug_hflip = True
+        heatmap_dataset.imgaug_transform_per_dataset = {}
+        eval_dataset = heatmap_dataset.for_eval()
+        assert not eval_dataset.has_augmentation
+        assert len(eval_dataset.imgaug_transform) == 1
+        assert eval_dataset.imgaug_hflip is False
+        assert eval_dataset.imgaug_transform_per_dataset is None
+
+    def test_for_eval_leaves_original_untouched(self, heatmap_dataset):
+        self._augment(heatmap_dataset)
+        heatmap_dataset.imgaug_hflip = True
+        eval_dataset = heatmap_dataset.for_eval()
+        assert eval_dataset is not heatmap_dataset
+        assert heatmap_dataset.has_augmentation
+        assert heatmap_dataset.imgaug_hflip is True
+        assert len(heatmap_dataset.imgaug_transform) == 2
+
+    def test_for_eval_multiview_replicates_to_views(self, multiview_heatmap_dataset):
+        self._augment(multiview_heatmap_dataset)
+        assert multiview_heatmap_dataset.has_augmentation
+        eval_dataset = multiview_heatmap_dataset.for_eval()
+        assert not eval_dataset.has_augmentation
+        for child in eval_dataset.dataset.values():
+            assert child.imgaug_transform is eval_dataset.imgaug_transform
+        assert multiview_heatmap_dataset.has_augmentation
+
+    def test_for_eval_multiview_without_final_resize_adds_one(self, multiview_heatmap_dataset):
+        # 3D-augmentation pipelines carry no final resize; val/test must still resize
+        multiview_heatmap_dataset.imgaug_transform = iaa.Sequential([iaa.Fliplr(0.5)])
+        eval_dataset = multiview_heatmap_dataset.for_eval()
+        assert str(eval_dataset.imgaug_transform[-1]).find('Resize') == 0
