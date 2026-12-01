@@ -171,8 +171,7 @@ def load_model_from_checkpoint(
         )
 
     if keys_remapped:
-        import os
-        os.unlink(fixed_ckpt_file)
+        Path(fixed_ckpt_file).unlink()
 
     # LoRA checkpoints: load_from_checkpoint builds the plain model, so the adapter tensors
     # (lora_A/lora_B) are silently dropped by strict=False. Rebuild the adapters exactly as
