@@ -16,6 +16,7 @@ from omegaconf import DictConfig
 from PIL import Image
 
 from lightning_pose.data.bboxes import keypoints_to_bboxes
+from lightning_pose.data.utils import count_frames
 from lightning_pose.utils import io
 from lightning_pose.utils.io_video import BBOX_CSV_SUFFIX
 
@@ -214,15 +215,16 @@ def _crop_video_moviepy(video_file: Path, bbox_df: pd.DataFrame, output_file: Pa
         output_file (Path): Path to save the cropped output video file.
 
     Raises:
+        FileNotFoundError: If the input video file does not exist.
         KeyError: If the DataFrame does not contain required bounding box columns (`x`,
             `y`, `w`, and `h`).
         ValueError: If the input video file cannot be read, if the bounding box
             dimensions result in invalid operations, or if the number of bbox rows does
             not match the number of video frames.
     """
-    clip = VideoFileClip(str(video_file))
-
-    n_frames = int(round(clip.duration * clip.fps))
+    # count frames as the prediction readers do, not from moviepy's duration: that is rounded to
+    # 0.01s, so at high frame rates it can be off by a frame or more in either direction
+    n_frames = count_frames(video_file)
     if len(bbox_df) != n_frames:
         raise ValueError(
             f'{video_file.name}: bbox CSV has {len(bbox_df)} rows but video has {n_frames} '
@@ -230,6 +232,11 @@ def _crop_video_moviepy(video_file: Path, bbox_df: pd.DataFrame, output_file: Pa
             f'gaps. If your tracking has missing frames, carry the last known bbox forward '
             f'to fill the gap.'
         )
+
+    clip = VideoFileClip(str(video_file))
+    # moviepy writes int(duration * fps) frames; the extra half frame keeps floating-point error
+    # from truncating this to n_frames - 1
+    clip = clip.with_duration((n_frames + 0.5) / clip.fps)
 
     # convert to nearest even integer; np.nanmedian on the raw array because pandas 3 types
     # Series.median() as Series | Any, which pyright rejects as a size
@@ -240,7 +247,8 @@ def _crop_video_moviepy(video_file: Path, bbox_df: pd.DataFrame, output_file: Pa
         """Crop a single video frame at time ``t`` to the bounding box for that frame."""
         frame = get_frame(t)
 
-        frame_index = int(t * clip.fps)  # Calculate frame index based on time
+        # t is frame_index / fps, so round: truncating can land on the previous frame
+        frame_index = round(t * clip.fps)
         if frame_index >= len(bbox_df):
             logger.debug(f'crop_frame: skipped frame {frame_index}')
             return np.zeros((h, w, frame.shape[2]), dtype=np.uint8)
