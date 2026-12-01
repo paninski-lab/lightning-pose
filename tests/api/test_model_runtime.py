@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
+from transformers import ViTConfig, ViTModel
 
 from lightning_pose.api import Model
 from tests.api.model_helpers import _setup_test_model
@@ -676,6 +677,59 @@ def mock_ckpt():
         yield
 
 
+class _TinyViT(torch.nn.Module):
+    """Randomly initialized transformer with the interface export() needs from a model."""
+
+    do_context = False
+    device = torch.device("cpu")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.encoder = ViTModel(
+            ViTConfig(
+                hidden_size=16,
+                num_hidden_layers=1,
+                num_attention_heads=2,
+                intermediate_size=16,
+                image_size=32,
+                patch_size=16,
+            ),
+            add_pooling_layer=False,
+        )
+
+    def forward(self, images: torch.Tensor) -> torch.Tensor:
+        """Return a spatial feature map, as ``VisionEncoder`` does."""
+        tokens = self.encoder(images, interpolate_pos_encoding=True).last_hidden_state[:, 1:]
+        return tokens.reshape(images.shape[0], 4, 4, -1).permute(0, 3, 1, 2)
+
+
+class TestExportDynamicBatch:
+    """Test that an exported graph runs at batch sizes other than the traced one (CPU)."""
+
+    @pytest.mark.parametrize("onnx_precision", ["fp32", "fp16"])
+    def test_export_vit_dynamic_batch(self, tmp_path, mock_ckpt, onnx_precision):
+        ort = pytest.importorskip("onnxruntime")
+        pytest.importorskip("onnxscript")
+        model = _make_mock_model(tmp_path)
+        model.cfg.data.image_resize_dims.height = 64
+        model.cfg.data.image_resize_dims.width = 64
+        net = _TinyViT().eval()
+        model.model = net  # type: ignore[assignment]
+
+        onnx_path = model.export("onnx", onnx_precision=onnx_precision)
+
+        session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+        dtype = np.float16 if onnx_precision == "fp16" else np.float32
+        for batch_size in (1, 2, 5):
+            images = torch.randn(batch_size, 3, 64, 64)
+            output = session.run(None, {"images": images.numpy().astype(dtype)})[0]
+            with torch.inference_mode():
+                expected = net(images).numpy()
+            np.testing.assert_allclose(
+                output, expected, atol=2e-2 if onnx_precision == "fp16" else 1e-4,
+            )
+
+
 class TestExportUnit:
     """Export tests that need neither a GPU nor onnxruntime.
 
@@ -699,14 +753,17 @@ class TestExportUnit:
     @pytest.mark.parametrize(
         "kwargs,expected_shape",
         [
-            ({}, (1, 3, 128, 128)),
-            ({"multiview": True}, (1, 2, 3, 128, 128)),
-            ({"context": True}, (1, 5, 3, 128, 128)),
+            ({}, (2, 3, 128, 128)),
+            ({"multiview": True}, (2, 2, 3, 128, 128)),
+            ({"context": True}, (2, 5, 3, 128, 128)),
         ],
         ids=["singleview", "multiview", "context"],
     )
     def test_export_dummy_input_shape(self, tmp_path, mock_ckpt, kwargs, expected_shape):
-        """Dummy input shape differs across singleview, multiview and context models."""
+        """Dummy input shape differs across singleview, multiview and context models.
+
+        The batch size must not be 1, which torch's exporter bakes into the graph.
+        """
         model = _make_mock_model(tmp_path, **kwargs)
         with patch("torch.onnx.export") as mock_export:
             model.export("onnx", onnx_precision="fp32")

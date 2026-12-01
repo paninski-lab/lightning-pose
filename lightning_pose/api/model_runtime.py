@@ -45,6 +45,10 @@ _ORT_TYPE_TO_NUMPY: dict[str, Any] = {
     "tensor(float16)": np.float16,
 }
 
+# Batch size of the dummy input traced for export. Must be larger than 1: torch's exporter bakes a
+# size-1 dimension into parts of the graph, even when that dimension is declared dynamic.
+_EXPORT_BATCH_SIZE = 2
+
 # Optional packages that torch.onnx.export may import.
 _ONNX_EXPORT_PACKAGES = ("onnx", "onnxscript")
 
@@ -655,11 +659,11 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         # do_context=True.
         if self.config.is_multi_view():
             num_views = len(self.cfg.data.view_names)
-            shape = (1, num_views, 3, resize_h, resize_w)
+            shape = (_EXPORT_BATCH_SIZE, num_views, 3, resize_h, resize_w)
         elif self.model.do_context:
-            shape = (1, _CONTEXT_SEQUENCE_LENGTH, 3, resize_h, resize_w)
+            shape = (_EXPORT_BATCH_SIZE, _CONTEXT_SEQUENCE_LENGTH, 3, resize_h, resize_w)
         else:
-            shape = (1, 3, resize_h, resize_w)
+            shape = (_EXPORT_BATCH_SIZE, 3, resize_h, resize_w)
 
         # .half() mutates in place and returns self, so exporting fp16 from a
         # live Model would silently leave self.model in half precision for any
