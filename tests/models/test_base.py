@@ -15,6 +15,7 @@ from lightning_pose.models.base import (
     BaseFeatureExtractor,
     LrNotImplementedError,
     OptimizerNotImplementedError,
+    _apply_defaults_for_lr_scheduler_params,
 )
 
 
@@ -319,6 +320,45 @@ def test_representation_shapes_vit(backbone):
         del model
     gc.collect()
     torch.cuda.empty_cache()
+
+
+class TestApplyDefaultsForLrSchedulerParams:
+    """Test merging of user LR scheduler params with the defaults."""
+
+    def test_defaults_when_none(self):
+        """No user params gives the default epoch milestones."""
+        params = _apply_defaults_for_lr_scheduler_params('multisteplr', None)
+        assert list(params.milestones) == [150, 200, 250]
+
+    def test_milestone_steps_drop_default_milestones(self):
+        """A step schedule must not be shadowed by the default epoch milestones."""
+        user = OmegaConf.create({'milestone_steps': [6000, 8000], 'gamma': 0.3})
+        params = _apply_defaults_for_lr_scheduler_params('multisteplr', user)
+        assert 'milestones' not in params
+        assert list(params.milestone_steps) == [6000, 8000]
+        assert params.gamma == 0.3
+        probe = _ScheduleProbe()
+        probe.lr_scheduler_params = params
+        assert probe._milestones_and_interval() == ([6000, 8000], 'step')
+
+    def test_user_milestones_kept_with_milestone_steps(self):
+        """Epoch milestones converted from steps by ``train()`` stay in force."""
+        user = OmegaConf.create({'milestone_steps': [6000], 'milestones': [10]})
+        params = _apply_defaults_for_lr_scheduler_params('multisteplr', user)
+        probe = _ScheduleProbe()
+        probe.lr_scheduler_params = params
+        assert probe._milestones_and_interval() == ([10], 'epoch')
+
+    def test_user_milestones_only(self):
+        """Epoch-only configs are unchanged."""
+        user = OmegaConf.create({'milestones': [5, 9]})
+        params = _apply_defaults_for_lr_scheduler_params('multisteplr', user)
+        assert list(params.milestones) == [5, 9]
+
+    def test_invalid_scheduler_raises(self):
+        """Unsupported scheduler names raise."""
+        with pytest.raises(LrNotImplementedError):
+            _apply_defaults_for_lr_scheduler_params('cosine', None)
 
 
 class _ScheduleProbe(BaseFeatureExtractor):

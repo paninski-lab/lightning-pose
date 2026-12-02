@@ -124,9 +124,14 @@ def _apply_defaults_for_lr_scheduler_params(
     if lr_scheduler_params is None:
         lr_scheduler_params = DEFAULT_LR_SCHEDULER_PARAMS
     else:
+        user_params = lr_scheduler_params
         lr_scheduler_params = OmegaConf.merge(
             DEFAULT_LR_SCHEDULER_PARAMS, lr_scheduler_params
         )
+        # the default epoch milestones must not shadow a user-supplied step schedule: their
+        # presence selects per-epoch scheduling (see ``_milestones_and_interval``)
+        if 'milestone_steps' in lr_scheduler_params and 'milestones' not in user_params:
+            del lr_scheduler_params['milestones']
 
     return lr_scheduler_params
 
