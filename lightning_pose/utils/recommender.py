@@ -24,6 +24,7 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 from PIL import Image
 
+from lightning_pose.utils.device import missing_semi_supervised_requirement
 from lightning_pose.utils.io import parse_label_csv
 from lightning_pose.utils.io_video import has_videos as _has_videos
 
@@ -85,6 +86,12 @@ _CONTEXT_BATCH_SIZE_DIVISOR = 5
 # longer sequence -- `_CONTEXT_SEQUENCE_LENGTH_MULTIPLIER` widens it accordingly
 _SEMI_SUPERVISED_BATCH_SIZE_DIVISOR = 2
 _CONTEXT_SEQUENCE_LENGTH_MULTIPLIER = 4
+
+# result of `missing_semi_supervised_requirement` -> how the recommendation report names it
+_SEMI_SUPERVISED_REQUIREMENTS = {
+    'cuda': 'an NVIDIA GPU with CUDA (none detected)',
+    'dali': 'the nvidia-dali package (not installed)',
+}
 
 # final guardrail applied to train_batch_size only (dali sequence lengths are left as
 # computed above): a large GPU can recommend a batch size that swallows an entire modest
@@ -601,6 +608,14 @@ def recommend(
                 'unlabeled videos found, but too few labeled frames to estimate a '
                 f'pca_singleview subspace (need >= {min_frames_for_pca}); omitting pca_singleview'
             )
+        missing = missing_semi_supervised_requirement()
+        if missing is not None:
+            rationale['losses_to_use'] += (
+                f'; {losses_to_use} not recommended on this machine because semi-supervised '
+                f'training requires {_SEMI_SUPERVISED_REQUIREMENTS[missing]}; to use these '
+                'losses, run `litpose recommend` on a Linux machine with an NVIDIA GPU and DALI'
+            )
+            losses_to_use = []
     elif analysis.has_videos and is_multiview:
         rationale['losses_to_use'] = (
             'unlabeled videos found, but multiview unsupervised losses (pca_multiview, '

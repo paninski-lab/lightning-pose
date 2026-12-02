@@ -5,6 +5,7 @@ import json
 
 import h5py
 import numpy as np
+import numpy.lib.recfunctions as rfn
 import pytest
 from PIL import Image
 
@@ -12,6 +13,7 @@ from lightning_pose.converters.sleap import (
     _extract_frames,
     _extract_labels,
     _extract_video_names,
+    _get_skeleton_keypoints,
     convert,
 )
 
@@ -23,10 +25,18 @@ def _make_pkg_slp(
     include_frames=True,
     include_labels=True,
     json_attrs_as_bytes=False,
+    node_order=None,
+    skeleton_idxs=(0,),
+    include_skeleton_field=True,
 ):
     """Build a minimal single-video, single-instance .pkg.slp file for testing.
 
     Args:
+        keypoints: keypoint names in the skeleton's node order, i.e. the order of the points.
+        node_order: the names in the order of the file's global node list; defaults to
+            ``keypoints``.
+        skeleton_idxs: skeleton of each instance; every instance has the same two points.
+        include_skeleton_field: whether instances say which skeleton they use.
         json_attrs_as_bytes: some SLEAP export versions write ``json`` attributes using a
             fixed-length HDF5 string dtype, which h5py reads back as ``numpy.bytes_`` rather
             than ``str``. Set this to reproduce that shape.
@@ -65,13 +75,26 @@ def _make_pkg_slp(
             )
             f.create_dataset('points', data=points)
 
-            instances_dtype = np.dtype(
-                [('frame_id', 'i8'), ('point_id_start', 'i8'), ('point_id_end', 'i8')],
+            instances_dtype = np.dtype([
+                ('frame_id', 'i8'),
+                ('skeleton', 'u4'),
+                ('point_id_start', 'i8'),
+                ('point_id_end', 'i8'),
+            ])
+            instances = np.array(
+                [(0, skeleton_idx, 0, 2) for skeleton_idx in skeleton_idxs], dtype=instances_dtype,
             )
-            f.create_dataset('instances', data=np.array([(0, 0, 2)], dtype=instances_dtype))
+            if not include_skeleton_field:
+                instances = rfn.drop_fields(instances, 'skeleton', usemask=False)
+            f.create_dataset('instances', data=instances)
 
+            node_order = list(node_order or keypoints)
+            skeleton = {'nodes': [{'id': node_order.index(kp)} for kp in keypoints]}
             metadata = f.create_dataset('metadata', data=[0])
-            _set_json_attr(metadata, {'nodes': [{'name': kp} for kp in keypoints]})
+            _set_json_attr(metadata, {
+                'nodes': [{'name': kp} for kp in node_order],
+                'skeletons': [skeleton] * (max(skeleton_idxs) + 1),
+            })
 
 
 class TestExtractVideoNames:
@@ -119,6 +142,31 @@ class TestExtractFrames:
         assert list((lp_dir / 'labeled-data' / 'vid1').iterdir()) == []
 
 
+class TestGetSkeletonKeypoints:
+    """Test the function _get_skeleton_keypoints."""
+
+    def test_uses_skeleton_order_not_global_order(self):
+        metadata = {
+            'nodes': [{'name': 'B'}, {'name': 'A'}],
+            'skeletons': [{'nodes': [{'id': 1}, {'id': 0}]}],
+        }
+        assert _get_skeleton_keypoints(metadata, 0) == ['A', 'B']
+
+    def test_matching_orders(self):
+        metadata = {
+            'nodes': [{'name': 'A'}, {'name': 'B'}],
+            'skeletons': [{'nodes': [{'id': 0}, {'id': 1}]}],
+        }
+        assert _get_skeleton_keypoints(metadata, 0) == ['A', 'B']
+
+    def test_uses_requested_skeleton_and_its_subset_of_nodes(self):
+        metadata = {
+            'nodes': [{'name': 'A'}, {'name': 'B'}, {'name': 'C'}],
+            'skeletons': [{'nodes': [{'id': 0}]}, {'nodes': [{'id': 2}, {'id': 1}]}],
+        }
+        assert _get_skeleton_keypoints(metadata, 1) == ['C', 'B']
+
+
 class TestExtractLabels:
     """Test the function _extract_labels."""
 
@@ -151,6 +199,52 @@ class TestExtractLabels:
         assert df.loc[
             'labeled-data/vid1/img00000000.png', ('lightning_tracker', 'nose', 'x')
         ] == 10.0
+
+    @pytest.mark.parametrize('node_order', [('nose', 'tail'), ('tail', 'nose')])
+    def test_names_follow_skeleton_order(self, tmp_path, node_order):
+        # regression test: names were taken from the global node list, so a file whose skeleton
+        # orders its nodes differently had its keypoints saved under each other's names
+        slp_file = tmp_path / 'project.pkg.slp'
+        _make_pkg_slp(slp_file, include_frames=False, node_order=node_order)
+
+        df = _extract_labels(slp_file)
+
+        assert df is not None
+        row = df.loc['labeled-data/vid1/img00000000.png', 'lightning_tracker']
+        assert row['nose'].tolist() == [10.0, 20.0]
+        assert row['tail'].tolist() == [30.0, 40.0]
+
+    def test_multiple_skeletons_raises(self, tmp_path):
+        slp_file = tmp_path / 'project.pkg.slp'
+        _make_pkg_slp(slp_file, include_frames=False, skeleton_idxs=(0, 1))
+
+        with pytest.raises(ValueError, match='2 different skeletons'):
+            _extract_labels(slp_file)
+
+    @pytest.mark.parametrize('node_order', [('nose', 'tail'), ('tail', 'nose')])
+    def test_no_skeleton_field_single_skeleton(self, tmp_path, node_order):
+        # regression test: instances without a skeleton field were all skipped with a warning
+        slp_file = tmp_path / 'project.pkg.slp'
+        _make_pkg_slp(
+            slp_file, include_frames=False, node_order=node_order, include_skeleton_field=False,
+        )
+
+        df = _extract_labels(slp_file)
+
+        assert df is not None
+        assert list(df.index) == ['labeled-data/vid1/img00000000.png']
+        row = df.loc['labeled-data/vid1/img00000000.png', 'lightning_tracker']
+        assert row['nose'].tolist() == [10.0, 20.0]
+        assert row['tail'].tolist() == [30.0, 40.0]
+
+    def test_no_skeleton_field_multiple_skeletons_raises(self, tmp_path):
+        slp_file = tmp_path / 'project.pkg.slp'
+        _make_pkg_slp(
+            slp_file, include_frames=False, skeleton_idxs=(0, 1), include_skeleton_field=False,
+        )
+
+        with pytest.raises(ValueError, match='no skeleton field and the file defines 2 skeletons'):
+            _extract_labels(slp_file)
 
     def test_no_instances_returns_none(self, tmp_path):
         slp_file = tmp_path / 'project.pkg.slp'

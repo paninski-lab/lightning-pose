@@ -16,6 +16,13 @@ Run the following:
 
     litpose convert /path/to/dlc_dir --lp_dir=/path/to/lp_dir
 
+If some of your labels are only saved as ``CollectedData*.h5``, with no matching CSV file, first
+install PyTables:
+
+.. code-block:: console
+
+    pip install tables
+
 
 Importing from SLEAP
 ======================
