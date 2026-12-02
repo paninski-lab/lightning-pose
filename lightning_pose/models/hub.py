@@ -27,12 +27,14 @@ HF_ORG = 'paninski-lab'
 # canonical names: <model>-<version>-<size>
 MODELS: tuple[str, ...] = (
     'mightymouse-v14-base',
+    'mightymouse-v14-small',
 )
 
 # moving names, each pointing at a canonical name (never at another alias)
 ALIASES: dict[str, str] = {
     'mightymouse': 'mightymouse-v14-base',
     'mightymouse-base': 'mightymouse-v14-base',
+    'mightymouse-small': 'mightymouse-v14-small',
 }
 
 # the files needed to run or fine-tune a model; the repo's README and licenses are not
