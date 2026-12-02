@@ -121,3 +121,4 @@ Idea: a small `models/model_types.py` of pure predicates working on a string or 
 (`is_heatmap`, `uses_context`, `is_multiview_model`, `is_multiview_data(cfg)`), and make
 `ModelConfig` delegate to them. Keep "multi-view model type" and "multi-view data" as distinct
 predicates; they are different questions that the current string probes blur.
+
