@@ -71,3 +71,66 @@ tidiest design, for these reasons:
    teacher call in `get_loss_inputs_unlabeled` (or, with option 3, in the unlabeled batch hook).
 4. Check ONNX / TensorRT export: the exported graph should contain only the student. The teacher
    is not in the module tree, so it should be, but this is untested.
+
+## Consolidating scattered logic
+
+Goal: logic for like objects or processes lives in one place; *usage* can be spread around the
+repo. Candidates found by grepping, not yet implemented, ordered by payoff. Nothing here has been
+run; the first two likely contain real bugs, flagged below. Items that were already done this way
+(the `Corpus`, `AnchorTeacher`, `cfg_for_prediction`) are the model to follow.
+
+### 1. Checkpoint finding and loading
+
+Two different rules answer "which `.ckpt`?":
+
+- `utils/io.py::ckpt_path_from_base_path` takes the latest `version_N`, prefers `-best.ckpt`, and
+  breaks ties by step count.
+- `models/factory.py` (the `model.checkpoint` block, `sorted(Path(ckpt).rglob('*.ckpt'))[0]`)
+  handles a *directory* checkpoint alphabetically, so it can pick an older version or a
+  non-best file. This is the entry point for fine-tuning.
+
+The `torch.load` try / fall back to `weights_only=False` / extract `state_dict` sequence is also
+duplicated: once in `models/factory.py` and once in `api/model_runtime.py::
+load_model_from_checkpoint`, where it sits next to the legacy upsampling-key remap and the LoRA
+tensor split.
+
+Idea: a `utils/checkpoint.py` that owns `resolve(path_or_dir)` (one selection rule),
+`load(path)` (the fallback and `state_dict` extraction) and `remap_legacy_keys(state_dict)`; both
+call sites use it. Probably fixes a real bug (directory checkpoint picks the wrong file), not just
+style.
+
+### 2. Optimizer param groups
+
+All four trackers (`regression_tracker.py`, `heatmap_tracker.py`, `heatmap_tracker_mhcrnn.py`,
+`heatmap_tracker_multiview.py`) hand-build `[{backbone, lr: 0, name}, {head, name}]`.
+`UnfreezeBackbone` (`callbacks.py`) depends on that layout by index (`param_groups[0]` is the
+backbone, `[1]` the head, enforced with an `assert` on the name).
+
+LoRA made this worse: `lora_parameters` and `lora_lr` are used only in `HeatmapTracker`, which
+adds a third `lora` group. But `models/factory.py` applies `model.lora` to any model type and no
+validation (in `ModelConfig`) restricts it to heatmap models. On the other three trackers the
+adapters would stay in the lr-0 backbone group. **Suspected bug, not run**: confirm with
+`model.lora` on a regression or multiview model before relying on it.
+
+Idea: `build_param_groups(backbone, head, lora_lr=None)` in `models/base.py` owning the group
+names and order, plus named constants the callback reads; the callback then looks groups up by
+name, not by index. Separately decide whether `model.lora` should be validated against model
+types that do not support it.
+
+### 3. Model-type predicates
+
+`heatmap_mhcrnn` stands in for "uses temporal context" in at least 8 places: `utils/
+predictions.py` (3), `data/factory.py` (3), `pipelines/cropzoom.py` (via `_CONTEXT_MODEL_TYPES`,
+a half-finished attempt, used once) and `utils/recommender.py`. String probes such as
+`model_type.find('heatmap')` / `.find('multiview')` appear in `data/factory.py` and
+`losses/factory.py` (3), and `== 'heatmap_multiview_transformer'` in `callbacks.py` and
+`model_config.py`.
+
+"Multi-view data" is tested by hand in 5 places (`view_names` set and `len(view_names) > 1`:
+`data/factory.py` (2), `utils/predictions.py`, `losses/factory.py` (2)) although
+`ModelConfig.is_multi_view()` exists; the lower layers take a raw `cfg`, not a `ModelConfig`.
+
+Idea: a small `models/model_types.py` of pure predicates working on a string or a `cfg`
+(`is_heatmap`, `uses_context`, `is_multiview_model`, `is_multiview_data(cfg)`), and make
+`ModelConfig` delegate to them. Keep "multi-view model type" and "multi-view data" as distinct
+predicates; they are different questions that the current string probes blur.
