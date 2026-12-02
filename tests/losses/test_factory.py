@@ -80,14 +80,17 @@ class TestGetLossFactories:
         factories = get_loss_factories(cfg_tmp, data_module=heatmap_data_module)
         assert 'pca_multiview' in factories['unsupervised'].loss_instance_dict
 
+    @pytest.mark.parametrize('model_type', ['heatmap', 'heatmap_multiview_transformer'])
     def test_get_loss_factories_pca_singleview_raises_on_multiview(
-        self, cfg, base_data_module,
+        self, cfg, base_data_module, model_type,
     ):
         """pca_singleview raises NotImplementedError when view_names has multiple entries."""
         cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.model_type = model_type
         cfg_tmp.model.losses_to_use = ['pca_singleview']
         cfg_tmp.data.view_names = ['top', 'bot']
-        with pytest.raises(NotImplementedError):
+        cfg_tmp.data.columns_for_singleview_pca = [0, 1, 2]
+        with pytest.raises(NotImplementedError, match='separate model per camera'):
             get_loss_factories(cfg_tmp, data_module=base_data_module)
 
     def test_get_loss_factories_multiview_with_camera_params_no_optional_losses(

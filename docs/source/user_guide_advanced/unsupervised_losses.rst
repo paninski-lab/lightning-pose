@@ -168,6 +168,16 @@ It is possible that the labeled data does not contain the full diversity of pose
 in the video data, and will erroneously penalize rare poses.
 More and diverse labels will mitigate this potential issue.
 
+Pose PCA learns the arrangement of 2D landmarks in a single view. Training with multiple cameras in
+``data.view_names`` does not support this loss, including for ``heatmap_multiview_transformer``.
+A per-camera version would need to fit and score the selected landmarks in each camera's own
+image coordinates. :ref:`Multiview PCA <unsup_loss_pcamv>` checks the projections of each
+landmark across cameras independently, so it cannot enforce the shape of a head.
+For example, when a nostril is hidden in both views, one post-processing option is to triangulate
+at least three visible, non-collinear landmarks on the rigid part of the head using calibrated
+cameras. Fitting a rigid 3D head template to those landmarks gives an estimate of the nostril
+position if its location on the template is known. Check that estimate on held-out labeled frames.
+
 It is also necessary to label a minimum number of frames to utilize this loss: since each keypoint
 is 2-dimensional (x, y coords), if there are `K` keypoints labeled on each frame then each pose is
 described by a `2K`-dimensional vector. Therefore, at least `2K` frames need to be labeled to
