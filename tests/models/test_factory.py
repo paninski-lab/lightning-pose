@@ -2,6 +2,7 @@
 
 import copy
 import logging
+from typing import Any
 
 import pytest
 import torch
@@ -244,13 +245,14 @@ class TestGetModelAnchor:
         assert teacher is not None
         model.eval()
 
-        batch = next(iter(data_module.train_dataloader()))
+        batch: Any = next(iter(data_module.train_dataloader()))
         # keypoint 0 has no label in this batch, so it is the channel the anchor acts on
         batch['heatmaps'][:, 0] = 0.0
 
         def anchor_loss():
-            outputs = model.get_loss_inputs_labeled(batch)
+            outputs: Any = model.get_loss_inputs_labeled(batch)
             assert 'heatmaps_teacher' in outputs
+            assert model.loss_factory is not None
             _, logs = model.loss_factory(stage='train', **outputs)
             return next(d['value'] for d in logs if d['name'] == 'train_anchor_heatmap_loss')
 
