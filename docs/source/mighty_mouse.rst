@@ -50,9 +50,11 @@ change between Lightning Pose releases. To use one model for good, pin it by its
    * - ``mightymouse-v14-base``
      - the v14 base model; this is what ``mightymouse`` and ``mightymouse-base`` currently
        name
+   * - ``mightymouse-v14-small``
+     - the v14 small model (ViT-S backbone, about a quarter of the size of base); this is what
+       ``mightymouse-small`` currently names
 
-The ``base`` in the name is the model size; further sizes will be added with names like
-``mightymouse-small``.
+The last part of the name is the model size.
 
 Use it in Python
 ----------------

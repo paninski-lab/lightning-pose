@@ -13,9 +13,13 @@ class TestRegistry:
         assert not set(hub.ALIASES) & set(hub.MODELS)
 
     def test_known_names_has_models_and_aliases(self):
-        assert {'mightymouse', 'mightymouse-base', 'mightymouse-v14-base'} <= set(
-            hub.known_names()
-        )
+        assert {
+            'mightymouse',
+            'mightymouse-base',
+            'mightymouse-small',
+            'mightymouse-v14-base',
+            'mightymouse-v14-small',
+        } <= set(hub.known_names())
 
 
 class TestCanonicalName:
@@ -23,6 +27,7 @@ class TestCanonicalName:
     def test_alias_resolves(self):
         assert hub.canonical_name('mightymouse') == 'mightymouse-v14-base'
         assert hub.canonical_name('mightymouse-base') == 'mightymouse-v14-base'
+        assert hub.canonical_name('mightymouse-small') == 'mightymouse-v14-small'
 
     def test_canonical_name_is_itself(self):
         assert hub.canonical_name('mightymouse-v14-base') == 'mightymouse-v14-base'
