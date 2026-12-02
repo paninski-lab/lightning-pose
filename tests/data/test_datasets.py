@@ -842,6 +842,37 @@ class TestApply3DTransforms:
         datadict_2[view]["keypoints"][:4] = torch.tensor([100.0, 100.0, 200.0, 200.0])
         no_change(datadict_2)
 
+    def test_sparse_third_view_keeps_frame_unaugmented(self, tmp_path):
+        views = ["left", "center", "right"]
+        cameras = CameraGroup([Camera(tvec=np.array([i, 0., 0.])) for i in range(3)])
+        world = np.array([[8., 8., 2.], [16., 8., 2.], [8., 16., 2.], [16., 16., 2.]])
+        pixels = cameras.project(world)
+        # Each view sees three points, but the last point appears in only one view.
+        pixels[:2, 3] = np.nan
+        pixels[2, 2] = np.nan
+        columns = pd.MultiIndex.from_product([["test"], ["a", "b", "c", "d"], ["x", "y"]])
+        image = np.tile(np.arange(128, dtype=np.uint8), (128, 1))
+        Image.fromarray(image).save(tmp_path / "img.png")
+        for view, points in zip(views, pixels, strict=True):
+            pd.DataFrame([points.ravel()], index=["img.png"], columns=columns).to_csv(
+                tmp_path / f"{view}.csv"
+            )
+        dataset = MultiviewHeatmapDataset(
+            tmp_path, [f"{view}.csv" for view in views], views, 128, 128,
+            imgaug_transform=iaa.Sequential(),
+        )
+        examples = {view: dataset.dataset[view][0] for view in views}
+
+        augmented, points_3d = dataset.apply_3d_transforms(examples, cameras)
+
+        np.testing.assert_allclose(points_3d[:3], world[:3])
+        assert points_3d[3].isnan().all()
+        for view in views:
+            torch.testing.assert_close(augmented[view]["images"], examples[view]["images"])
+            torch.testing.assert_close(
+                augmented[view]["keypoints"], examples[view]["keypoints"], equal_nan=True
+            )
+
     def test_mismatched_valid_keypoints_across_views(
         self,
         multiview_heatmap_dataset,
