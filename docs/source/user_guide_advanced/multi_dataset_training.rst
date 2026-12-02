@@ -86,7 +86,39 @@ Model and optimization
 Fine-tuning a trained model
 ===========================
 
-Both options assume ``model.checkpoint`` points at the model being fine-tuned.
+To adapt a trained model to a new dataset:
+
+1. Convert the new dataset to a label CSV and set ``data.data_dir`` and ``data.csv_file``. The
+   dataset may label only some of the base model's keypoints; the rest are left empty.
+2. Set ``data.keypoint_names`` (and ``data.num_keypoints``) to the **base model's** keypoint
+   list, in the same order. The output channels are matched to the base model by position.
+3. Set ``model.checkpoint`` to the base model's checkpoint, and keep ``model.backbone`` and
+   ``model.head`` the same as the base model's so its weights load.
+4. Add the ``model.lora`` and ``model.anchor`` blocks below, then run ``litpose train``.
+
+.. note::
+
+   Fine-tuning currently supports only the keypoints the base model was trained on (for the
+   head-fixed mouse model, the 42 in the corpus keypoint list). Adapting to **new keypoints**
+   outside that list is not supported yet. The head's output channels are tied to the base
+   model's keypoint list, so a different list does not load the head: Lightning Pose falls
+   back to loading only the backbone weights, the head starts untrained, and the anchor
+   teacher no longer matches. If you would like to adapt to new keypoints, please
+   `open an issue <https://github.com/paninski-lab/lightning-pose/issues>`_ in the Lightning
+   Pose repository describing your dataset. It is on our list, and requests help us prioritize.
+
+``model.checkpoint`` does two jobs: it supplies the starting weights, and with ``model.anchor``
+it is also loaded as a frozen copy (the teacher). It therefore has to match the model being
+trained exactly in architecture and keypoints.
+
+With ``model.lora`` the pretrained backbone weights are frozen and three groups are trained:
+
+* the LoRA adapters, from the first step, at ``model.lora.lr``;
+* the head, from the first step, at ``training.optimizer_params.learning_rate``;
+* nothing else: ``training.unfreezing_step`` has no effect on the frozen backbone.
+
+The two learning rates are independent. The example config uses 5e-4 for the head and 2e-4 for
+the adapters.
 
 .. list-table::
    :header-rows: 1
@@ -109,7 +141,14 @@ Both options assume ``model.checkpoint`` points at the model being fine-tuned.
        model being trained and those of a frozen copy of ``model.checkpoint``, on channels
        without a label in the frame, restricted to ``keypoints`` if given. Each term is weighted
        by the frozen model's heatmap peak, so channels it cannot see contribute little. Labeled
-       frames; single-view heatmap models.
+       frames; single-view heatmap models. ``weight`` is relative to the supervised heatmap
+       loss. ``keypoints`` should list the keypoints the base model was trained on: channels
+       outside it are never anchored, and anchoring one the base model never learned would pin
+       it to noise. Leave it unset only if the base model was trained on every channel. Channels
+       the new dataset labels in a frame keep their ordinary supervised loss and are not
+       anchored there. The anchor is always applied to channels with no label and weighted by the
+       peak (as in older configs with ``anchor.mode: unlabeled`` and ``anchor.conf_power: 1``,
+       which are no longer options).
 
 Evaluating on held-out test sets
 ================================
@@ -149,6 +188,13 @@ Complete, working configs for the head-fixed mouse model (ViT-B DINOv3 at 384 px
   (stratified split, temperature sampling, per-dataset zoom, nonlinear head, unfreeze warm-up).
 * ``config_mighty-mouse_finetune.yaml``: fine-tune that model on a new dataset with LoRA and the
   anchor loss.
+
+The fine-tuning example is set up for the ibl dataset. With ``train_prob: 0.95``,
+``val_prob: 0.05`` and ``rng_seed_data_pt: 0`` its 5,962 labeled frames split into 5,664 for
+training and 298 for validation, with none held out. Score the result on the dataset's
+separate test CSV as described in `Evaluating on held-out test sets`_. With
+``milestone_steps: [3000]`` and no temperature sampler, the learning-rate milestone is
+converted to epoch 17 (step 3,009).
 
 These files are the reference for every option above, including values; edit the paths
 (``data.data_dir``, ``data.csv_file``, ``model.checkpoint``) before use.
