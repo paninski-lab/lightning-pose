@@ -183,16 +183,19 @@ Notes
    Linux / WSL2 and Windows, on the CPU on macOS and Windows); on macOS an fp16 heatmap export also
    ran.
    Context models export, but predicting with an exported context model fails, on videos and on
-   labeled frames, on all three systems.
+   labeled frames, on all three systems
+   (`issue 538 <https://github.com/paninski-lab/lightning-pose/issues/538>`_).
 
    On Linux / WSL2, ``pip install onnxruntime-gpu`` alone does not find the CUDA libraries, and
    prediction stops with an error that blames a CUDA version mismatch. Install
    ``pip install "onnxruntime-gpu[cuda,cudnn]"`` instead, and either add the ``nvidia/cu13/lib``
    and ``nvidia/cudnn/lib`` folders of your environment's ``site-packages`` to ``LD_LIBRARY_PATH``,
-   or call ``onnxruntime.preload_dlls()`` before predicting.
+   or call ``onnxruntime.preload_dlls()`` before predicting
+   (`issue 540 <https://github.com/paninski-lab/lightning-pose/issues/540>`_).
 
    On Windows, export crashes when its output is redirected to a file or piped, unless the
-   environment variable PYTHONUTF8=1 is set; ``litpose <command> --help`` does the same.
+   environment variable PYTHONUTF8=1 is set; ``litpose <command> --help`` does the same
+   (`issue 539 <https://github.com/paninski-lab/lightning-pose/issues/539>`_).
 .. [5] The app does not handle Windows paths correctly: File Manager reports valid video names as
    invalid, and the Viewer does not find the predictions for a video
    (`app issue 219 <https://github.com/paninski-lab/lightning-pose-app/issues/219>`_).
@@ -200,8 +203,9 @@ Notes
    starting the app (`app issue 220 <https://github.com/paninski-lab/lightning-pose-app/issues/220>`_).
 .. [7] Not specific to an operating system: converting from SLEAP puts labels on the wrong frames
    when the frames were not labeled in frame order, with no warning, and stops with an IndexError
-   when some labeled frames have no image in the package. Check a few converted frames against
-   SLEAP. Keypoint names are correct. DeepLabCut projects with only .h5 label files need the
+   when some labeled frames have no image in the package
+   (`issue 536 <https://github.com/paninski-lab/lightning-pose/issues/536>`_). Check a few converted frames
+   against SLEAP. Keypoint names are correct. DeepLabCut projects with only .h5 label files need the
    PyTables package (see the :doc:`installation guide <installation_guide>`); without it, convert
    stops with an error that says so. Tested on all three systems, with SLEAP projects and with
    DeepLabCut .h5 files (a real DeepLabCut example project on macOS, generated files on Linux /
@@ -222,8 +226,8 @@ Notes
    fine-tune from it both finished, and both models predicted a video.
 .. [13] Without an NVIDIA GPU (macOS, or Linux / WSL2 and Windows without CUDA), predicting with a
    model trained with semi-supervised losses fails with an error that semi-supervised training
-   requires an NVIDIA GPU. To predict on the CPU, add ``--overrides 'model.losses_to_use=[]'`` to
-   ``litpose predict``. Models trained with supervised losses only are not affected.
+   requires an NVIDIA GPU (`issue 537 <https://github.com/paninski-lab/lightning-pose/issues/537>`_). To predict on
+   the CPU, add ``--overrides 'model.losses_to_use=[]'`` to ``litpose predict``. Models trained with supervised losses only are not affected.
 
 -----------------
 What was tested
