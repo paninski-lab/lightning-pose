@@ -22,11 +22,12 @@ echo "Running from $(hostname)"
 
 # Activate environment
 echo "Setting up environment..."
-source ~/.bashrc
-ml Miniforge-24.7.1-2
+# source ~/.bashrc
+# ml Miniforge-24.7.1-2
+ml anaconda3-2023.07
 conda activate $CONDA_ENV
 ml gcc/14.1                        # satisfies NumPy >= 2 requirement
-export LD_PRELOAD=/home/$(whoami)/.conda/envs/$CONDA_ENV/lib/libstdc++.so.6
+# export LD_PRELOAD=/home/$(whoami)/.conda/envs/$CONDA_ENV/lib/libstdc++.so.6
 echo "Active conda environment: $CONDA_ENV"
 echo "Python location: $(which python)"
 echo "Pip location $(which pip)"
@@ -40,7 +41,9 @@ find "$BASE_DIR" -maxdepth 1 -type d -mtime +0 -print0 | while IFS= read -r -d $
   fi
 done
 
-# Get the code. For efficiency, init a blank repo and fetch only what we need.
+# Get the code of the PR.
+# For efficiency, rather than cloning, it inits a blank repo
+# and fetches just the code we need.
 git init "$TARGET_DIR"
 cd "$TARGET_DIR"
 git remote add upstream "https://github.com/$USER/$REPO_NAME.git"
@@ -53,13 +56,14 @@ else
   git checkout FETCH_HEAD
 fi
 
-# Install with checks
+# Install with checks; the || tries to reinstall upon error, which has been helping on slow Axon filesystem
+conda install -c conda-forge pandas -y || { conda clean --index-cache -y; conda install -c conda-forge pandas -y; }
 pip install ".[dev]" # Install any new dependencies.
 echo "Pip install exit code: $?"
 pip show lightning_pose
 python -c "import lightning_pose; print('LP location:', lightning_pose.__file__); print('LP import successful')"
 
-# Run with html reporting (for github actions) and codecov reporting
+# Run with html reporting.
 # Note the --basetemp, this puts the temporary pytest files/directories in an Axon path that is cleared daily
 mkdir -p -m 777 /local/$(whoami)/pytest-tmp
 pytest --html=report.html --self-contained-html --cov=. --cov-report=xml:$HOME/buildbot_lp/coverage.xml --basetemp="/local/$(whoami)/pytest-tmp/$(date '+%Y_%m_%d-%H_%M_%S')" tests/

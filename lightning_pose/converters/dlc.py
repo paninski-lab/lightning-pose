@@ -30,6 +30,9 @@ def _load_labels_for_video_dir(dlc_dir: Path, video_dir_name: str) -> pd.DataFra
     Returns:
         the labels as a DataFrame with a 3-level ``(scorer, bodyparts, coords)`` column
         MultiIndex, or None if no ``CollectedData*`` file was found for this directory.
+
+    Raises:
+        ImportError: if the labels are only available as ``.h5`` and PyTables is not installed.
     """
     video_dir = dlc_dir / 'labeled-data' / video_dir_name
     csv_files = sorted(video_dir.glob('CollectedData*.csv'))
@@ -52,7 +55,16 @@ def _load_labels_for_video_dir(dlc_dir: Path, video_dir_name: str) -> pd.DataFra
 
     h5_files = sorted(video_dir.glob('CollectedData*.h5'))
     if h5_files:
-        df = cast(pd.DataFrame, pd.read_hdf(h5_files[0]))
+        try:
+            df = cast(pd.DataFrame, pd.read_hdf(h5_files[0]))
+        except ImportError as e:
+            # pandas reads this format through PyTables, an optional dependency
+            raise ImportError(
+                f'{video_dir_name} only has .h5 labels ({h5_files[0].name}), and reading them '
+                'requires PyTables. Install it with `pip install tables` (or '
+                '`pip install "lightning-pose[dlc]"`), or use DeepLabCut to save the labels as '
+                'a CSV file.'
+            ) from e
         if isinstance(df.index, pd.MultiIndex):
             # new DLC labeling scheme that splits video/image in different cells
             imgs = [i[2] for i in df.index]

@@ -474,6 +474,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 result = self.model.get_loss_inputs_labeled(batch_dict)  # type: ignore[arg-type]
 
         # --- Extract predictions ---
+        # .float() before .numpy(): numpy has no bfloat16, which autocast can return
         kp_pred = result["keypoints_pred"]
         has_confidence = "confidences" in result
 
@@ -491,18 +492,18 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             kp_sf[mf_better] = kp_mf[mf_better]
             conf_merged = conf_sf.clone()
             conf_merged[mf_better] = conf_mf[mf_better]
-            kp = kp_sf[0].cpu().numpy().astype(np.float32)
-            conf = conf_merged[0].cpu().numpy().astype(np.float32)
+            kp = kp_sf[0].float().cpu().numpy().astype(np.float32)
+            conf = conf_merged[0].float().cpu().numpy().astype(np.float32)
         elif has_confidence:
             # Heatmap model — keypoints already in original frame coords
             # (get_loss_inputs_labeled calls model_to_frame_batch internally)
-            kp = kp_pred[0].cpu().numpy().reshape(-1, 2).astype(np.float32)
-            conf = result["confidences"][0].cpu().numpy().astype(np.float32)
+            kp = kp_pred[0].float().cpu().numpy().reshape(-1, 2).astype(np.float32)
+            conf = result["confidences"][0].float().cpu().numpy().astype(np.float32)
         else:
             # Regression model — get_loss_inputs_labeled does not call
             # model_to_frame_batch, so we apply the remap ourselves.
             kp_pred = model_to_frame_batch(batch_dict, kp_pred, in_place=False)  # type: ignore[arg-type]
-            kp = kp_pred[0].cpu().numpy().reshape(-1, 2).astype(np.float32)
+            kp = kp_pred[0].float().cpu().numpy().reshape(-1, 2).astype(np.float32)
             conf = np.ones(num_kp, dtype=np.float32)
 
         return {"keypoints": kp, "confidence": conf}

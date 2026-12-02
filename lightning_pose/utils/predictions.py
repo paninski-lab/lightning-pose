@@ -288,6 +288,7 @@ class PredictionHandler:
 
         """
         stacked_preds, stacked_confs = self.unpack_preds(preds=preds)
+        # cast below before converting: numpy has no bfloat16, which autocast can return
         if (
             self.cfg.data.get("view_names", None)
             and len(self.cfg.data.view_names) > 1
@@ -304,7 +305,8 @@ class PredictionHandler:
                 stacked_preds_single = stacked_preds[:, idx_beg * 2:idx_end * 2]
                 stacked_confs_single = stacked_confs[:, idx_beg:idx_end]
                 pred_arr = self.make_pred_arr_undo_resize(
-                    stacked_preds_single.cpu().numpy(), stacked_confs_single.cpu().numpy()
+                    stacked_preds_single.float().cpu().numpy(),
+                    stacked_confs_single.float().cpu().numpy(),
                 )
                 pdindex = self.make_dlc_pandas_index(self.keypoint_names)
                 df = pd.DataFrame(pred_arr, columns=pdindex)
@@ -318,7 +320,7 @@ class PredictionHandler:
             retval = view_to_df
         else:
             pred_arr = self.make_pred_arr_undo_resize(
-                stacked_preds.cpu().numpy(), stacked_confs.cpu().numpy()
+                stacked_preds.float().cpu().numpy(), stacked_confs.float().cpu().numpy()
             )
             pdindex = self.make_dlc_pandas_index()
             df = pd.DataFrame(pred_arr, columns=pdindex)

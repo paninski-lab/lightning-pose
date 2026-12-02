@@ -11,6 +11,8 @@ from omegaconf import OmegaConf, open_dict
 
 from lightning_pose.api import Model
 from lightning_pose.api.model import _build_datamodule_pred
+from lightning_pose.api.model_config import ModelConfig
+from lightning_pose.models import HeatmapTracker
 from tests.api.model_helpers import _setup_test_model
 from tests.fetch_test_data import fetch_test_data_if_needed
 
@@ -353,6 +355,22 @@ class TestPredictFrame:
         assert np.all(kp[:, 1] >= 0)
         assert np.all(kp[:, 0] <= 640 + 1)
         assert np.all(kp[:, 1] <= 480 + 1)
+
+
+class TestPredictFrameBf16:
+    """Test the predict_frame method with CPU bf16 autocast (no GPU needed)."""
+
+    def test_predict_frame_bf16_cpu(self, tmp_path):
+        """predict_frame converts bf16 outputs to numpy, which has no bfloat16."""
+        cfg = OmegaConf.create({'data': {'image_resize_dims': {'height': 128, 'width': 128}}})
+        model = Model(tmp_path, ModelConfig(cfg), precision='bf16')
+        model.model = HeatmapTracker(num_keypoints=2, backbone='resnet18', pretrained=False)
+
+        result = model.predict_frame(np.zeros((128, 128, 3), dtype=np.uint8))
+
+        assert result['keypoints'].shape == (2, 2)
+        assert result['keypoints'].dtype == np.float32
+        assert result['confidence'].dtype == np.float32
 
 
 class TestModelErrors:
