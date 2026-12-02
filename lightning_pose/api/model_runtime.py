@@ -18,12 +18,12 @@ from typing import TYPE_CHECKING, Any, get_args
 
 import numpy as np
 import torch
-from omegaconf import DictConfig, ListConfig
+from omegaconf import DictConfig, ListConfig, open_dict
 
 from lightning_pose.api.model_config import cfg_for_prediction
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.models import ALLOWED_MODELS, get_model_class
-from lightning_pose.utils import io as io_utils
+from lightning_pose.models import checkpoint as ckpt_utils
 from lightning_pose.utils.inference_types import _ExportRuntime, _OnnxPrecision
 
 if TYPE_CHECKING:
@@ -84,14 +84,9 @@ def _check_torch_compile_supported() -> None:
     )
 
 
-def _is_lora_key(key: str) -> bool:
-    """Whether a state-dict key is a LoRA adapter tensor (``...lora_A`` / ``...lora_B``)."""
-    return key.endswith(('.lora_A', '.lora_B'))
-
-
 def load_model_from_checkpoint(
     cfg: DictConfig | ListConfig,
-    ckpt_file: str | None,
+    ckpt_file: str | Path | None,
     eval: bool = False,
     data_module: BaseDataModule | UnlabeledDataModule | None = None,
     skip_data_module: bool = False,
@@ -100,7 +95,7 @@ def load_model_from_checkpoint(
 
     Args:
         cfg: model config
-        ckpt_file: absolute path to model checkpoint
+        ckpt_file: absolute path to model weights (``.ckpt`` or ``.safetensors``)
         eval: True for eval mode, False for train mode
         data_module: used to initialise unsupervised losses
         skip_data_module: if ``data_module`` is not None this is ignored.
@@ -147,71 +142,74 @@ def load_model_from_checkpoint(
         semi_supervised=semi_supervised,
     )
 
-    try:
-        checkpoint = torch.load(ckpt_file, map_location='cpu')
-    except Exception as e:
-        logger.warning(f'failed to load checkpoint with default settings: {e}')
-        logger.warning('attempting to load with weights_only=False...')
-        checkpoint = torch.load(ckpt_file, map_location='cpu', weights_only=False)
-    state_dict = checkpoint.get('state_dict', checkpoint)
+    ckpt_file = Path(ckpt_file)
+    ckpt = ckpt_utils.read(ckpt_file)
+    state_dict = ckpt['state_dict']
+    keys_remapped = ckpt_utils.remap_legacy_keys(state_dict)
 
-    # fix state dict key mismatch for upsampling layers in old checkpoints
-    keys_remapped = False
-    for key in list(state_dict.keys()):
-        if key.startswith('upsampling_layers.'):
-            state_dict['head.' + key] = state_dict.pop(key)
-            keys_remapped = True
-
-    # LoRA adapter tensors are not part of the plain model that load_from_checkpoint builds;
-    # set them aside so Lightning does not warn about every one of them, and load them below
-    # once the adapters exist
-    lora_state = {k: state_dict.pop(k) for k in list(state_dict) if _is_lora_key(k)}
     lora_cfg = cfg.model.get('lora', None)
-    if lora_state and not lora_cfg:
+    if any(ckpt_utils.is_lora_key(k) for k in state_dict) and not lora_cfg:
         raise RuntimeError(
             'checkpoint contains LoRA adapter weights but the config has no model.lora block; '
             'loading it would silently drop the adapters'
         )
 
-    if keys_remapped or lora_state:
-        checkpoint['state_dict'] = state_dict
-        import tempfile
-        with tempfile.NamedTemporaryFile(suffix='.ckpt', delete=False) as tmp_file:
-            torch.save(checkpoint, tmp_file.name)
-            fixed_ckpt_file = tmp_file.name
+    if ckpt_file.suffix == '.safetensors':
+        # no init arguments are stored with the weights: build the model from the config, as
+        # for training (this includes the LoRA adapters), and load every tensor
+        from lightning_pose.models.factory import get_model
+
+        cfg_build = copy.deepcopy(cfg)
+        with open_dict(cfg_build):
+            cfg_build.model.checkpoint = None
+            cfg_build.model.pop('anchor', None)
+        model = get_model(cfg_build, data_module=data_module, loss_factories=loss_factories)
+        ckpt_utils.load_into(model, state_dict, source=ckpt_file, strict=True)
     else:
-        fixed_ckpt_file = ckpt_file
+        # LoRA adapter tensors are not part of the plain model that load_from_checkpoint
+        # builds; set them aside so Lightning does not warn about every one of them, and
+        # load them below once the adapters exist
+        lora_state = {k: state_dict.pop(k) for k in list(state_dict) if ckpt_utils.is_lora_key(k)}
 
-    if semi_supervised:
-        model = ModelClass.load_from_checkpoint(
-            fixed_ckpt_file,
-            loss_factory=loss_factories['supervised'],
-            loss_factory_unsupervised=loss_factories['unsupervised'],
-            strict=False,
-        )
-    else:
-        model = ModelClass.load_from_checkpoint(
-            fixed_ckpt_file,
-            loss_factory=loss_factories['supervised'],
-            strict=False,
-        )
+        if keys_remapped or lora_state:
+            ckpt['state_dict'] = state_dict
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix='.ckpt', delete=False) as tmp_file:
+                torch.save(ckpt, tmp_file.name)
+                fixed_ckpt_file = Path(tmp_file.name)
+        else:
+            fixed_ckpt_file = ckpt_file
 
-    if fixed_ckpt_file != ckpt_file:
-        Path(fixed_ckpt_file).unlink()
-
-    # LoRA checkpoints: rebuild the adapters exactly as the model factory did, then load
-    # their tensors; every adapter parameter must be present in the checkpoint
-    if lora_cfg:
-        from lightning_pose.models.backbones.lora import apply_lora_from_config
-        apply_lora_from_config(model.backbone, lora_cfg)
-        result = model.load_state_dict(lora_state, strict=False)
-        missing = [k for k in result.missing_keys if _is_lora_key(k)]
-        if missing or result.unexpected_keys:
-            raise RuntimeError(
-                f'LoRA adapters of the config do not match the checkpoint: '
-                f'missing {missing[:3]}..., unexpected {result.unexpected_keys[:3]}...; '
-                f'check that model.lora (rank, targets) is the same as at training time'
+        if semi_supervised:
+            model = ModelClass.load_from_checkpoint(
+                fixed_ckpt_file,
+                loss_factory=loss_factories['supervised'],
+                loss_factory_unsupervised=loss_factories['unsupervised'],
+                strict=False,
             )
+        else:
+            model = ModelClass.load_from_checkpoint(
+                fixed_ckpt_file,
+                loss_factory=loss_factories['supervised'],
+                strict=False,
+            )
+
+        if fixed_ckpt_file != ckpt_file:
+            Path(fixed_ckpt_file).unlink()
+
+        # LoRA checkpoints: rebuild the adapters exactly as the model factory did, then load
+        # their tensors; every adapter parameter must be present in the checkpoint
+        if lora_cfg:
+            from lightning_pose.models.backbones.lora import apply_lora_from_config
+            apply_lora_from_config(model.backbone, lora_cfg)
+            result = model.load_state_dict(lora_state, strict=False)
+            missing = [k for k in result.missing_keys if ckpt_utils.is_lora_key(k)]
+            if missing or result.unexpected_keys:
+                raise RuntimeError(
+                    f'LoRA adapters of the config do not match the checkpoint: '
+                    f'missing {missing[:3]}..., unexpected {result.unexpected_keys[:3]}...; '
+                    f'check that model.lora (rank, targets) is the same as at training time'
+                )
 
     if eval:
         model.eval()
@@ -353,9 +351,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             FileNotFoundError: if no checkpoint file is found in `model_dir`.
         """
         if self.model is None:
-            ckpt_file = io_utils.ckpt_path_from_base_path(
-                base_path=str(self.model_dir), model_name=self.cfg.model.model_name
-            )
+            ckpt_file = ckpt_utils.resolve(self.model_dir, self.cfg.model.model_name)
             if ckpt_file is None:
                 raise FileNotFoundError(
                     "Checkpoint file not found, have you trained for enough epochs?"
@@ -603,9 +599,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         Raises:
             FileNotFoundError: if no checkpoint file is found in ``model_dir``.
         """
-        ckpt_file = io_utils.ckpt_path_from_base_path(
-            base_path=str(self.model_dir), model_name=self.cfg.model.model_name
-        )
+        ckpt_file = ckpt_utils.resolve(self.model_dir, self.cfg.model.model_name)
         if ckpt_file is None:
             raise FileNotFoundError(
                 "Checkpoint file not found, have you trained for enough epochs?"

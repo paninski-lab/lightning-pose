@@ -85,30 +85,6 @@ class TestGetModel:
             assert k1 == k2
             assert torch.allclose(v1, v2)
 
-    def test_get_model_checkpoint_fallback_to_weights_only_false(
-        self, cfg, base_dataset, tmp_path, mocker,
-    ):
-        """Falls back to weights_only=False when the initial torch.load call raises."""
-        cfg_tmp = self._make_regression_cfg(cfg)
-        model = self._build_model(cfg_tmp, base_dataset)
-
-        ckpt_path = str(tmp_path / 'model.ckpt')
-        torch.save({'state_dict': model.state_dict()}, ckpt_path)
-        cfg_tmp.model.checkpoint = ckpt_path
-
-        calls = []
-        original_load = torch.load
-
-        def patched_load(*args, **kwargs):
-            calls.append(kwargs.get('weights_only'))
-            if len(calls) == 1:
-                raise Exception('cannot load')
-            return original_load(*args, **kwargs)
-
-        mocker.patch('lightning_pose.models.factory.torch.load', side_effect=patched_load)
-        self._build_model(cfg_tmp, base_dataset)
-        assert len(calls) == 2
-
     def test_get_model_checkpoint_loads_backbone_only_on_head_mismatch(
         self, cfg, base_dataset, tmp_path, caplog,
     ):

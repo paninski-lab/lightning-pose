@@ -26,7 +26,6 @@ BBOX_CSV_NAME = 'bbox.csv'
 __all__ = [
     "BBOX_CSV_NAME",
     "PREDICTIONS_CSV_NAME",
-    "ckpt_path_from_base_path",
     "get_keypoint_names",
     "LabeledData",
     "parse_label_csv",
@@ -35,110 +34,6 @@ __all__ = [
     "return_absolute_data_paths",
     "get_context_img_paths",
 ]
-
-
-def ckpt_path_from_base_path(
-    base_path: str,
-    model_name: str,
-    logging_dir_name: str = "tb_logs/",
-) -> str | None:
-    """Given a path to a hydra output with trained model, extract the model .ckpt file.
-
-    Prioritizes the checkpoint marked with '-best.ckpt' in the latest version directory.
-    If no 'best' checkpoint is found, falls back to the latest checkpoint (highest step count).
-    If only one checkpoint exists, returns it directly.
-
-    Args:
-        base_path (str): path to a folder with logs and checkpoint. for example,
-            function will search base_path/logging_dir_name/model_name...
-        model_name (str): the name you gave your model before training it; appears as
-            model_name in lightning-pose/scripts/config/model_params.yaml
-        logging_dir_name (str, optional): name of the folder in logs, controlled in
-            train_hydra.py Defaults to "tb_logs/".
-
-    Returns:
-        str: path to model checkpoint, or None if none found.
-
-    """
-    # Find all checkpoint files; model_name is part of the base (not the pattern), so any glob
-    # characters in it are matched literally
-    model_dir = Path(base_path) / logging_dir_name / model_name
-    all_checkpoint_files = [
-        str(f) for f in model_dir.glob('version_*/checkpoints/*.ckpt')
-    ]
-    if not all_checkpoint_files:
-        return None
-
-    # Group checkpoints by version
-    ckpt_files_by_version = {}
-    for f in all_checkpoint_files:
-        match = re.search(r"version_(\d+)", f)
-        if match:
-            version = int(match.group(1))
-            if version not in ckpt_files_by_version:
-                ckpt_files_by_version[version] = []
-            ckpt_files_by_version[version].append(f)
-
-    if not ckpt_files_by_version:
-        # Should not happen if all_checkpoint_files is not empty and pattern matches
-        return None
-
-    # Get the latest version's checkpoint files
-    latest_version = max(ckpt_files_by_version.keys())
-    latest_version_files = ckpt_files_by_version[latest_version]
-
-    # Find all "best" checkpoints in the latest version
-    best_ckpt_files = []
-    for f in latest_version_files:
-        if "-best.ckpt" in Path(f).name:
-            best_ckpt_files.append(f)
-
-    if len(best_ckpt_files) == 1:
-        # Found exactly one 'best' checkpoint
-        return best_ckpt_files[0]
-    elif len(best_ckpt_files) > 1:
-        # Multiple 'best' checkpoints found (e.g., stale file on a network filesystem).
-        # Pick the one with the highest step count.
-        logger.warning(
-            f"Multiple 'best' checkpoint files found: {best_ckpt_files}. "
-            "Selecting the one with the highest step count."
-        )
-        def _step(f):
-            m = re.search(r"step=(\d+)", f)
-            return int(m.group(1)) if m else -1
-
-        best_ckpt_files.sort(key=_step)
-        return best_ckpt_files[-1]
-    else:
-        # No 'best' checkpoint found
-        logger.warning("No 'best' checkpoint found, falling back to latest checkpoint.")
-        if len(latest_version_files) == 1:
-            # Only one checkpoint file exists, return it
-            return latest_version_files[0]
-        else:
-            # Multiple checkpoints exist, but none are marked 'best'.
-            # Try to find the one with the highest step count.
-            max_step = -1
-            latest_ckpt = None
-
-            for f in latest_version_files:
-                match = re.search(r"step=(\d+)", f)
-                if match:
-                    step = int(match.group(1))
-                    if step > max_step:
-                        max_step = step
-                        latest_ckpt = f
-
-            if latest_ckpt is not None:
-                return latest_ckpt
-            else:
-                # Could not determine which checkpoint to use
-                raise ValueError(
-                    "Multiple checkpoint files found but cannot determine which "
-                    f"to use: {latest_version_files}. "
-                    "None are marked as 'best' and cannot parse step counts to determine latest. "
-                    "Please manually select the appropriate checkpoint."
-                )
 
 
 def get_keypoint_names(

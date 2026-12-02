@@ -533,7 +533,12 @@ Shared path/file helpers live in two modules, split by concern. Use them instead
 - `resolve_path(path, root_directory)` resolves a path that is relative to a project root or
   absolute (root first, then cwd) and raises `FileNotFoundError` listing both locations. Use it for
   label CSVs and bbox files. Calibration files are always root-relative, so they do not use it.
-- `parse_label_csv`, `get_keypoint_names`, `ckpt_path_from_base_path`, `get_context_img_paths`.
+- `parse_label_csv`, `get_keypoint_names`, `get_context_img_paths`.
+
+**`models/checkpoint.py`** — finding, reading and loading model weights (`.ckpt` or the Hub's
+`.safetensors`). Both loaders (`get_model`'s `model.checkpoint` and
+`load_model_from_checkpoint`) go through it: `resolve` is the one rule for "which file", and
+`load_into` the one partial-load policy. It imports no model code, so model modules can import it.
 
 **`utils/io_video.py`** — everything about finding and validating videos. The module docstring
 groups the functions; the rules that matter when adding code:

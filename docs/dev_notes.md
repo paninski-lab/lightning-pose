@@ -76,53 +76,15 @@ tidiest design, for these reasons:
 
 Goal: logic for like objects or processes lives in one place; *usage* can be spread around the
 repo. Candidates found by grepping, not yet implemented, ordered by payoff. Nothing here has been
-run; the first two likely contain real bugs, flagged below. Items that were already done this way
+run; suspected bugs are flagged below. Items that were already done this way
 (the `Corpus`, `AnchorTeacher`, `cfg_for_prediction`) are the model to follow.
 
-### 1. Checkpoint finding and loading
+### 1. An `io/` package
 
-Two different rules answer "which `.ckpt`?":
-
-- `utils/io.py::ckpt_path_from_base_path` takes the latest `version_N`, prefers `-best.ckpt`, and
-  breaks ties by step count.
-- `models/factory.py` (the `model.checkpoint` block, `sorted(Path(ckpt).rglob('*.ckpt'))[0]`)
-  handles a *directory* checkpoint alphabetically, so it can pick an older version or a
-  non-best file. This is the entry point for fine-tuning.
-
-The `torch.load` try / fall back to `weights_only=False` / extract `state_dict` sequence is also
-duplicated: once in `models/factory.py` and once in `api/model_runtime.py::
-load_model_from_checkpoint`, where it sits next to the legacy upsampling-key remap and the LoRA
-tensor split.
-
-Idea: one module that owns all of this, with both call sites using it:
-
-- `resolve(path_or_dir)`: the single selection rule (`ckpt_path_from_base_path`'s).
-- `load(path)`: the `weights_only` fallback and `state_dict` extraction.
-- `remap_legacy_keys(state_dict)`.
-- `load_into(model, ...)`: the partial-load policy that currently lives inline in
-  `models/factory.py` (warn on missing/unexpected keys, raise under `model.anchor`, backbone-only
-  fallback on shape mismatch), so training and `Model.from_dir` cannot drift apart.
-
-Probably fixes a real bug (directory checkpoint picks the wrong file), not just style.
-
-Where it lives: this is model semantics, not file IO. The rules change whenever the model gains
-something (LoRA and the anchor both did), so the module belongs next to the models
-(`models/checkpoint.py`, or `utils/checkpoint.py`) rather than in an `io/` package. Worth doing
-before or right after the multi-dataset PR merges: it is small.
-
-#### Separate follow-up: an `io/` package
-
-`utils/io.py` (459 lines) mixes three concerns (checkpoint path finding, label CSV parsing, path
-resolution), and `utils/io_video.py` is another 459. A package such as `io/{labels,paths,video}.py`
-would be cleaner, with checkpoint code leaving `io.py` for the module above. Not yet done because:
-
-- Churn: about 55 import sites in the source and 18 in the tests, and users' scripts or the docs
-  may import `lightning_pose.utils.io` / `io_video` directly.
-- It should be its own mechanical PR after the multi-dataset PR merges (a move on top of this PR
-  would make review and conflicts worse), keeping thin re-export shims at the old paths for a
-  release.
-- Naming: a package called `io` reads next to the stdlib `io` (fine with absolute imports, but
-  confusing); consider keeping it under `utils/` or `data/io`.
+`utils/io.py` mixes label CSV parsing and path resolution, and `utils/io_video.py` is another
+459 lines. A package `io/{labels,paths,video}.py` would be cleaner. About 55 import sites in the
+source and 18 in the tests change; no re-export shims (users go through the CLI and the API).
+`lightning_pose.io` is safe next to the stdlib `io` with absolute imports.
 
 ### 2. Optimizer param groups
 
