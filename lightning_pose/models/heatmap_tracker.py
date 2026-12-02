@@ -26,6 +26,7 @@ from lightning_pose.models.datatypes import (
     HeatmapTrackerUnlabeledOutputsDict,
 )
 from lightning_pose.models.heads import HeatmapHead, HeatmapNonlinearHead
+from lightning_pose.models.teacher import AnchorTeacher
 
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
@@ -163,34 +164,10 @@ class HeatmapTracker(BaseSupervisedTracker):
             "keypoints_pred": predicted_keypoints,
             "confidences": confidence,
         }
-        heatmaps_teacher = self._teacher_heatmaps(batch_dict["images"])
-        if heatmaps_teacher is not None:
-            out["heatmaps_teacher"] = heatmaps_teacher
+        teacher = AnchorTeacher.of(self)
+        if teacher is not None:
+            out["heatmaps_teacher"] = teacher(batch_dict["images"])
         return out
-
-    def _teacher_heatmaps(self, images: torch.Tensor) -> torch.Tensor | None:
-        """Heatmaps of the frozen anchor teacher (``model.anchor``), or None without one.
-
-        The teacher is kept outside the module tree (see ``models/factory.py``), so it is moved
-        to the input's device lazily here.
-
-        Args:
-            images: the batch's input images.
-
-        Returns:
-            teacher heatmaps with the student's shape, or None when no teacher is attached.
-        """
-        teacher = self.__dict__.get("_anchor_teacher")
-        if teacher is None:
-            return None
-        # note: not yet checked for multi-GPU (DDP) training or for ONNX / TensorRT export;
-        # the teacher sits outside the module tree, so neither wrapper knows about it
-        # always eval: the teacher is not a submodule, so student.train() never reaches it
-        teacher.eval()
-        if next(teacher.parameters()).device != images.device:
-            teacher.to(images.device)
-        with torch.no_grad():
-            return teacher.forward(images)
 
     def predict_step(
         self,

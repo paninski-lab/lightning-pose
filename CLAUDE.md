@@ -281,9 +281,11 @@ Reference configs (the source of truth for option values; the docs do not repeat
 - `model.lora` (`models/backbones/lora.py`): `load_model_from_checkpoint` sets adapter tensors
   aside, rebuilds the adapters from the config and loads them, so a LoRA config must match the
   checkpoint's rank and targets.
-- `model.anchor`: `models/factory.py` attaches a frozen teacher outside the module tree
-  (not in `state_dict`); `AnchorHeatmapLoss` consumes its heatmaps. Not yet checked for
-  multi-GPU or export.
+- `model.anchor`: the frozen teacher is `models/teacher.py::AnchorTeacher`. `models/factory.py`
+  attaches it with `AnchorTeacher.from_model(model).attach(model)`; it is deliberately not a
+  submodule (absent from `state_dict`, optimizer, `.train()` and DDP), and `HeatmapTracker` reaches
+  it only through `AnchorTeacher.of(self)`. `AnchorHeatmapLoss` consumes its heatmaps. Not yet
+  checked for multi-GPU or export.
 
 ### Dataset class hierarchy (`lightning_pose/data/datasets.py`)
 

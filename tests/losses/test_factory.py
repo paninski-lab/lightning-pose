@@ -149,9 +149,8 @@ class TestGetLossFactories:
         assert 'supervised_pairwise_projections' not in supervised_keys
         assert 'supervised_reprojection_heatmap_mse' not in supervised_keys
 
-
     def test_get_loss_factories_anchor(self, cfg, base_data_module):
-        """model.anchor adds the anchor heatmap loss with its weight, keypoints and mode."""
+        """model.anchor adds the anchor heatmap loss with its weight and keypoints."""
         cfg_tmp = copy.deepcopy(cfg)
         cfg_tmp.model.losses_to_use = []
         cfg_tmp.model.model_type = 'heatmap'

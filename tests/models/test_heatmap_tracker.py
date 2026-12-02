@@ -3,7 +3,6 @@
 import copy
 
 import pytest
-import torch
 
 
 @pytest.mark.gpu
@@ -250,17 +249,3 @@ def test_semisupervised_multiview_heatmap_multiview(
         video_dataloader=video_dataloader,
         trainer=trainer,
     )
-
-
-def test_anchor_teacher_stays_in_eval_mode():
-    """The teacher is outside the module tree, so student.train() must not reach it."""
-    from lightning_pose.models.heatmap_tracker import HeatmapTracker
-
-    student = HeatmapTracker(num_keypoints=3, backbone='resnet18', pretrained=False)
-    teacher = HeatmapTracker(num_keypoints=3, backbone='resnet18', pretrained=False)
-    teacher.train()
-    object.__setattr__(student, '_anchor_teacher', teacher)
-    student.train()
-    heatmaps = student._teacher_heatmaps(torch.zeros(1, 3, 64, 64))
-    assert heatmaps is not None
-    assert not teacher.training

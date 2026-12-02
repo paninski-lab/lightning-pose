@@ -17,6 +17,7 @@ from lightning_pose.models.factory import (
     get_model_class,
 )
 from lightning_pose.models.heads import HeatmapHead, HeatmapNonlinearHead
+from lightning_pose.models.teacher import AnchorTeacher
 
 
 class TestGetModel:
@@ -129,6 +130,56 @@ class TestGetModel:
         for k, v in model.state_dict().items():
             if 'backbone' in k:
                 assert torch.allclose(loaded.state_dict()[k], v), f'backbone mismatch at {k}'
+
+
+class TestGetModelAnchor:
+    """Test how get_model attaches the anchor teacher (model.anchor)."""
+
+    @staticmethod
+    def _cfg(cfg, **anchor):
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.backbone = 'resnet18'
+        cfg_tmp.model.backbone_pretrained = False
+        if anchor:
+            cfg_tmp.model.anchor = anchor
+        return cfg_tmp
+
+    @staticmethod
+    def _build(cfg_tmp, base_dataset):
+        data_module = get_data_module(cfg_tmp, dataset=base_dataset, video_dir=None)
+        loss_factories = get_loss_factories(cfg_tmp, data_module=data_module)
+        return get_model(cfg_tmp, data_module=data_module, loss_factories=loss_factories)
+
+    def test_get_model_without_anchor_has_no_teacher(self, cfg, base_dataset):
+        model = self._build(self._cfg(cfg), base_dataset)
+        assert AnchorTeacher.of(model) is None
+
+    def test_get_model_anchor_requires_checkpoint(self, cfg, base_dataset):
+        with pytest.raises(ValueError, match='requires model.checkpoint'):
+            self._build(self._cfg(cfg, weight=1.0), base_dataset)
+
+    def test_get_model_anchor_attaches_frozen_copy(self, cfg, base_dataset, tmp_path):
+        cfg_tmp = self._cfg(cfg)
+        ckpt_path = str(tmp_path / 'model.ckpt')
+        torch.save({'state_dict': self._build(cfg_tmp, base_dataset).state_dict()}, ckpt_path)
+
+        cfg_tmp = self._cfg(cfg, weight=1.0)
+        cfg_tmp.model.checkpoint = ckpt_path
+        model = self._build(cfg_tmp, base_dataset)
+        teacher = AnchorTeacher.of(model)
+        assert teacher is not None
+        # the teacher has the loaded weights, is frozen, and is not part of the student
+        assert teacher.module is not model
+        assert all(not p.requires_grad for p in teacher.module.parameters())
+        assert not any(name.startswith('_anchor') for name in model.state_dict())
+        assert any(p.requires_grad for p in model.parameters())
+        for (k1, v1), (k2, v2) in zip(
+            model.state_dict().items(), teacher.module.state_dict().items(), strict=True,
+        ):
+            assert k1 == k2
+            assert torch.allclose(v1, v2)
 
 
 class TestHeatmapTrackerHead:

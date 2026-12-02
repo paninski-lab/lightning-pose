@@ -30,7 +30,6 @@ own ``__call__`` signature, so neither list needs manual upkeep.
 
 from __future__ import annotations
 
-import copy
 import inspect
 import logging
 from collections import OrderedDict
@@ -46,6 +45,7 @@ from lightning_pose.models.base import (
     _apply_defaults_for_optimizer_params,
     check_if_semi_supervised,
 )
+from lightning_pose.models.teacher import AnchorTeacher
 from lightning_pose.utils.device import require_cuda_for_semi_supervised
 
 if TYPE_CHECKING:
@@ -333,33 +333,16 @@ def get_model(
                     new_state_dict[key] = val
             model.load_state_dict(new_state_dict, strict=False)
 
-    # anchor teacher: a frozen copy of the model as loaded (LoRA adapters are zero at this
-    # point, so the copy computes exactly the trunk). Kept outside the module tree so it is
-    # not a submodule: absent from state_dict/checkpoints, parameters(), and .to(); the
-    # student moves it to its own device lazily in get_loss_inputs_labeled.
+    # anchor teacher: a frozen copy of the model as loaded (see models/teacher.py)
     anchor_cfg = cfg.model.get('anchor', None)
     if anchor_cfg and data_module is not None:
         if not cfg.model.get('checkpoint', None):
             raise ValueError('model.anchor requires model.checkpoint (the teacher weights)')
         if cfg.model.model_type != 'heatmap':
             raise ValueError('model.anchor is implemented for single-view heatmap models only')
-        # the loss factories hold the data module (and, for semi-supervised models, a DALI
-        # pipeline that cannot be copied); the teacher only needs weights, so detach them
-        factories = {
-            n: model.__dict__['_modules'].pop(n)
-            for n in ('loss_factory', 'loss_factory_unsup') if n in model.__dict__['_modules']
-        }
-        try:
-            teacher = copy.deepcopy(model)
-        finally:
-            model.__dict__['_modules'].update(factories)
-        teacher.eval()
-        for p_ in teacher.parameters():
-            p_.requires_grad_(False)
-        object.__setattr__(model, '_anchor_teacher', teacher)
+        AnchorTeacher.from_model(model).attach(model)
         logger.info(
-            f'anchor: frozen teacher attached (weight {float(anchor_cfg.get("weight", 1.0)):g}, '
-            f'mode {anchor_cfg.get("mode", "unlabeled")})'
+            f'anchor: frozen teacher attached (weight {float(anchor_cfg.get("weight", 1.0)):g})'
         )
 
     return model
