@@ -720,7 +720,7 @@ def get_callbacks(
 
     if lr_monitor:
         # this callback should be added after UnfreezeBackbone in order to log its learning rate
-        lr_monitor_cb = LearningRateMonitor(logging_interval='epoch')
+        lr_monitor_cb = LearningRateMonitor(logging_interval='step')
         callbacks.append(lr_monitor_cb)
 
     if checkpointing:
