@@ -94,10 +94,35 @@ duplicated: once in `models/factory.py` and once in `api/model_runtime.py::
 load_model_from_checkpoint`, where it sits next to the legacy upsampling-key remap and the LoRA
 tensor split.
 
-Idea: a `utils/checkpoint.py` that owns `resolve(path_or_dir)` (one selection rule),
-`load(path)` (the fallback and `state_dict` extraction) and `remap_legacy_keys(state_dict)`; both
-call sites use it. Probably fixes a real bug (directory checkpoint picks the wrong file), not just
-style.
+Idea: one module that owns all of this, with both call sites using it:
+
+- `resolve(path_or_dir)`: the single selection rule (`ckpt_path_from_base_path`'s).
+- `load(path)`: the `weights_only` fallback and `state_dict` extraction.
+- `remap_legacy_keys(state_dict)`.
+- `load_into(model, ...)`: the partial-load policy that currently lives inline in
+  `models/factory.py` (warn on missing/unexpected keys, raise under `model.anchor`, backbone-only
+  fallback on shape mismatch), so training and `Model.from_dir` cannot drift apart.
+
+Probably fixes a real bug (directory checkpoint picks the wrong file), not just style.
+
+Where it lives: this is model semantics, not file IO. The rules change whenever the model gains
+something (LoRA and the anchor both did), so the module belongs next to the models
+(`models/checkpoint.py`, or `utils/checkpoint.py`) rather than in an `io/` package. Worth doing
+before or right after the multi-dataset PR merges: it is small.
+
+#### Separate follow-up: an `io/` package
+
+`utils/io.py` (459 lines) mixes three concerns (checkpoint path finding, label CSV parsing, path
+resolution), and `utils/io_video.py` is another 459. A package such as `io/{labels,paths,video}.py`
+would be cleaner, with checkpoint code leaving `io.py` for the module above. Not yet done because:
+
+- Churn: about 55 import sites in the source and 18 in the tests, and users' scripts or the docs
+  may import `lightning_pose.utils.io` / `io_video` directly.
+- It should be its own mechanical PR after the multi-dataset PR merges (a move on top of this PR
+  would make review and conflicts worse), keeping thin re-export shims at the old paths for a
+  release.
+- Naming: a package called `io` reads next to the stdlib `io` (fine with absolute imports, but
+  confusing); consider keeping it under `utils/` or `data/io`.
 
 ### 2. Optimizer param groups
 

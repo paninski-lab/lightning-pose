@@ -42,6 +42,11 @@ class TemperatureSampler(Sampler[int]):
     ``(seed, epoch)``, but which draw exhausts the first queue is not fixed).
     Schedules must consequently be step-based, never epoch-based.
 
+    Every full iteration advances the epoch counter by one, so successive passes draw different
+    sequences; :meth:`set_epoch` (called by Lightning at the start of each epoch) overrides the
+    counter, which is what makes a resumed run continue with the right sequence. ``len()`` is the
+    length of the epoch about to be yielded, not an average.
+
     Yields positions into the training subset it orders (0..n_train-1): the
     DataLoader that consumes this sampler wraps the train ``Subset``, and a sampler's
     values index into the dataset it is attached to — yielding full-dataset indices
@@ -173,10 +178,23 @@ class TemperatureSampler(Sampler[int]):
             self._current = None
 
     def state_dict(self) -> dict:
-        """Serializable position in the epoch stream; restore() reproduces the sequence."""
+        """Position in the epoch stream (seed, epoch, temperature) as a plain dict.
+
+        Lightning does not call this on samplers, so nothing in training saves it; resuming a run
+        relies on :meth:`set_epoch`, which Lightning calls with the current epoch. Pair it with
+        :meth:`load_state_dict` to restore the position by hand.
+        """
         return {'seed': self.seed, 'epoch': self._epoch, 'temperature': self.temperature}
 
     def load_state_dict(self, state: dict) -> None:
+        """Restore the epoch position saved by :meth:`state_dict`.
+
+        Args:
+            state: dict from :meth:`state_dict`.
+
+        Raises:
+            ValueError: if its seed or temperature differ from this sampler's.
+        """
         if state['seed'] != self.seed or state['temperature'] != self.temperature:
             raise ValueError(
                 f'sampler state (seed={state["seed"]}, T={state["temperature"]}) does not '

@@ -325,7 +325,7 @@ def get_model(
             logger.warning('attempting to load with weights_only=False...')
             state_dict = torch.load(ckpt, weights_only=False)['state_dict']
         try:
-            model.load_state_dict(state_dict, strict=False)
+            result = model.load_state_dict(state_dict, strict=False)
         except RuntimeError as e:
             # most often a different keypoint list: the head's output layer has another shape
             if cfg.model.get('anchor', None):
@@ -345,6 +345,24 @@ def get_model(
                 if 'backbone' in key:
                     new_state_dict[key] = val
             model.load_state_dict(new_state_dict, strict=False)
+        else:
+            # strict=False only raises on shape mismatches; keys that are absent or renamed (e.g.
+            # a different head type) are skipped silently, leaving those weights untrained.
+            # LoRA adapters are new tensors by design, so their absence is expected.
+            missing = [k for k in result.missing_keys if not k.endswith(('.lora_A', '.lora_B'))]
+            if missing and cfg.model.get('anchor', None):
+                raise RuntimeError(
+                    f'model.anchor requires the full checkpoint {ckpt} to load, but '
+                    f'{len(missing)} model weights are not in it (e.g. {missing[:3]}); check that '
+                    'model.backbone and model.head match the checkpoint'
+                )
+            if missing or result.unexpected_keys:
+                logger.warning(
+                    f'checkpoint {ckpt} only partly matches this model: {len(missing)} model '
+                    f'weights not in the checkpoint (e.g. {missing[:3]}) stay at their initial '
+                    f'values; {len(result.unexpected_keys)} checkpoint weights unused '
+                    f'(e.g. {result.unexpected_keys[:3]})'
+                )
 
     # anchor teacher: a frozen copy of the model as loaded (see models/teacher.py)
     anchor_cfg = cfg.model.get('anchor', None)

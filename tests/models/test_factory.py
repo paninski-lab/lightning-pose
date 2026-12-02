@@ -199,6 +199,75 @@ class TestGetModelAnchor:
         with pytest.raises(RuntimeError, match='model.anchor requires the full checkpoint'):
             self._build(cfg_tmp, base_dataset)
 
+    def test_get_model_anchor_raises_on_missing_head_keys(self, cfg, base_dataset, tmp_path):
+        """strict=False skips absent keys silently; with an anchor that must be an error."""
+        state_dict = self._build(self._cfg(cfg), base_dataset).state_dict()
+        head_key = next(k for k in state_dict if 'backbone' not in k)
+        del state_dict[head_key]
+        ckpt_path = str(tmp_path / 'model.ckpt')
+        torch.save({'state_dict': state_dict}, ckpt_path)
+
+        cfg_tmp = self._cfg(cfg, weight=1.0)
+        cfg_tmp.model.checkpoint = ckpt_path
+        with pytest.raises(RuntimeError, match='weights are not in it'):
+            self._build(cfg_tmp, base_dataset)
+
+    def test_get_model_warns_on_partial_checkpoint(self, cfg, base_dataset, tmp_path, caplog):
+        """Without an anchor, absent keys are tolerated but must be reported."""
+        state_dict = self._build(self._cfg(cfg), base_dataset).state_dict()
+        head_key = next(k for k in state_dict if 'backbone' not in k)
+        del state_dict[head_key]
+        ckpt_path = str(tmp_path / 'model.ckpt')
+        torch.save({'state_dict': state_dict}, ckpt_path)
+
+        cfg_tmp = self._cfg(cfg)
+        cfg_tmp.model.checkpoint = ckpt_path
+        with caplog.at_level(logging.WARNING, logger='lightning_pose.models.factory'):
+            self._build(cfg_tmp, base_dataset)
+        assert 'only partly matches' in caplog.text
+        assert head_key in caplog.text
+
+    def test_anchor_loss_reaches_student_through_training_step(
+        self, cfg, heatmap_dataset, tmp_path,
+    ):
+        """End to end: teacher heatmaps flow into the anchor loss and only train the student."""
+        cfg_tmp = self._cfg(cfg)
+        ckpt_path = str(tmp_path / 'model.ckpt')
+        torch.save({'state_dict': self._build(cfg_tmp, heatmap_dataset).state_dict()}, ckpt_path)
+
+        cfg_tmp = self._cfg(cfg, weight=1.0)
+        cfg_tmp.model.checkpoint = ckpt_path
+        data_module = get_data_module(cfg_tmp, dataset=heatmap_dataset, video_dir=None)
+        loss_factories = get_loss_factories(cfg_tmp, data_module=data_module)
+        model = get_model(cfg_tmp, data_module=data_module, loss_factories=loss_factories)
+        teacher = AnchorTeacher.of(model)
+        assert teacher is not None
+        model.eval()
+
+        batch = next(iter(data_module.train_dataloader()))
+        # keypoint 0 has no label in this batch, so it is the channel the anchor acts on
+        batch['heatmaps'][:, 0] = 0.0
+
+        def anchor_loss():
+            outputs = model.get_loss_inputs_labeled(batch)
+            assert 'heatmaps_teacher' in outputs
+            _, logs = model.loss_factory(stage='train', **outputs)
+            return next(d['value'] for d in logs if d['name'] == 'train_anchor_heatmap_loss')
+
+        # the student starts as an exact copy of the teacher: nothing to anchor
+        assert anchor_loss().item() == pytest.approx(0.0, abs=1e-8)
+
+        # drift the student's head: the anchor loss must now see it and push back
+        with torch.no_grad():
+            for p in model.head.parameters():
+                p.add_(0.5 * torch.randn_like(p))
+        loss = anchor_loss()
+        assert loss.item() > 0
+        model.zero_grad()
+        loss.backward()
+        assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.head.parameters())
+        assert all(p.grad is None for p in teacher.module.parameters())
+
 
 class TestHeatmapTrackerHead:
     """Test the head dispatch of HeatmapTracker."""
@@ -217,6 +286,32 @@ class TestHeatmapTrackerHead:
     def test_heatmap_tracker_head_unknown_raises(self):
         with pytest.raises(NotImplementedError, match='not a valid heatmap head'):
             self._tracker(head='nope')
+
+    def test_heatmap_tracker_parameter_groups_without_lora(self):
+        groups = self._tracker().get_parameters()
+        assert [g['name'] for g in groups] == ['backbone', 'head']
+        assert groups[0]['lr'] == 0
+
+    def test_heatmap_tracker_parameter_groups_with_lora(self):
+        from lightning_pose.models.backbones.lora import apply_lora, lora_parameters
+
+        tracker = self._tracker()
+        # a resnet has no linear layers to adapt; give the backbone one
+        tracker.backbone.add_module('q_proj', torch.nn.Linear(4, 4))
+        apply_lora(tracker.backbone, targets=['q_proj'], rank=2, alpha=4)
+        lora_ids = {id(p) for p in lora_parameters(tracker.backbone)}
+        assert lora_ids
+        # group order is relied on by UnfreezeBackbone: backbone, head, then LoRA
+        groups = tracker.get_parameters()
+        assert [g['name'] for g in groups] == ['backbone', 'head', 'lora']
+        backbone, _, lora = groups
+        assert backbone['lr'] == 0  # frozen base weights; the callback only ramps this group
+        assert {id(p) for p in lora['params']} == lora_ids
+        assert not any(id(p) in lora_ids for p in backbone['params'])
+        assert 'lr' not in lora  # defaults to the global rate
+
+        tracker.lora_lr = 3e-4
+        assert tracker.get_parameters()[2]['lr'] == 3e-4
 
 
 class TestLossRequiredKeys:
