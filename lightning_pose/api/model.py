@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import Any, Literal, cast, get_args
 
@@ -76,6 +77,9 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
     Attributes:
         model_dir: absolute path to the directory the model is stored in.
+        output_dir: absolute path to where predictions and exports are written; the model
+            directory unless given otherwise. None for a model loaded with
+            `Model.from_pretrained` without an ``output_dir``, which cannot write files.
         config: the model configuration as a `ModelConfig` object.
         model: the underlying PyTorch model; None until the first prediction call.
 
@@ -101,6 +105,10 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
     model_dir: Path
     """Directory the model is stored in."""
+
+    output_dir: Path | None
+    """Directory predictions and exports are written to. None if there is none, in which case
+    anything that writes a file raises (see ``from_pretrained``)."""
 
     config: ModelConfig
     """The model configuration stored as a `ModelConfig` object.
@@ -134,6 +142,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         precision: _Precision = "fp32",
         runtime: _Runtime = "eager",
         onnx_precision: _OnnxPrecision | None = None,
+        output_dir: str | Path | None = None,
     ) -> Model:
         """Create a `Model` instance for a model stored at `model_dir`.
 
@@ -160,6 +169,8 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 tensorrt, which engine cache) to load. If omitted and exactly
                 one export exists for this checkpoint, it is used
                 automatically; if more than one exists, raises.
+            output_dir: where predictions and exports are written. Defaults to
+                ``model_dir``.
 
         Returns:
             Model ready for inference. Weights are loaded lazily on the first
@@ -179,7 +190,59 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             precision=precision,
             runtime=runtime,
             onnx_precision=onnx_precision,
+            output_dir=output_dir,
         )
+
+    @staticmethod
+    def from_pretrained(
+        name: str,
+        output_dir: str | Path | None = None,
+        precision: _Precision = "fp32",
+    ) -> Model:
+        """Create a `Model` from a pre-trained model published on the Hugging Face Hub.
+
+        The model is downloaded on first use and cached, so later calls work offline.
+
+        Args:
+            name: a published model, e.g. ``"mightymouse"``. An alias such as ``"mightymouse"``
+                names the currently recommended version, which can change between Lightning
+                Pose releases; use the full name (``"mightymouse-v14-base"``) to pin one
+                model. See :func:`lightning_pose.models.hub.known_names`.
+            output_dir: where predictions and exports are written. The downloaded files are
+                never written to, so without it the model can run ``predict_frame`` but
+                anything that writes a file raises, unless that call is given its own
+                ``output_dir``.
+            precision: precision to run inference at; see `Model.from_dir`.
+
+        Returns:
+            Model ready for inference. Weights are loaded lazily on the first
+            prediction call.
+
+        Raises:
+            ValueError: if ``name`` is not a published model.
+
+        Examples:
+            >>> from lightning_pose.api import Model
+            >>> model = Model.from_pretrained("mightymouse", output_dir="predictions")
+            >>> pred_result = model.predict_on_video_file("path/to/video.mp4")
+
+            Single-frame inference, in a custom pipeline, needs no output directory:
+            >>> model = Model.from_pretrained("mightymouse")  # warns that nothing can be written
+            >>> result = model.predict_frame(frame)
+        """
+        from lightning_pose.models import hub
+
+        model = Model.from_dir2(hub.download(name), precision=precision, output_dir=output_dir)
+        if output_dir is None:
+            warnings.warn(
+                f'no output_dir given for "{name}": its downloaded files are not written to, so '
+                'predict_frame works but methods that write files (predict_on_video_file, '
+                'predict_on_label_csv, export, ...) will raise unless given an output_dir',
+                UserWarning,
+                stacklevel=2,
+            )
+            model.output_dir = None
+        return model
 
     @staticmethod
     def from_dir2(
@@ -198,9 +261,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         if hydra_overrides is not None:
             import hydra
 
-            with hydra.initialize_config_dir(
-                version_base="1.1", config_dir=str(model_dir)
-            ):
+            with hydra.initialize_config_dir(version_base="1.1", config_dir=str(model_dir)):
                 cfg = hydra.compose(config_name="config", overrides=hydra_overrides)
                 config = ModelConfig(cfg)
         else:
@@ -263,33 +324,42 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         """
         return _PRECISION_TO_PL[self.precision]
 
+    def _output_path(self) -> Path:
+        """The output directory, or a clear error if the model has none."""
+        if self.output_dir is None:
+            raise RuntimeError(
+                'this model has no output_dir, so it cannot write files: pass output_dir to '
+                'Model.from_pretrained, or an output_dir to this method'
+            )
+        return self.output_dir
+
     def image_preds_dir(self) -> Path:
         """Return the directory where image/CSV predictions are saved."""
-        return self.output_dir / "image_preds"
+        return self._output_path() / "image_preds"
 
     def video_preds_dir(self) -> Path:
         """Return the directory where video predictions are saved."""
-        return self.output_dir / "video_preds"
+        return self._output_path() / "video_preds"
 
     def labeled_videos_dir(self) -> Path:
         """Return the directory where prediction-annotated videos are saved."""
-        return self.output_dir / "video_preds" / "labeled_videos"
+        return self._output_path() / "video_preds" / "labeled_videos"
 
     def cropped_data_dir(self) -> Path:
         """Return the directory where cropzoom-cropped images are saved."""
-        return self.output_dir / "cropped_images"
+        return self._output_path() / "cropped_images"
 
     def cropped_videos_dir(self) -> Path:
         """Return the directory where cropzoom-cropped videos are saved."""
-        return self.output_dir / "cropped_videos"
+        return self._output_path() / "cropped_videos"
 
     def exports_onnx_dir(self) -> Path:
         """Return the directory where ONNX exports are saved."""
-        return self.output_dir / "exports_onnx"
+        return self._output_path() / "exports_onnx"
 
     def exports_trt_dir(self) -> Path:
         """Return the directory where TensorRT engine caches are saved."""
-        return self.output_dir / "exports_trt"
+        return self._output_path() / "exports_trt"
 
     def cropped_csv_file_path(self, csv_file_path: str | Path) -> Path:
         """Return the path where a cropzoom-adjusted CSV file will be saved.

@@ -54,6 +54,31 @@ change between Lightning Pose releases. To use one model for good, pin it by its
 The ``base`` in the name is the model size; further sizes will be added with names like
 ``mightymouse-small``.
 
+Use it in Python
+----------------
+
+To build Mighty Mouse into your own pipeline, load it with
+:meth:`~lightning_pose.api.Model.from_pretrained`:
+
+.. code-block:: python
+
+    from lightning_pose.api import Model
+
+    model = Model.from_pretrained("mightymouse", output_dir="predictions")
+
+    # one frame at a time, no files written
+    result = model.predict_frame(frame_rgb)  # (H, W, 3) uint8 RGB array
+    result["keypoints"]    # (42, 2): x, y in the frame's coordinates
+    result["confidence"]   # (42,)
+
+    # or a whole video, written to output_dir/video_preds/
+    model.predict_on_video_file("video.mp4")
+
+``predict_frame`` needs no ``output_dir``; without one, ``from_pretrained`` warns, and methods
+that write files raise unless they are given an ``output_dir`` of their own. The numbers from
+``predict_frame`` differ slightly from those of ``predict_on_video_file``, which reads video
+differently, so do not mix the two in quantitative analysis.
+
 Model details
 -------------
 

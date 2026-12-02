@@ -136,12 +136,6 @@ def load_model_from_checkpoint(
     else:
         loss_factories = get_loss_factories(cfg=cfg, data_module=data_module)
 
-    semi_supervised = check_if_semi_supervised(cfg.model.losses_to_use)
-    ModelClass = get_model_class(
-        model_type=cfg.model.model_type,
-        semi_supervised=semi_supervised,
-    )
-
     ckpt_file = Path(ckpt_file)
     ckpt = ckpt_utils.read(ckpt_file)
     state_dict = ckpt['state_dict']
@@ -186,6 +180,11 @@ def load_model_from_checkpoint(
         else:
             fixed_ckpt_file = ckpt_file
 
+        semi_supervised = check_if_semi_supervised(cfg.model.losses_to_use)
+        ModelClass = get_model_class(
+            model_type=cfg.model.model_type,
+            semi_supervised=semi_supervised,
+        )
         if semi_supervised:
             model = ModelClass.load_from_checkpoint(
                 fixed_ckpt_file,
