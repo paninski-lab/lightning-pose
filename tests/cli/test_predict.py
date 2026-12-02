@@ -263,6 +263,7 @@ class TestHandleCropzoom:
         args = argparse.Namespace(
             model_dir=tmp_path / 'pose',
             detector=tmp_path / 'detector',
+            output_dir=None,
             input_path=[input_path or tmp_path / 'vid.mp4'],
             skip_viz=False,
             overwrite=False,
@@ -571,6 +572,7 @@ class TestHandle:
             reader=None,
             batch_size=None,
             detector=None,
+            output_dir=None,
             crop_ratio=None,
             crop_size=None,
             anchor_keypoints='',
@@ -765,3 +767,63 @@ class TestHandle:
         call_kwargs = MockModel.from_dir2.call_args.kwargs
         assert call_kwargs['runtime'] == 'tensorrt'
         assert call_kwargs['onnx_precision'] == 'fp16'
+
+
+class TestHandlePublishedModel:
+    """Test predicting with the name of a published model instead of a directory."""
+
+    @staticmethod
+    def _make_args(tmp_path, **overrides):
+        args = argparse.Namespace(
+            model_dir='mightymouse',
+            input_path=[tmp_path / 'vid.mp4'],
+            skip_viz=False,
+            overwrite=False,
+            overrides=None,
+            progress_file=None,
+            bbox_dir=None,
+            precision='fp32',
+            compile=False,
+            runtime='eager',
+            onnx_precision=None,
+            reader=None,
+            batch_size=None,
+            detector=None,
+            output_dir=tmp_path / 'out',
+            crop_ratio=None,
+            crop_size=None,
+            anchor_keypoints='',
+            detector_confidence_thresh=None,
+        )
+        for key, value in overrides.items():
+            setattr(args, key, value)
+        return args
+
+    def test_requires_output_dir(self, tmp_path):
+        with pytest.raises(ValueError, match='--output-dir is required'):
+            handle(self._make_args(tmp_path, output_dir=None))
+
+    def test_rejects_detector(self, tmp_path):
+        with pytest.raises(ValueError, match='--detector is not supported'):
+            handle(self._make_args(tmp_path, detector=tmp_path / 'detector'))
+
+    def test_downloads_and_writes_to_output_dir(self, tmp_path):
+        model = MagicMock()
+        model.config.is_multi_view.return_value = False
+        with (
+            patch('lightning_pose.models.hub.download', return_value=tmp_path / 'cache') as dl,
+            patch('lightning_pose.api.Model') as MockModel,
+            patch('lightning_pose.cli.commands.predict._predict_multi_type'),
+        ):
+            MockModel.from_dir2.return_value = model
+            handle(self._make_args(tmp_path))
+        dl.assert_called_once_with('mightymouse')
+        args, kwargs = MockModel.from_dir2.call_args
+        assert args[0] == tmp_path / 'cache'
+        assert kwargs['output_dir'] == tmp_path / 'out'
+
+    def test_output_dir_rejected_with_exported_runtime(self, tmp_path):
+        with pytest.raises(ValueError, match='--output-dir is not supported with --runtime'):
+            handle(self._make_args(
+                tmp_path, model_dir=tmp_path, runtime='onnx',
+            ))

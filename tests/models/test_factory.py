@@ -1,6 +1,7 @@
 """Tests for models/factory.py — get_model and get_model_class."""
 
 import copy
+import json
 import logging
 from typing import Any
 
@@ -84,30 +85,6 @@ class TestGetModel:
         ):
             assert k1 == k2
             assert torch.allclose(v1, v2)
-
-    def test_get_model_checkpoint_fallback_to_weights_only_false(
-        self, cfg, base_dataset, tmp_path, mocker,
-    ):
-        """Falls back to weights_only=False when the initial torch.load call raises."""
-        cfg_tmp = self._make_regression_cfg(cfg)
-        model = self._build_model(cfg_tmp, base_dataset)
-
-        ckpt_path = str(tmp_path / 'model.ckpt')
-        torch.save({'state_dict': model.state_dict()}, ckpt_path)
-        cfg_tmp.model.checkpoint = ckpt_path
-
-        calls = []
-        original_load = torch.load
-
-        def patched_load(*args, **kwargs):
-            calls.append(kwargs.get('weights_only'))
-            if len(calls) == 1:
-                raise Exception('cannot load')
-            return original_load(*args, **kwargs)
-
-        mocker.patch('lightning_pose.models.factory.torch.load', side_effect=patched_load)
-        self._build_model(cfg_tmp, base_dataset)
-        assert len(calls) == 2
 
     def test_get_model_checkpoint_loads_backbone_only_on_head_mismatch(
         self, cfg, base_dataset, tmp_path, caplog,
@@ -446,3 +423,50 @@ class TestGetModelClass:
             NotImplementedError, match='invalid model_type for a semi-supervised',
         ):
             get_model_class('unknown_type', semi_supervised=True)  # type: ignore[arg-type]
+
+
+class TestGetModelBackboneConfig:
+    """Test building a DINO backbone from the architecture shipped with the weights."""
+
+    @staticmethod
+    def _cfg(cfg):
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.backbone = 'vitb_dinov3'
+        return cfg_tmp
+
+    def test_builds_without_the_hub(self, cfg, base_dataset, tmp_path, mocker):
+        """A model dir that ships backbone_config.json never reaches the pre-trained repo."""
+        from safetensors.torch import save_file
+
+        from tests.models.backbones.test_vit_dino import tiny_dinov3_config
+
+        def fail(*args, **kwargs):
+            raise AssertionError('tried to download from the hub')
+
+        mocker.patch('transformers.AutoModel.from_pretrained', side_effect=fail)
+        mocker.patch('transformers.AutoConfig.from_pretrained', side_effect=fail)
+
+        cfg_tmp = self._cfg(cfg)
+        cfg_tmp.model.backbone_config = tiny_dinov3_config()
+        cfg_tmp.model.backbone_pretrained = False
+        data_module = get_data_module(cfg_tmp, dataset=base_dataset, video_dir=None)
+        loss_factories = get_loss_factories(cfg_tmp, data_module=data_module)
+        source = get_model(cfg_tmp, data_module=data_module, loss_factories=loss_factories)
+
+        # a model dir as exported: weights and the backbone architecture
+        save_file(
+            {k: v.contiguous() for k, v in source.state_dict().items()},
+            str(tmp_path / 'model.safetensors'),
+        )
+        (tmp_path / 'backbone_config.json').write_text(json.dumps(tiny_dinov3_config()))
+
+        cfg_new = self._cfg(cfg)
+        cfg_new.model.checkpoint = str(tmp_path)
+        model = get_model(cfg_new, data_module=data_module, loss_factories=loss_factories)
+        for (k1, v1), (k2, v2) in zip(
+            source.state_dict().items(), model.state_dict().items(), strict=True,
+        ):
+            assert k1 == k2
+            assert torch.equal(v1, v2)

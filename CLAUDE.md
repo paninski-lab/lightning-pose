@@ -484,7 +484,7 @@ for backward compatibility.
 **File split**: `model.py` and `model_runtime.py` split by concern, not by decoupling —
 both still operate on the same `Model` instance state.
 
-- `model.py` — `Model` construction (`from_dir`/`from_dir2`/`__init__`), dir-path helpers, and
+- `model.py` — `Model` construction (`from_dir`/`from_pretrained`/`from_dir2`/`__init__`), dir-path helpers, and
   the `predict_*` methods: *what* to run the model on.
 - `model_runtime.py` — `_RuntimeMixin`, mixed into `Model`, owns *how* the model executes: eager
   checkpoint loading (`_load`, `load_model_from_checkpoint`), `compile()`, and ONNX/TensorRT
@@ -521,21 +521,37 @@ not in `api/model.py` or the CLI — `_Precision`, `_Runtime`, `_ExportRuntime`,
 argparse `choices=` tuples via `typing.get_args()` on the imported alias rather than
 hand-duplicating a parallel tuple of strings.
 
-### Path and video-file handling (`lightning_pose/utils/io.py`, `io_video.py`)
+### Path, label and video-file handling (`lightning_pose/io/`)
 
-Shared path/file helpers live in two modules, split by concern. Use them instead of hand-rolling
+Shared path/file helpers live in the `io/` package, split by concern (`paths.py`, `labels.py`, `video.py`). Use them instead of hand-rolling
 `iterdir()`/`glob()`/suffix checks or `os.path` logic at call sites.
 
-**`utils/io.py`** — general paths, label files, checkpoints:
+**`io/paths.py`** — general paths:
 - `return_absolute_data_paths(data_cfg)` resolves `data.data_dir` / `data.video_dir`. It only
   asserts that `data_dir` exists; `video_dir` is returned unvalidated (or `None` if unset),
   because it is only needed for semi-supervised models.
 - `resolve_path(path, root_directory)` resolves a path that is relative to a project root or
   absolute (root first, then cwd) and raises `FileNotFoundError` listing both locations. Use it for
   label CSVs and bbox files. Calibration files are always root-relative, so they do not use it.
-- `parse_label_csv`, `get_keypoint_names`, `ckpt_path_from_base_path`, `get_context_img_paths`.
+- `get_context_img_paths`.
 
-**`utils/io_video.py`** — everything about finding and validating videos. The module docstring
+**`io/labels.py`** — label files: `parse_label_csv`, `get_keypoint_names`, `fix_empty_first_row`.
+
+**`models/checkpoint.py`** — finding, reading and loading model weights (`.ckpt` or the Hub's
+`.safetensors`). Both loaders (`get_model`'s `model.checkpoint` and
+`load_model_from_checkpoint`) go through it: `resolve` is the one rule for "which file", and
+`load_into` the one partial-load policy. It imports no model code, so model modules can import it.
+
+**`models/hub.py`** — the registry of models published on the Hugging Face Hub. `MODELS` holds
+canonical names (`<model>-<version>-<size>`, one repo each under `paninski-lab/`) and `ALIASES`
+the moving names that point at them (`mightymouse`); an alias never points at another alias.
+`litpose predict <name>` resolves it, downloads with `hub.download`, and requires `--output-dir`
+because the cache is never written to. To publish: `checkpoint.export_safetensors(...,
+backbone_config=get_backbone_config(arch))`, upload the directory, add the name here. The
+backbone config matters: DINOv3 is gated on the Hub, and with `backbone_config.json` next to the
+weights the model builds without that download.
+
+**`io/video.py`** — everything about finding and validating videos. The module docstring
 groups the functions; the rules that matter when adding code:
 - **One definition of "a video file"**: `VIDEO_SUFFIXES` (currently `.mp4` only, compared
   case-insensitively) via `is_video_file` / `list_video_files`. Widening supported formats should
@@ -561,8 +577,8 @@ groups the functions; the rules that matter when adding code:
 - **Output filename conventions live in one place**, so writers and `--skip_existing` checks
   cannot drift: per-video outputs are `prediction_csv_name(video)` (`<stem>.csv`),
   `bbox_csv_name(video)` (`<stem>_bbox.csv`, suffix `BBOX_CSV_SUFFIX`) and
-  `labeled_video_name(video)` (`<stem>_labeled.mp4`) in `io_video.py`; per-label-CSV outputs are
-  `PREDICTIONS_CSV_NAME` and `BBOX_CSV_NAME` in `io.py`. Never build these names with f-strings
+  `labeled_video_name(video)` (`<stem>_labeled.mp4`) in `io/video.py`; per-label-CSV outputs are
+  `PREDICTIONS_CSV_NAME` and `BBOX_CSV_NAME` in `io/paths.py`. Never build these names with f-strings
   at a call site.
 - `data/video/utils.py::require_video_files` is the reader-side check that every path is an
   existing file; it is separate because it runs on already-resolved paths inside the readers.

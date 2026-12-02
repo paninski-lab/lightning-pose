@@ -10,7 +10,7 @@ import torch
 from omegaconf import OmegaConf, open_dict
 
 from lightning_pose.api import Model
-from lightning_pose.api.model import _build_datamodule_pred
+from lightning_pose.api.model import _build_datamodule_pred, _metrics_need_datamodule
 from lightning_pose.api.model_config import ModelConfig
 from lightning_pose.models import HeatmapTracker
 from tests.api.model_helpers import _setup_test_model
@@ -22,7 +22,7 @@ class TestCroppedCsvFilePath:
 
     def test_cropped_csv_file_path_under_image_preds_dir(self, tmp_path):
         model = Model.__new__(Model)
-        model.model_dir = tmp_path
+        model.model_dir = model.output_dir = tmp_path
         result = model.cropped_csv_file_path('/data/project/CollectedData.csv')
         assert result == (
             model.image_preds_dir() / 'CollectedData.csv' / 'cropped_CollectedData.csv'
@@ -447,6 +447,113 @@ class TestModelErrors:
         with patch.object(multiview_model, '_load'):
             with pytest.raises(ValueError, match='expected.*video files'):
                 multiview_model.predict_on_video_file_multiview(['only_one.mp4'])
+
+
+class TestOutputDir:
+    """Test where a Model writes its outputs."""
+
+    @staticmethod
+    def _model(tmp_path, output_dir=None):
+        return Model(tmp_path / 'model', MagicMock(), output_dir=output_dir)
+
+    def test_defaults_to_model_dir(self, tmp_path):
+        model = self._model(tmp_path)
+        assert model.output_dir == model.model_dir
+        assert model.video_preds_dir() == model.model_dir / 'video_preds'
+
+    def test_given_output_dir_is_used_for_every_output(self, tmp_path):
+        model = self._model(tmp_path, output_dir=tmp_path / 'out')
+        for path in (
+            model.image_preds_dir(), model.video_preds_dir(), model.labeled_videos_dir(),
+            model.cropped_data_dir(), model.cropped_videos_dir(),
+            model.exports_onnx_dir(), model.exports_trt_dir(),
+        ):
+            assert (tmp_path / 'out') in path.parents
+
+
+class TestFromPretrained:
+    """Test Model.from_pretrained."""
+
+    @staticmethod
+    def _patched(tmp_path):
+        """hub.download and Model.from_dir2 replaced, so nothing is downloaded or built."""
+        model = Model(tmp_path / 'cache', MagicMock())
+        return (
+            patch('lightning_pose.models.hub.download', return_value=tmp_path / 'cache'),
+            patch.object(Model, 'from_dir2', return_value=model),
+            model,
+        )
+
+    def test_downloads_by_name_and_passes_output_dir(self, tmp_path):
+        download, from_dir2, _ = self._patched(tmp_path)
+        with download as dl, from_dir2 as build:
+            Model.from_pretrained('mightymouse', output_dir=tmp_path / 'out')
+        dl.assert_called_once_with('mightymouse')
+        assert build.call_args.args[0] == tmp_path / 'cache'
+        assert build.call_args.kwargs['output_dir'] == tmp_path / 'out'
+
+    def test_no_warning_with_output_dir(self, tmp_path, recwarn):
+        download, from_dir2, _ = self._patched(tmp_path)
+        with download, from_dir2:
+            Model.from_pretrained('mightymouse', output_dir=tmp_path / 'out')
+        assert not [w for w in recwarn if issubclass(w.category, UserWarning)]
+
+    def test_warns_without_output_dir(self, tmp_path):
+        download, from_dir2, _ = self._patched(tmp_path)
+        with download, from_dir2, pytest.warns(UserWarning, match='no output_dir given'):
+            model = Model.from_pretrained('mightymouse')
+        assert model.output_dir is None
+
+    def test_unknown_name_raises(self):
+        with pytest.raises(ValueError, match='unknown model'):
+            Model.from_pretrained('not-a-model', output_dir='out')
+
+    def test_writing_without_output_dir_raises(self, tmp_path):
+        download, from_dir2, _ = self._patched(tmp_path)
+        with download, from_dir2, pytest.warns(UserWarning):
+            model = Model.from_pretrained('mightymouse')
+        with pytest.raises(RuntimeError, match='no output_dir'):
+            model.video_preds_dir()
+        with patch.object(model, '_load'), pytest.raises(RuntimeError, match='no output_dir'):
+            model.predict_on_video_file(tmp_path / 'vid.mp4')
+
+    def test_call_level_output_dir_lets_it_write(self, tmp_path):
+        download, from_dir2, _ = self._patched(tmp_path)
+        with download, from_dir2, pytest.warns(UserWarning):
+            model = Model.from_pretrained('mightymouse')
+        with (
+            patch.object(model, '_load'),
+            patch('lightning_pose.api.model.predict_video', return_value=pd.DataFrame()) as pv,
+        ):
+            model.predict_on_video_file(
+                tmp_path / 'vid.mp4', output_dir=tmp_path / 'out', compute_metrics=False,
+            )
+        assert pv.call_args.kwargs['output_pred_file'].parent == tmp_path / 'out'
+
+
+class TestMetricsNeedDatamodule:
+    """Test the _metrics_need_datamodule helper."""
+
+    def test_plain_model_needs_none(self):
+        cfg = OmegaConf.create({'data': {'columns_for_singleview_pca': None}})
+        assert _metrics_need_datamodule(cfg) is False
+
+    def test_missing_keys_need_none(self):
+        assert _metrics_need_datamodule(OmegaConf.create({'data': {}})) is False
+
+    def test_empty_lists_need_none(self):
+        cfg = OmegaConf.create(
+            {'data': {'columns_for_singleview_pca': [], 'mirrored_column_matches': []}}
+        )
+        assert _metrics_need_datamodule(cfg) is False
+
+    def test_singleview_pca_columns_need_one(self):
+        cfg = OmegaConf.create({'data': {'columns_for_singleview_pca': [0, 1]}})
+        assert _metrics_need_datamodule(cfg) is True
+
+    def test_mirrored_columns_need_one(self):
+        cfg = OmegaConf.create({'data': {'mirrored_column_matches': [[0, 1]]}})
+        assert _metrics_need_datamodule(cfg) is True
 
 
 class TestBuildDatamodulePred:

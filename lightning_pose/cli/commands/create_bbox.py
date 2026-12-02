@@ -94,8 +94,8 @@ def handle(args: argparse.Namespace) -> None:
     """Handle the create_bbox command."""
     import lightning_pose.utils.cropzoom as cz  # noqa: F811
     from lightning_pose.api import Model  # noqa: F811
-    from lightning_pose.utils.io import BBOX_CSV_NAME, PREDICTIONS_CSV_NAME
-    from lightning_pose.utils.io_video import (
+    from lightning_pose.io.paths import BBOX_CSV_NAME, PREDICTIONS_CSV_NAME
+    from lightning_pose.io.video import (
         bbox_csv_name,
         is_video_file,
         list_video_files,

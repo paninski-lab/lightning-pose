@@ -17,8 +17,9 @@ from PIL import Image
 
 from lightning_pose.data.bboxes import keypoints_to_bboxes
 from lightning_pose.data.utils import count_frames
-from lightning_pose.utils import io
-from lightning_pose.utils.io_video import BBOX_CSV_SUFFIX
+from lightning_pose.io.labels import fix_empty_first_row
+from lightning_pose.io.paths import get_context_img_paths
+from lightning_pose.io.video import BBOX_CSV_SUFFIX
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +173,7 @@ def _crop_images(bbox_df: pd.DataFrame, root_directory: Path, output_directory: 
     ):
         # TODO Add unit tests for this logic.
         center_img_path = Path(str(center_img_path))
-        for img_path in io.get_context_img_paths(center_img_path):
+        for img_path in get_context_img_paths(center_img_path):
             # If context frame:
             if img_path != center_img_path:
                 # There is no context frame. Continue.
@@ -297,7 +298,7 @@ def generate_bbox(
     """
     # use predictions rather than CollectedData.csv because collected data can have NaNs
     pred_df = pd.read_csv(input_preds_file, header=[0, 1, 2], index_col=0)
-    pred_df = io.fix_empty_first_row(pred_df)
+    pred_df = fix_empty_first_row(pred_df)
     bbox_df = _compute_bbox_df(
         pred_df,
         list(detector_cfg.anchor_keypoints),
@@ -432,7 +433,7 @@ def generate_cropped_csv_file(
     # Read csv file from pose_model.cfg.data.csv_file
     # TODO: reuse header_rows logic from datasets.py
     csv_data = pd.read_csv(input_csv_file, header=[0, 1, 2], index_col=0)
-    csv_data = io.fix_empty_first_row(csv_data)
+    csv_data = fix_empty_first_row(csv_data)
 
     bbox_data = pd.read_csv(input_bbox_file, index_col=0)
 

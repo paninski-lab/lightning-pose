@@ -32,7 +32,9 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
         "predict",
         description=textwrap.dedent(
             """\
-        Predicts keypoints on videos or images.
+        Predicts keypoints on videos or images. <model_dir> is the model's directory, or the
+        name of a published model (e.g. mightymouse), with --output-dir giving the directory
+        that replaces <model_dir> in the output layout below.
 
           Video predictions are saved to::
 
@@ -66,14 +68,29 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
         ),
         usage=(
             "litpose predict <model_dir> <input_path:video|image|dir|csv>...  [OPTIONS]\n"
+            "       litpose predict <published_model_name> <input_path:video|image|dir|csv>... "
+            "--output-dir <dir> [OPTIONS]\n"
             "       litpose predict <pose_model_dir> <input_path:video|dir>... "
             "--detector <detector_model_dir> [OPTIONS]"
         ),
     )
     predict_parser.add_argument(
         "model_dir",
-        type=types.existing_model_dir,
-        help="path to a model directory (the pose model, when --detector is given)",
+        type=types.model_dir_or_published_name,
+        help=(
+            "path to a model directory (the pose model, when --detector is given), or the "
+            "name of a published model, e.g. mightymouse. A published model is downloaded on "
+            "first use and needs --output-dir."
+        ),
+    )
+    predict_parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help=(
+            "directory to write predictions to, instead of the model directory. Required "
+            "for a published model, whose downloaded files are not written to."
+        ),
     )
 
     predict_parser.add_argument(
@@ -249,11 +266,33 @@ def handle(args: argparse.Namespace) -> None:
     # Delay this import because it's slow.
     from lightning_pose.api import Model
 
+    model_dir = args.model_dir
+    if isinstance(model_dir, str):  # a published model
+        if args.output_dir is None:
+            raise ValueError(
+                f"--output-dir is required with a published model ({model_dir}): its "
+                "downloaded files are not written to"
+            )
+        if args.detector is not None:
+            raise ValueError("--detector is not supported with a published model yet")
+        from lightning_pose.models import hub
+
+        model_dir = hub.download(model_dir)
+        args.model_dir = model_dir
+
     if args.detector is not None:
+        if args.output_dir is not None:
+            raise ValueError("--output-dir is not supported with --detector yet")
         _validate_cropzoom_args(args)
         _predict_cropzoom(args)
         return
     _reject_cropzoom_only_args(args)
+
+    if args.output_dir is not None and args.runtime != "eager":
+        raise ValueError(
+            f"--output-dir is not supported with --runtime {args.runtime} yet: the exported "
+            "session is looked up next to the model"
+        )
 
     # Checked before constructing the model so the user gets this message rather
     # than the equivalent RuntimeError from Model.compile(), which would surface
@@ -279,6 +318,7 @@ def handle(args: argparse.Namespace) -> None:
         precision=args.precision,
         runtime=args.runtime,
         onnx_precision=args.onnx_precision,
+        output_dir=args.output_dir,
     )
     input_paths = [Path(p) for p in args.input_path]
 
@@ -360,8 +400,8 @@ def _predict_cropzoom(args: argparse.Namespace) -> None:
         ValueError: if the bbox sizing options are invalid.
     """
     # delay these imports because they're slow
+    from lightning_pose.io.video import is_video_file, list_video_files, prediction_csv_name
     from lightning_pose.pipelines import CropZoomPipeline
-    from lightning_pose.utils.io_video import is_video_file, list_video_files, prediction_csv_name
 
     sizing, anchor_keypoints = resolve_bbox_sizing(
         args.crop_ratio, args.crop_size, args.anchor_keypoints,
@@ -427,8 +467,8 @@ def _predict_multi_type(
             inside this directory is used. For video inputs, ``<stem>_bbox.csv`` is used.
     """
     # delay these imports because they're slow
-    from lightning_pose.utils.io import BBOX_CSV_NAME, PREDICTIONS_CSV_NAME
-    from lightning_pose.utils.io_video import (
+    from lightning_pose.io.paths import BBOX_CSV_NAME, PREDICTIONS_CSV_NAME
+    from lightning_pose.io.video import (
         bbox_csv_name,
         is_video_file,
         list_video_files,
@@ -509,7 +549,7 @@ def _predict_multi_type_multi_view(
             video. When provided, each view is cropped to its bboxes before inference.
     """
     # delay this import because it's slow
-    from lightning_pose.utils.io_video import (
+    from lightning_pose.io.video import (
         bbox_csv_name,
         extract_session_name_from_video,
         group_videos_by_session,

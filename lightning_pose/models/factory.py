@@ -32,14 +32,12 @@ from __future__ import annotations
 
 import inspect
 import logging
-from collections import OrderedDict
-from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_type_hints
 
-import torch
-from omegaconf import DictConfig, ListConfig
+from omegaconf import DictConfig, ListConfig, OmegaConf
 
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
+from lightning_pose.models import checkpoint
 from lightning_pose.models.base import (
     _apply_defaults_for_lr_scheduler_params,
     _apply_defaults_for_optimizer_params,
@@ -203,16 +201,18 @@ def get_model(
     Resolves optimizer and lr-scheduler defaults, then dispatches on
     ``cfg.model.model_type`` and whether unsupervised losses are present to instantiate
     the appropriate model class. Optionally loads weights from ``cfg.model.checkpoint``
-    after construction (supports both ``.ckpt`` files and directories containing one).
+    after construction (a ``.ckpt`` or ``.safetensors`` file, or a directory containing one; see
+    :func:`lightning_pose.models.checkpoint.resolve`).
 
     Args:
         cfg: Hydra config. Relevant fields:
+
             - ``cfg.model.model_type``: one of ``'regression'``, ``'heatmap'``,
               ``'heatmap_mhcrnn'``, ``'heatmap_multiview_transformer'``.
             - ``cfg.model.backbone``: backbone identifier (see ``ALLOWED_BACKBONES``).
             - ``cfg.model.losses_to_use``: list of unsupervised loss names; empty/None
               selects the fully supervised branch.
-            - ``cfg.model.checkpoint``: optional path to a ``.ckpt`` file or directory
+            - ``cfg.model.checkpoint``: optional path to a weights file or directory
               from which to load weights after construction.
             - ``cfg.data.image_resize_dims``: ViT backbones require height == width.
         data_module: data module used to infer ``num_targets`` for heatmap models;
@@ -252,6 +252,23 @@ def get_model(
             raise RuntimeError('ViT model requires resized height and width to be equal')
 
     backbone_pretrained = cfg.model.get('backbone_pretrained', True)
+    backbone_config = cfg.model.get('backbone_config')
+    if backbone_config is not None:
+        backbone_config = OmegaConf.to_container(backbone_config)
+
+    # weights to start from; a model that ships its backbone architecture (see
+    # checkpoint.read_backbone_config) is built from it, with no download of the pre-trained
+    # backbone
+    weights = None
+    if cfg.model.get('checkpoint', None):
+        weights = checkpoint.resolve(cfg.model.checkpoint)
+        if weights is None:
+            raise FileNotFoundError(
+                f'no .ckpt or .safetensors weights found in {cfg.model.checkpoint}'
+            )
+        shipped = checkpoint.read_backbone_config(weights)
+        if shipped is not None and backbone_config is None:
+            backbone_config, backbone_pretrained = shipped, False
     ModelClass = get_model_class(cfg.model.model_type, semi_supervised)
     _validate_loss_model_compatibility(ModelClass, loss_factories, semi_supervised)
 
@@ -268,6 +285,8 @@ def get_model(
         lr_scheduler_params=lr_scheduler_params,
         image_size=image_h,
     )
+    if backbone_config is not None:
+        common['backbone_config'] = backbone_config
     if semi_supervised:
         common['loss_factory_unsupervised'] = loss_factories['unsupervised']
 
@@ -310,59 +329,13 @@ def get_model(
         apply_lora_from_config(model.backbone, lora_cfg)
         model.lora_lr = float(lora_cfg['lr']) if lora_cfg.get('lr') is not None else None
 
-    if cfg.model.get('checkpoint', None):
-        ckpt = cfg.model.checkpoint
-        logger.info(f'loading weights from {ckpt}')
-        if Path(ckpt).suffix != '.ckpt':
-            ckpt_files = sorted(Path(ckpt).rglob('*.ckpt'))
-            if not ckpt_files:
-                raise FileNotFoundError(f'no .ckpt files found in {ckpt}')
-            ckpt = str(ckpt_files[0])
-        try:
-            state_dict = torch.load(ckpt)['state_dict']
-        except Exception as e:
-            logger.warning(f'failed to load checkpoint with default settings: {e}')
-            logger.warning('attempting to load with weights_only=False...')
-            state_dict = torch.load(ckpt, weights_only=False)['state_dict']
-        try:
-            result = model.load_state_dict(state_dict, strict=False)
-        except RuntimeError as e:
-            # most often a different keypoint list: the head's output layer has another shape
-            if cfg.model.get('anchor', None):
-                # the teacher is a copy of the model as loaded, so it would be an untrained head
-                raise RuntimeError(
-                    f'model.anchor requires the full checkpoint {ckpt} to load, but it does not '
-                    'match this model (e.g. a different number of keypoints); fine-tuning on '
-                    f'new keypoints is not supported. Mismatch: {e}'
-                ) from e
-            logger.warning(
-                f'checkpoint {ckpt} does not match this model (e.g. a different number of '
-                'keypoints); loading the BACKBONE weights only, the head starts untrained. '
-                f'Fine-tuning a model on new keypoints is not supported. Mismatch: {e}'
-            )
-            new_state_dict = OrderedDict()
-            for key, val in state_dict.items():
-                if 'backbone' in key:
-                    new_state_dict[key] = val
-            model.load_state_dict(new_state_dict, strict=False)
-        else:
-            # strict=False only raises on shape mismatches; keys that are absent or renamed (e.g.
-            # a different head type) are skipped silently, leaving those weights untrained.
-            # LoRA adapters are new tensors by design, so their absence is expected.
-            missing = [k for k in result.missing_keys if not k.endswith(('.lora_A', '.lora_B'))]
-            if missing and cfg.model.get('anchor', None):
-                raise RuntimeError(
-                    f'model.anchor requires the full checkpoint {ckpt} to load, but '
-                    f'{len(missing)} model weights are not in it (e.g. {missing[:3]}); check that '
-                    'model.backbone and model.head match the checkpoint'
-                )
-            if missing or result.unexpected_keys:
-                logger.warning(
-                    f'checkpoint {ckpt} only partly matches this model: {len(missing)} model '
-                    f'weights not in the checkpoint (e.g. {missing[:3]}) stay at their initial '
-                    f'values; {len(result.unexpected_keys)} checkpoint weights unused '
-                    f'(e.g. {result.unexpected_keys[:3]})'
-                )
+    if weights is not None:
+        logger.info(f'loading weights from {weights}')
+        state_dict = checkpoint.read(weights)['state_dict']
+        checkpoint.remap_legacy_keys(state_dict)
+        checkpoint.load_into(
+            model, state_dict, source=weights, anchor=bool(cfg.model.get('anchor', None)),
+        )
 
     # anchor teacher: a frozen copy of the model as loaded (see models/teacher.py)
     anchor_cfg = cfg.model.get('anchor', None)

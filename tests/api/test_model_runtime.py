@@ -1,3 +1,4 @@
+import copy
 import json
 import sys
 from pathlib import Path
@@ -417,7 +418,7 @@ class TestOnnxRuntime:
     def test_export_and_load_agree_on_checkpoint(self, tmp_path, request):
         """Loading finds exactly the file exporting produced.
 
-        Both sides resolve the checkpoint through io_utils.ckpt_path_from_base_path
+        Both sides resolve the checkpoint through checkpoint.resolve
         via _ckpt_stem(); this pins that they cannot drift apart.
         """
         model = _setup_test_model(tmp_path, request)
@@ -671,7 +672,7 @@ def _fake_ort(providers=("CUDAExecutionProvider", "CPUExecutionProvider"),
 def mock_ckpt():
     """Pin checkpoint resolution to a fixed stem without touching the filesystem."""
     with patch(
-        "lightning_pose.api.model_runtime.io_utils.ckpt_path_from_base_path",
+        "lightning_pose.api.model_runtime.ckpt_utils.resolve",
         return_value="/some/dir/epoch=1-step=2-best.ckpt",
     ):
         yield
@@ -743,7 +744,7 @@ class TestExportUnit:
         model = _make_mock_model(tmp_path)
         with (
             patch(
-                "lightning_pose.api.model_runtime.io_utils.ckpt_path_from_base_path",
+                "lightning_pose.api.model_runtime.ckpt_utils.resolve",
                 return_value=None,
             ),
             pytest.raises(FileNotFoundError, match="Checkpoint file not found"),
@@ -1230,3 +1231,88 @@ class TestLoadModelFromCheckpointLora:
         path = self._checkpoint(tmp_path, with_lora=True)
         with pytest.raises(RuntimeError):
             self._load(self._cfg(cfg, with_lora=True, rank=3), path)
+
+
+class TestLoadModelFromCheckpointSafetensors:
+    """Test that load_model_from_checkpoint reads the Hub format like a .ckpt."""
+
+    def test_predicts_like_ckpt(self, cfg, base_dataset, tmp_path):
+        import pytorch_lightning as pl
+
+        from lightning_pose.api.model_runtime import load_model_from_checkpoint
+        from lightning_pose.data import get_data_module
+        from lightning_pose.losses import get_loss_factories
+        from lightning_pose.models import checkpoint, get_model
+
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.backbone = 'resnet18'
+        cfg_tmp.model.backbone_pretrained = False
+        data_module = get_data_module(cfg_tmp, dataset=base_dataset, video_dir=None)
+        loss_factories = get_loss_factories(cfg_tmp, data_module=data_module)
+        model = get_model(cfg_tmp, data_module=data_module, loss_factories=loss_factories)
+        # make the weights non-trivial so equality is not by accident
+        for p in model.parameters():
+            p.data.add_(0.01 * torch.randn_like(p))
+        ckpt_path = tmp_path / 'model.ckpt'
+        torch.save(
+            {
+                'state_dict': model.state_dict(),
+                'hyper_parameters': dict(model.hparams),
+                'pytorch-lightning_version': pl.__version__,
+            },
+            ckpt_path,
+        )
+        (tmp_path / 'config.yaml').write_text('x: 1\n')
+        hub = checkpoint.export_safetensors(ckpt_path, tmp_path / 'config.yaml', tmp_path / 'hub')
+
+        from_ckpt = load_model_from_checkpoint(
+            cfg_tmp, ckpt_path, eval=True, skip_data_module=True,
+        )
+        from_st = load_model_from_checkpoint(
+            cfg_tmp, checkpoint.resolve(hub), eval=True, skip_data_module=True,
+        )
+        x = torch.randn(1, 3, 128, 128)
+        with torch.no_grad():
+            assert torch.allclose(from_ckpt(x), from_st(x))
+
+    def test_dino_backbone_loads_without_the_hub(self, cfg, base_dataset, tmp_path, mocker):
+        """With backbone_config.json next to the weights, no pre-trained repo is needed."""
+        from lightning_pose.api.model_runtime import load_model_from_checkpoint
+        from lightning_pose.data import get_data_module
+        from lightning_pose.losses import get_loss_factories
+        from lightning_pose.models import checkpoint, get_model
+        from tests.models.backbones.test_vit_dino import tiny_dinov3_config
+
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.backbone = 'vitb_dinov3'
+        cfg_tmp.model.backbone_config = tiny_dinov3_config()
+        cfg_tmp.model.backbone_pretrained = False
+        data_module = get_data_module(cfg_tmp, dataset=base_dataset, video_dir=None)
+        loss_factories = get_loss_factories(cfg_tmp, data_module=data_module)
+        model = get_model(cfg_tmp, data_module=data_module, loss_factories=loss_factories)
+        ckpt_path = tmp_path / 'model.ckpt'
+        torch.save({'state_dict': model.state_dict()}, ckpt_path)
+        (tmp_path / 'config.yaml').write_text('x: 1\n')
+        hub = checkpoint.export_safetensors(
+            ckpt_path, tmp_path / 'config.yaml', tmp_path / 'hub',
+            backbone_config=tiny_dinov3_config(),
+        )
+
+        def fail(*args, **kwargs):
+            raise AssertionError('tried to download from the hub')
+
+        mocker.patch('transformers.AutoModel.from_pretrained', side_effect=fail)
+        mocker.patch('transformers.AutoConfig.from_pretrained', side_effect=fail)
+        cfg_run = copy.deepcopy(cfg_tmp)
+        del cfg_run.model['backbone_config']  # as in the config.yaml that is shipped
+        weights = checkpoint.resolve(hub)
+        assert weights is not None
+        loaded = load_model_from_checkpoint(cfg_run, weights, eval=True, skip_data_module=True)
+
+        x = torch.randn(1, 3, 128, 128)
+        with torch.no_grad():
+            assert torch.allclose(model.eval()(x), loaded(x))

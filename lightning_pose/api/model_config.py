@@ -10,14 +10,14 @@ from typing import Any, get_args
 from omegaconf import DictConfig, ListConfig, OmegaConf, open_dict
 
 from lightning_pose.data.datasets import has_calibration_files
-from lightning_pose.models import ALLOWED_MODEL_TYPES
-from lightning_pose.utils.io import return_absolute_path
-from lightning_pose.utils.io_video import (
+from lightning_pose.io.paths import return_absolute_path
+from lightning_pose.io.video import (
     group_videos_by_session,
     list_video_files,
     normalize_video_paths,
     require_videos,
 )
+from lightning_pose.models import ALLOWED_MODEL_TYPES
 
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []

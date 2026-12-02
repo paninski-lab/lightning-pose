@@ -12,6 +12,12 @@ lightning\_pose.models
 .. automodapi:: lightning_pose.models.factory
    :no-inheritance-diagram:
 
+.. automodapi:: lightning_pose.models.checkpoint
+   :no-inheritance-diagram:
+
+.. automodapi:: lightning_pose.models.hub
+   :no-inheritance-diagram:
+
 Subpackages
 -----------
 
