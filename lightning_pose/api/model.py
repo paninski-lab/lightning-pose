@@ -188,6 +188,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         precision: _Precision = "fp32",
         runtime: _Runtime = "eager",
         onnx_precision: _OnnxPrecision | None = None,
+        output_dir: str | Path | None = None,
     ) -> Model:
         """Internal version of from_dir that supports hydra_overrides. Not sure whether to
         promote this to public API yet."""
@@ -205,7 +206,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         else:
             config = ModelConfig.from_yaml_file(model_dir / "config.yaml")
 
-        model = Model(model_dir, config, precision=precision)
+        model = Model(model_dir, config, precision=precision, output_dir=output_dir)
 
         if runtime == "eager":
             return model
@@ -222,7 +223,11 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             )
 
     def __init__(
-        self, model_dir: str | Path, config: ModelConfig, precision: _Precision = "fp32"
+        self,
+        model_dir: str | Path,
+        config: ModelConfig,
+        precision: _Precision = "fp32",
+        output_dir: str | Path | None = None,
     ) -> None:
         """Initialize a Model from a directory and a pre-loaded config.
 
@@ -234,8 +239,12 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             config: the model configuration.
             precision: precision to run inference at. One of ``"fp32"``
                 (default), ``"fp16"``, or ``"bf16"``.
+            output_dir: where predictions and exports are written. Defaults to ``model_dir``;
+                give it when the model directory should not be written to, e.g. a model
+                downloaded from the Hugging Face Hub.
         """
         self.model_dir = Path(model_dir).absolute()
+        self.output_dir = self.model_dir if output_dir is None else Path(output_dir).absolute()
         self.config = config
         self.precision = precision
 
@@ -256,31 +265,31 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
     def image_preds_dir(self) -> Path:
         """Return the directory where image/CSV predictions are saved."""
-        return self.model_dir / "image_preds"
+        return self.output_dir / "image_preds"
 
     def video_preds_dir(self) -> Path:
         """Return the directory where video predictions are saved."""
-        return self.model_dir / "video_preds"
+        return self.output_dir / "video_preds"
 
     def labeled_videos_dir(self) -> Path:
         """Return the directory where prediction-annotated videos are saved."""
-        return self.model_dir / "video_preds" / "labeled_videos"
+        return self.output_dir / "video_preds" / "labeled_videos"
 
     def cropped_data_dir(self) -> Path:
         """Return the directory where cropzoom-cropped images are saved."""
-        return self.model_dir / "cropped_images"
+        return self.output_dir / "cropped_images"
 
     def cropped_videos_dir(self) -> Path:
         """Return the directory where cropzoom-cropped videos are saved."""
-        return self.model_dir / "cropped_videos"
+        return self.output_dir / "cropped_videos"
 
     def exports_onnx_dir(self) -> Path:
         """Return the directory where ONNX exports are saved."""
-        return self.model_dir / "exports_onnx"
+        return self.output_dir / "exports_onnx"
 
     def exports_trt_dir(self) -> Path:
         """Return the directory where TensorRT engine caches are saved."""
-        return self.model_dir / "exports_trt"
+        return self.output_dir / "exports_trt"
 
     def cropped_csv_file_path(self, csv_file_path: str | Path) -> Path:
         """Return the path where a cropzoom-adjusted CSV file will be saved.
@@ -289,7 +298,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             csv_file_path: path to the original labeled CSV file.
 
         Returns:
-            path of the form ``{model_dir}/image_preds/{csv_name}/cropped_{csv_name}``.
+            path of the form ``{output_dir}/image_preds/{csv_name}/cropped_{csv_name}``.
         """
         csv_file_path = Path(csv_file_path)
         return self.image_preds_dir() / csv_file_path.name / ("cropped_" + csv_file_path.name)
@@ -713,7 +722,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         Args:
             video_file (str | Path): Path to the video file.
             output_dir (str | Path, optional): The directory to save outputs to.
-                Defaults to `{model_dir}/image_preds/{csv_file_name}`.
+                Defaults to `{output_dir}/image_preds/{csv_file_name}`.
                 If set to None, outputs are not saved.
             compute_metrics (bool, optional): Whether to compute pixel error and loss metrics on
                 predictions.
@@ -810,7 +819,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 session; number of files must match ``view_names`` in the config; order does not
                 matter as files are matched to views by filename.
             output_dir: directory to save outputs to; defaults to
-                ``{model_dir}/video_preds``; set to None to skip saving.
+                ``{output_dir}/video_preds``; set to None to skip saving.
             compute_metrics: whether to compute pixel error and loss metrics on predictions.
             generate_labeled_video: whether to save a labeled video.
             progress_file: path to a file to save progress information for the App.

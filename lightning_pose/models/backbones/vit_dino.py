@@ -60,22 +60,46 @@ class VisionEncoderDino(nn.Module):
     step-by-step authentication instructions.
     """
 
-    def __init__(self, model_name: str, pretrained_patch_size: int) -> None:
+    def __init__(
+        self,
+        model_name: str,
+        pretrained_patch_size: int,
+        pretrained: bool = True,
+        config: dict | None = None,
+    ) -> None:
         """Initialize VisionEncoderDINO from a HuggingFace DINO model.
 
         Args:
             model_name: HuggingFace model identifier (e.g. ``"facebook/dinov2-base"``).
             pretrained_patch_size: native patch size of the pre-trained checkpoint; weights
                 are bicubic-interpolated to patch size 16 when this differs from 16.
+            pretrained: True to download the pre-trained weights from ``model_name``. False to
+                build the architecture alone with random weights, for when the weights are
+                loaded from a checkpoint afterwards; nothing is downloaded when ``config``
+                is also given.
+            config: architecture of the encoder, as saved by :meth:`get_config`. Only used
+                when ``pretrained`` is False. If None, the architecture is read from
+                ``model_name``, which needs access to that repo.
 
         Raises:
             RuntimeError: when the model is on a gated HuggingFace repo and the user has
                 not authenticated.
         """
         super().__init__()
-        from transformers import AutoModel
+        from transformers import AutoConfig, AutoModel
+        from transformers.models.auto.configuration_auto import CONFIG_MAPPING
+
         try:
-            self.vision_encoder = AutoModel.from_pretrained(model_name)
+            if pretrained:
+                self.vision_encoder = AutoModel.from_pretrained(model_name)
+            elif config is not None:
+                config_class = CONFIG_MAPPING[config['model_type']]
+                self.vision_encoder = AutoModel.from_config(config_class.from_dict(config))
+                # the saved architecture is the one the weights were trained with (patch
+                # embedding already resized), so it needs no further adjustment
+                pretrained_patch_size = self.vision_encoder.config.patch_size
+            else:
+                self.vision_encoder = AutoModel.from_config(AutoConfig.from_pretrained(model_name))
         except OSError as e:
             if 'gated repo' in str(e).lower():
                 logger.error(_DINOV3_ACCESS_HELP)
@@ -97,6 +121,14 @@ class VisionEncoderDino(nn.Module):
             # patch_embeddings.patch_size is an (h, w) tuple in HF (unpacked in position-embedding
             # interpolation by recent transformers versions), unlike embeddings.patch_size
             self.vision_encoder.embeddings.patch_embeddings.patch_size = (patch_size, patch_size)
+
+    def get_config(self) -> dict:
+        """Architecture of the encoder, as it is after any patch-size adjustment.
+
+        Pass it as ``config`` (with ``pretrained=False``) to rebuild the same architecture
+        without access to the pre-trained repo.
+        """
+        return self.vision_encoder.config.to_dict()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Forward pass through the vision encoder.

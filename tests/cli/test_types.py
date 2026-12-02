@@ -1,8 +1,11 @@
 """Test CLI argument types."""
 
 import argparse
+from pathlib import Path
 
 import pytest
+
+from lightning_pose.cli import types
 
 
 class TestConfigFile:
@@ -64,3 +67,22 @@ class TestExistingModelDir:
 
         with pytest.raises(argparse.ArgumentTypeError, match="does not exist"):
             existing_model_dir(str(tmp_path / "missing"))
+
+
+class TestModelDirOrPublishedName:
+    """Test the model_dir_or_published_name function."""
+
+    def test_existing_dir_returns_path(self, tmp_path):
+        assert types.model_dir_or_published_name(str(tmp_path)) == tmp_path
+
+    def test_published_name_returned_as_given(self):
+        assert types.model_dir_or_published_name('mightymouse') == 'mightymouse'
+
+    def test_existing_dir_wins_over_published_name(self, tmp_path, monkeypatch):
+        (tmp_path / 'mightymouse').mkdir()
+        monkeypatch.chdir(tmp_path)
+        assert types.model_dir_or_published_name('mightymouse') == Path('mightymouse')
+
+    def test_unknown_lists_published_models(self):
+        with pytest.raises(argparse.ArgumentTypeError, match='mightymouse-v14-base'):
+            types.model_dir_or_published_name('not-a-model')

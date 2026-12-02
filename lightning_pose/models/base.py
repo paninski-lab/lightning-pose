@@ -233,7 +233,9 @@ class BaseFeatureExtractor(LightningModule):
 
         Args:
             backbone: which backbone version to use; defaults to resnet50
-            pretrained: True to load weights pretrained on imagenet (torchvision models only)
+            pretrained: False to build the backbone without its pre-trained weights, which are
+                then expected to come from a checkpoint. Torchvision models and the DINOv2/DINOv3
+                ViTs only: other backbones always load theirs.
             optimizer: optimizer class to instantiate (Adam, AdamW, more to be added in future)
             optimizer_params: arguments to pass to optimizer
             lr_scheduler: how to schedule learning rate
@@ -255,6 +257,7 @@ class BaseFeatureExtractor(LightningModule):
             model_type=model_type,  # for torchvision only
             image_size=image_size,  # for ViTs only
             backbone_checkpoint=kwargs.get('backbone_checkpoint'),  # for ViTMAE's only
+            backbone_config=kwargs.get('backbone_config'),  # for DINO ViTs only
         )
 
         self.lr_scheduler = lr_scheduler

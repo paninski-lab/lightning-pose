@@ -163,6 +163,12 @@ def load_model_from_checkpoint(
         with open_dict(cfg_build):
             cfg_build.model.checkpoint = None
             cfg_build.model.pop('anchor', None)
+            shipped = ckpt_utils.read_backbone_config(ckpt_file)
+            if shipped is not None:
+                # build the backbone from its shipped architecture: no download of the
+                # (possibly gated) pre-trained weights, which would be overwritten anyway
+                cfg_build.model.backbone_config = shipped
+                cfg_build.model.backbone_pretrained = False
         model = get_model(cfg_build, data_module=data_module, loss_factories=loss_factories)
         ckpt_utils.load_into(model, state_dict, source=ckpt_file, strict=True)
     else:

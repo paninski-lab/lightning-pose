@@ -1276,3 +1276,43 @@ class TestLoadModelFromCheckpointSafetensors:
         x = torch.randn(1, 3, 128, 128)
         with torch.no_grad():
             assert torch.allclose(from_ckpt(x), from_st(x))
+
+    def test_dino_backbone_loads_without_the_hub(self, cfg, base_dataset, tmp_path, mocker):
+        """With backbone_config.json next to the weights, no pre-trained repo is needed."""
+        from lightning_pose.api.model_runtime import load_model_from_checkpoint
+        from lightning_pose.data import get_data_module
+        from lightning_pose.losses import get_loss_factories
+        from lightning_pose.models import checkpoint, get_model
+        from tests.models.backbones.test_vit_dino import tiny_dinov3_config
+
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.backbone = 'vitb_dinov3'
+        cfg_tmp.model.backbone_config = tiny_dinov3_config()
+        cfg_tmp.model.backbone_pretrained = False
+        data_module = get_data_module(cfg_tmp, dataset=base_dataset, video_dir=None)
+        loss_factories = get_loss_factories(cfg_tmp, data_module=data_module)
+        model = get_model(cfg_tmp, data_module=data_module, loss_factories=loss_factories)
+        ckpt_path = tmp_path / 'model.ckpt'
+        torch.save({'state_dict': model.state_dict()}, ckpt_path)
+        (tmp_path / 'config.yaml').write_text('x: 1\n')
+        hub = checkpoint.export_safetensors(
+            ckpt_path, tmp_path / 'config.yaml', tmp_path / 'hub',
+            backbone_config=tiny_dinov3_config(),
+        )
+
+        def fail(*args, **kwargs):
+            raise AssertionError('tried to download from the hub')
+
+        mocker.patch('transformers.AutoModel.from_pretrained', side_effect=fail)
+        mocker.patch('transformers.AutoConfig.from_pretrained', side_effect=fail)
+        cfg_run = copy.deepcopy(cfg_tmp)
+        del cfg_run.model['backbone_config']  # as in the config.yaml that is shipped
+        weights = checkpoint.resolve(hub)
+        assert weights is not None
+        loaded = load_model_from_checkpoint(cfg_run, weights, eval=True, skip_data_module=True)
+
+        x = torch.randn(1, 3, 128, 128)
+        with torch.no_grad():
+            assert torch.allclose(model.eval()(x), loaded(x))

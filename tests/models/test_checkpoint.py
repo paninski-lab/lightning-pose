@@ -193,6 +193,18 @@ class TestResolve:
         assert checkpoint.resolve(tmp_path) is None
 
 
+class TestReadBackboneConfig:
+
+    def test_none_when_not_shipped(self, tmp_path: Path):
+        (tmp_path / checkpoint.SAFETENSORS_NAME).touch()
+        assert checkpoint.read_backbone_config(tmp_path / checkpoint.SAFETENSORS_NAME) is None
+
+    def test_reads_config_next_to_weights(self, tmp_path: Path):
+        (tmp_path / checkpoint.BACKBONE_CONFIG_NAME).write_text('{"hidden_size": 16}')
+        weights = tmp_path / checkpoint.SAFETENSORS_NAME
+        assert checkpoint.read_backbone_config(weights) == {'hidden_size': 16}
+
+
 class TestRemapLegacyKeys:
 
     def test_renames_upsampling_layers(self):
@@ -301,3 +313,17 @@ class TestExportSafetensors:
         assert weights is not None
         loaded = checkpoint.read(weights)['state_dict']
         assert all(torch.equal(loaded[k], sd[k]) for k in sd)
+
+    def test_export_writes_backbone_config(self, tmp_path: Path):
+        torch.save({'state_dict': {'w': torch.zeros(1)}}, tmp_path / 'm.ckpt')
+        (tmp_path / 'config.yaml').write_text('model: {}\n')
+        out = checkpoint.export_safetensors(
+            tmp_path / 'm.ckpt', tmp_path / 'config.yaml', tmp_path / 'hub',
+            backbone_config={'hidden_size': 16},
+        )
+        assert sorted(p.name for p in out.iterdir()) == [
+            'backbone_config.json', 'config.yaml', 'model.safetensors',
+        ]
+        weights = checkpoint.resolve(out)
+        assert weights is not None
+        assert checkpoint.read_backbone_config(weights) == {'hidden_size': 16}

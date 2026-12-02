@@ -17,6 +17,7 @@ This module deliberately imports no model code, so that model modules can import
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shutil
@@ -28,17 +29,21 @@ import torch
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    'BACKBONE_CONFIG_NAME',
     'SAFETENSORS_NAME',
     'resolve',
     'read',
     'is_lora_key',
     'remap_legacy_keys',
     'load_into',
+    'read_backbone_config',
     'export_safetensors',
 ]
 
 # file name of the weights in an exported (Hub) model directory
 SAFETENSORS_NAME = 'model.safetensors'
+# architecture of the backbone, next to the weights; see read_backbone_config
+BACKBONE_CONFIG_NAME = 'backbone_config.json'
 
 
 def resolve(
@@ -149,6 +154,25 @@ def read(path: str | Path) -> dict[str, Any]:
         return torch.load(path, map_location='cpu', weights_only=False)
 
 
+def read_backbone_config(weights: str | Path) -> dict[str, Any] | None:
+    """The backbone architecture shipped next to a weights file, if any.
+
+    A pre-trained backbone is normally built by downloading it, and some (DINOv3) are gated
+    behind an access request. A model that ships its backbone architecture alongside its
+    weights can be built without that download: only the weights of the model are needed.
+
+    Args:
+        weights: a weights file, e.g. from :func:`resolve`.
+
+    Returns:
+        the config saved by :func:`export_safetensors`, or None if there is none.
+    """
+    path = Path(weights).parent / BACKBONE_CONFIG_NAME
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text())
+
+
 def is_lora_key(key: str) -> bool:
     """Whether a state-dict key is a LoRA adapter tensor (``...lora_A`` / ``...lora_B``)."""
     return key.endswith(('.lora_A', '.lora_B'))
@@ -247,18 +271,24 @@ def export_safetensors(
     ckpt_path: str | Path,
     config_path: str | Path,
     out_dir: str | Path,
+    backbone_config: dict[str, Any] | None = None,
 ) -> Path:
     """Write the weights of a trained model in the format used on the Hugging Face Hub.
 
     The result is a directory with ``model.safetensors`` (weights only: the optimizer state and
     init arguments of the ``.ckpt`` are not needed to run or fine-tune the model) and the
-    ``config.yaml`` the model was trained with. The weights are read back and checked to be
-    identical to the checkpoint's.
+    ``config.yaml`` the model was trained with, and ``backbone_config.json`` if a backbone
+    config is given. The weights are read back and checked to be identical to the
+    checkpoint's.
 
     Args:
         ckpt_path: the ``.ckpt`` to export, e.g. from :func:`resolve`.
         config_path: the model's ``config.yaml``.
         out_dir: directory to write to; created if needed.
+        backbone_config: architecture of the backbone, from
+            :func:`lightning_pose.models.backbones.factory.get_backbone_config`. Needed for a
+            DINO backbone: it lets the model be loaded without access to the gated pre-trained
+            repo (see :func:`read_backbone_config`).
 
     Returns:
         ``out_dir``.
@@ -270,6 +300,8 @@ def export_safetensors(
     state_dict = {k: v.contiguous() for k, v in read(ckpt_path)['state_dict'].items()}
     save_file(state_dict, str(out_dir / SAFETENSORS_NAME), metadata={'format': 'pt'})
     shutil.copy(config_path, out_dir / 'config.yaml')
+    if backbone_config is not None:
+        (out_dir / BACKBONE_CONFIG_NAME).write_text(json.dumps(backbone_config, indent=2))
 
     saved = load_file(str(out_dir / SAFETENSORS_NAME))
     if saved.keys() != state_dict.keys() or not all(

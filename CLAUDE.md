@@ -542,6 +542,15 @@ Shared path/file helpers live in the `io/` package, split by concern (`paths.py`
 `load_model_from_checkpoint`) go through it: `resolve` is the one rule for "which file", and
 `load_into` the one partial-load policy. It imports no model code, so model modules can import it.
 
+**`models/hub.py`** — the registry of models published on the Hugging Face Hub. `MODELS` holds
+canonical names (`<model>-<version>-<size>`, one repo each under `paninski-lab/`) and `ALIASES`
+the moving names that point at them (`mightymouse`); an alias never points at another alias.
+`litpose predict <name>` resolves it, downloads with `hub.download`, and requires `--output-dir`
+because the cache is never written to. To publish: `checkpoint.export_safetensors(...,
+backbone_config=get_backbone_config(arch))`, upload the directory, add the name here. The
+backbone config matters: DINOv3 is gated on the Hub, and with `backbone_config.json` next to the
+weights the model builds without that download.
+
 **`io/video.py`** — everything about finding and validating videos. The module docstring
 groups the functions; the rules that matter when adding code:
 - **One definition of "a video file"**: `VIDEO_SUFFIXES` (currently `.mp4` only, compared
