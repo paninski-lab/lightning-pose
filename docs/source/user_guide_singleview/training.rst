@@ -83,6 +83,20 @@ This uses hydra under the hood, so refer to the `hydra syntax for config overrid
   litpose train config_default.yaml --output_dir outputs/supervised --overrides \
     model.losses_to_use=null
 
+Fine-tune on updated labels
+---------------------------
+
+Point the training config at the updated label CSV and keep the original model architecture
+and keypoint order. Start a new run with the weights from the previous checkpoint:
+
+.. code-block:: shell
+
+  litpose train config.yaml --output_dir outputs/fine_tuned \
+    --overrides model.checkpoint=/absolute/path/to/model.ckpt
+
+The new run starts at epoch zero with a fresh optimizer and learning-rate schedule.
+Its checkpoints and predictions go into the new output directory.
+
 Post-training flags
 -------------------
 

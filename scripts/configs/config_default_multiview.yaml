@@ -147,7 +147,7 @@ model:
   heatmap_loss_type: mse
   # label used when logging metrics; does not affect output directory path
   model_name: test
-  # path to a .ckpt file to resume training from a checkpoint; null to train from scratch
+  # initialize model weights from this .ckpt file for fine-tuning; starts a new training run
   checkpoint: null
 
 dali:

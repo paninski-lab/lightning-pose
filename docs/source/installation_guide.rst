@@ -76,6 +76,11 @@ Use this method if you don't know which method to use.
 
    pip install lightning-pose lightning-pose-app
 
+If you are upgrading from ``lightning-pose-app==1.5.0``, use the new environment created
+above. That app release pins ``lightning[app]==2.2.5``, while Lightning Pose 2.4.4 uses
+Lightning 2.5. Install the current core and app packages together, then run
+``litpose run_app`` to start the app.
+
 Option B: Installation from Source (Development)
 -------------------------------------------------
 
