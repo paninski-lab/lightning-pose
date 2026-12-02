@@ -4,17 +4,17 @@ build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "lightning-pose"
-version = "2.4.4"
+version = "2.5.0"
 description = "Semi-supervised pose estimation using pytorch lightning"
 license = "MIT"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [
-    { name = "Dan Biderman", email = "danbider@gmail.com" },
+    { name = "Dan Biderman" },
     { name = "Matt Whiteaway" },
 ]
 maintainers = [
-    { name = "Karan Sikka", email = "karanssikka@gmail.com" },
+    { name = "Karan Sikka" },
 ]
 keywords = ["machine learning", "deep learning", "computer_vision"]
 classifiers = [
