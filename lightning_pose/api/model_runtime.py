@@ -272,8 +272,15 @@ def _build_onnx_forward(session: Any) -> Any:
     )
 
     def onnx_forward(images: torch.Tensor) -> torch.Tensor:
-        images = images.to(input_torch_dtype).contiguous()
-        if cuda_available and images.is_cuda:
+        bind_cuda = cuda_available and images.is_cuda
+        if bind_cuda:
+            # DALI may still be writing on a different stream when the dtype cast reads.
+            torch.cuda.synchronize(images.device)
+        ort_input = images.to(input_torch_dtype).contiguous()
+        if bind_cuda:
+            if ort_input is not images:
+                # ORT receives a raw pointer, with no dependency on PyTorch's copy stream.
+                torch.cuda.current_stream(images.device).synchronize()
             io_binding = session.io_binding()
             device_id = images.device.index or 0
             io_binding.bind_input(
@@ -281,8 +288,8 @@ def _build_onnx_forward(session: Any) -> Any:
                 device_type="cuda",
                 device_id=device_id,
                 element_type=input_np_dtype,
-                shape=tuple(images.shape),
-                buffer_ptr=images.data_ptr(),
+                shape=tuple(ort_input.shape),
+                buffer_ptr=ort_input.data_ptr(),
             )
             io_binding.bind_output(
                 name=output_name, device_type="cuda", device_id=device_id
@@ -290,7 +297,7 @@ def _build_onnx_forward(session: Any) -> Any:
             session.run_with_iobinding(io_binding)
             output = io_binding.copy_outputs_to_cpu()[0]
         else:
-            output = session.run([output_name], {input_name: images.cpu().numpy()})[0]
+            output = session.run([output_name], {input_name: ort_input.cpu().numpy()})[0]
         return torch.from_numpy(output).to(images.device)
 
     return onnx_forward
