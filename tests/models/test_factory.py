@@ -1,6 +1,7 @@
 """Tests for models/factory.py — get_model and get_model_class."""
 
 import copy
+import logging
 
 import pytest
 import torch
@@ -108,9 +109,9 @@ class TestGetModel:
         assert len(calls) == 2
 
     def test_get_model_checkpoint_loads_backbone_only_on_head_mismatch(
-        self, cfg, base_dataset, tmp_path,
+        self, cfg, base_dataset, tmp_path, caplog,
     ):
-        """Falls back to backbone-only weights when load_state_dict raises RuntimeError."""
+        """Falls back to backbone-only weights, with a warning, on a head shape mismatch."""
         cfg_tmp = self._make_regression_cfg(cfg)
         model = self._build_model(cfg_tmp, base_dataset)
 
@@ -123,8 +124,11 @@ class TestGetModel:
         torch.save({'state_dict': state_dict}, ckpt_path)
         cfg_tmp.model.checkpoint = ckpt_path
 
-        # should succeed: RuntimeError triggers backbone-only fallback
-        loaded = self._build_model(cfg_tmp, base_dataset)
+        # should succeed: RuntimeError triggers backbone-only fallback, with a warning
+        with caplog.at_level(logging.WARNING, logger='lightning_pose.models.factory'):
+            loaded = self._build_model(cfg_tmp, base_dataset)
+        assert 'BACKBONE weights only' in caplog.text
+        assert non_backbone_key in caplog.text
 
         # backbone weights loaded from checkpoint must match
         for k, v in model.state_dict().items():
@@ -180,6 +184,20 @@ class TestGetModelAnchor:
         ):
             assert k1 == k2
             assert torch.allclose(v1, v2)
+
+    def test_get_model_anchor_raises_on_head_mismatch(self, cfg, base_dataset, tmp_path):
+        """A checkpoint whose head does not match must not fall back to backbone-only."""
+        cfg_tmp = self._cfg(cfg)
+        state_dict = self._build(cfg_tmp, base_dataset).state_dict()
+        head_key = next(k for k in state_dict if 'backbone' not in k)
+        state_dict[head_key] = torch.zeros(1)
+        ckpt_path = str(tmp_path / 'model.ckpt')
+        torch.save({'state_dict': state_dict}, ckpt_path)
+
+        cfg_tmp = self._cfg(cfg, weight=1.0)
+        cfg_tmp.model.checkpoint = ckpt_path
+        with pytest.raises(RuntimeError, match='model.anchor requires the full checkpoint'):
+            self._build(cfg_tmp, base_dataset)
 
 
 class TestHeatmapTrackerHead:

@@ -326,7 +326,20 @@ def get_model(
             state_dict = torch.load(ckpt, weights_only=False)['state_dict']
         try:
             model.load_state_dict(state_dict, strict=False)
-        except RuntimeError:
+        except RuntimeError as e:
+            # most often a different keypoint list: the head's output layer has another shape
+            if cfg.model.get('anchor', None):
+                # the teacher is a copy of the model as loaded, so it would be an untrained head
+                raise RuntimeError(
+                    f'model.anchor requires the full checkpoint {ckpt} to load, but it does not '
+                    'match this model (e.g. a different number of keypoints); fine-tuning on '
+                    f'new keypoints is not supported. Mismatch: {e}'
+                ) from e
+            logger.warning(
+                f'checkpoint {ckpt} does not match this model (e.g. a different number of '
+                'keypoints); loading the BACKBONE weights only, the head starts untrained. '
+                f'Fine-tuning a model on new keypoints is not supported. Mismatch: {e}'
+            )
             new_state_dict = OrderedDict()
             for key, val in state_dict.items():
                 if 'backbone' in key:
