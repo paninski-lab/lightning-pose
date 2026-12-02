@@ -61,7 +61,8 @@ Install on your operating system
       .. rubric:: What to expect
 
       * Good for labeling and reviewing. Tested on Apple silicon.
-      * Training and prediction run on the CPU only, so training full models is very slow.
+      * Training and prediction run on the CPU only, also on Apple silicon (Lightning Pose does not
+        use the Apple GPU), so training full models is very slow.
       * No semi-supervised training: it requires an NVIDIA GPU and NVIDIA DALI.
 
       .. rubric:: 1. Create a conda environment with FFmpeg
@@ -129,6 +130,23 @@ Install on your operating system
 .. tip::
 
    **Check your environment**: Always ensure your terminal prompt is prefixed with ``(lp)`` before running installation or training commands. This confirms you are working within the isolated environment and not your system's global Python.
+
+-------------------
+Optional packages
+-------------------
+
+Some commands need packages that are not installed by default. Install them in the same
+environment when you need them:
+
+* ``litpose export`` to ONNX: ``pip install onnx onnxscript``, plus ``onnxruntime`` or
+  ``onnxruntime-gpu`` to run the exported model; see :doc:`user_guide_advanced/increasing_inference_speed`.
+* ``litpose convert`` for DeepLabCut projects that have only ``.h5`` label files:
+  ``pip install tables``.
+
+From Lightning Pose 2.5.0 (not yet on PyPI), ``pip install "lightning-pose[onnx]"`` installs onnx
+and onnxscript, and ``pip install "lightning-pose[dlc]"`` installs tables. With earlier versions,
+use the commands above.
+For which features work on your system, see :doc:`os_comparison`.
 
 ----------------------------------
 Install from source (development)

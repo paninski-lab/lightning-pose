@@ -16,6 +16,9 @@ To install, see the :doc:`installation guide <installation_guide>`.
 The Windows and Linux / WSL2 columns assume an NVIDIA GPU. Without one, Lightning Pose uses the CPU,
 and semi-supervised training is not available.
 
+On macOS, Lightning Pose runs on the CPU, also on Apple Silicon: it does not use the Apple GPU
+(MPS), even when PyTorch reports that MPS is available.
+
 -----------------
 Lightning Pose
 -----------------
@@ -48,6 +51,10 @@ Lightning Pose
      - ✅ Yes
      - ❌ :abbr:`No (Requires an NVIDIA GPU and NVIDIA DALI, which are not available on macOS)`
      - ❌ :abbr:`No (Requires NVIDIA DALI, which is not available for Windows)`
+   * - Multi-dataset training and fine-tuning [12]_
+     - ❓ Not tested
+     - 🟡 CPU
+     - ❓ Not tested
    * - Prediction on videos
      - ✅ Yes
      - 🟡 CPU
@@ -58,7 +65,7 @@ Lightning Pose
      - ✅ Yes
    * - Prediction with ``--precision bf16`` [2]_
      - ✅ Yes
-     - ❌ :abbr:`No (Fails on the CPU with the heatmap model we tried; see note 2)`
+     - 🟡 CPU
      - ✅ Yes
    * - Video reader: OpenCV
      - ✅ Yes
@@ -82,8 +89,8 @@ Lightning Pose
      - ✅ Yes
    * - ``recommend`` [3]_
      - ✅ Yes
-     - ⚠️ Limited
-     - ⚠️ Limited
+     - ✅ Yes
+     - ✅ Yes
    * - ``export`` to ONNX [4]_
      - ⚠️ Limited
      - ⚠️ Limited
@@ -160,29 +167,32 @@ Notes
 
 .. [1] Requires an NVIDIA GPU and NVIDIA DALI, which is only available for Linux x86_64.
    Lightning Pose stops with an error on other systems.
-.. [2] Failed on the CPU with the heatmap model we tried
-   (`issue 522 <https://github.com/paninski-lab/lightning-pose/issues/522>`_).
-   On Windows, it ran on the GPU with a heatmap model and a ViT.
-.. [3] May recommend semi-supervised losses on machines that cannot use them
-   (`issue 523 <https://github.com/paninski-lab/lightning-pose/issues/523>`_).
-   Leave losses_to_use empty.
-.. [4] Not specific to an operating system: the onnxscript package must be installed separately
-   (`issue 520 <https://github.com/paninski-lab/lightning-pose/issues/520>`_), and an exported ViT
-   model failed at batch sizes above 1
-   (`issue 521 <https://github.com/paninski-lab/lightning-pose/issues/521>`_).
-   On Windows, export worked after installing onnxscript, but with its output redirected it crashed
-   unless the environment variable PYTHONUTF8=1 was set. Predictions with a heatmap model
-   exported as fp32 ran at batch sizes 1, 8, and 64; we did not record whether they used the GPU.
-   Predictions with an exported ViT model have not been run on Windows. Linux was not retested.
+.. [2] On the CPU (macOS, and Windows with the GPU turned off), predictions in bf16 differ slightly
+   from fp32: under 1 pixel on average, up to about 13 pixels for a few keypoints
+   (`issue 527 <https://github.com/paninski-lab/lightning-pose/issues/527>`_). On the CPU, fp32 is
+   the better choice. On Windows, it also ran on the GPU with a heatmap model and a ViT.
+.. [3] Without CUDA or NVIDIA DALI, ``recommend`` sets losses_to_use to an empty list and says why.
+   Ran on macOS, and on Windows with and without the GPU.
+.. [4] Export needs the onnx and onnxscript packages, and running the exported model needs
+   onnxruntime or onnxruntime-gpu (see the :doc:`installation guide <installation_guide>`); without
+   them, export stops with an error that names the missing package. On macOS and Windows, on the CPU,
+   heatmap and ViT models exported as fp32 gave the same predictions as before export, at batch
+   sizes 1 and 8; on macOS an fp16 heatmap export also ran. Context models export, but predicting
+   with an exported context model fails, on videos and on labeled frames (tried on macOS).
+   On Windows, export crashes when its output is redirected to a file or piped, unless the
+   environment variable PYTHONUTF8=1 is set; ``litpose <command> --help`` does the same. Exported models have not been run on
+   the GPU in these tests.
 .. [5] The app does not handle Windows paths correctly: File Manager reports valid video names as
    invalid, and the Viewer does not find the predictions for a video
    (`app issue 219 <https://github.com/paninski-lab/lightning-pose-app/issues/219>`_).
 .. [6] On Windows, fails on longer videos unless the environment variable PYTHONUTF8=1 is set before
    starting the app (`app issue 220 <https://github.com/paninski-lab/lightning-pose-app/issues/220>`_).
-.. [7] Not specific to an operating system: SLEAP keypoints can be saved under the wrong names
-   (`issue 524 <https://github.com/paninski-lab/lightning-pose/issues/524>`_), and DLC projects with only .h5 labels need the pytables package
-   (`issue 525 <https://github.com/paninski-lab/lightning-pose/issues/525>`_). Tested on macOS and
-   Windows, on Windows with small generated sources and not real exports. Linux was not retested.
+.. [7] Not specific to an operating system: converting from SLEAP puts labels on the wrong frames
+   when the frames were not labeled in frame order, with no warning. Check a few converted frames
+   against SLEAP. Keypoint names are correct. DeepLabCut projects with only .h5 label files need the
+   PyTables package (see the :doc:`installation guide <installation_guide>`); without it, convert
+   stops with an error that says so. Tested on macOS (a SLEAP test file and a DeepLabCut example
+   project) and Windows (a SLEAP project and a generated DeepLabCut .h5 file).
 .. [8] On Windows, the app needs a \\tmp folder on the current drive (for example C:\\tmp), and a job
    queued while another is running can fail instead of waiting
    (`app issue 221 <https://github.com/paninski-lab/lightning-pose-app/issues/221>`_).
@@ -193,6 +203,10 @@ Notes
 .. [11] On Windows, install it with ``pip install pynvvideocodec`` (2.2.4 in our test). The Lightning
    Pose API documentation describes this reader as Linux only. Tested on Windows with one single-view
    H.264 video.
+.. [12] Training one model on several labeled datasets, and fine-tuning it (LoRA and anchored
+   fine-tuning); see :doc:`user_guide_advanced/multi_dataset_training`. Single view only. On macOS,
+   a short multi-dataset training run and a LoRA fine-tune from it both finished, and both models
+   predicted a video.
 
 -----------------
 What was tested
@@ -208,5 +222,9 @@ show whether a feature runs. We did not compare accuracy between operating syste
 * **macOS**: Apple M2 with 8 GB memory, macOS 26.2, Chrome. Intel Macs and Safari have not been
   tested.
 * **Linux / WSL2**: not retested for this page.
+* **Lightning Pose 2.5.0**: on 2 December 2026, bf16 prediction, ``recommend``, ONNX export,
+  ``convert`` and ``crop`` were run again on macOS and Windows with Lightning Pose 2.5.0, with
+  small models trained on the example dataset, and multi-dataset training on macOS. Those rows
+  show 2.5.0. Until 2.5.0 is on PyPI, install from source to get that version.
 * Parts of the app were tested by clicking through the interface (including uploading videos on
   Windows), and other parts through its API.
