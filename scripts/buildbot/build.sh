@@ -56,8 +56,8 @@ else
   git checkout FETCH_HEAD
 fi
 
-# Install with checks
-conda install -c conda-forge pandas -y
+# Install with checks; the || tries to reinstall upon error, which has been helping on slow Axon filesystem
+conda install -c conda-forge pandas -y || { conda clean --index-cache -y; conda install -c conda-forge pandas -y; }
 pip install ".[dev]" # Install any new dependencies.
 echo "Pip install exit code: $?"
 pip show lightning_pose
