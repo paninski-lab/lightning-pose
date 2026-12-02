@@ -206,6 +206,7 @@ def get_model(
 
     Args:
         cfg: Hydra config. Relevant fields:
+
             - ``cfg.model.model_type``: one of ``'regression'``, ``'heatmap'``,
               ``'heatmap_mhcrnn'``, ``'heatmap_multiview_transformer'``.
             - ``cfg.model.backbone``: backbone identifier (see ``ALLOWED_BACKBONES``).

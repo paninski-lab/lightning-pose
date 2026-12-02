@@ -105,6 +105,7 @@ Lightning Pose Internal API
 
 * :ref:`metrics and callbacks modules <lp_modules>`
 * :ref:`data package <lp_modules_data>`
+* :ref:`io package <lp_modules_io>`
 * :ref:`losses package <lp_modules_losses>`
 * :ref:`models package <lp_modules_models>`
 * :ref:`utils package <lp_modules_utils>`
@@ -118,6 +119,7 @@ Lightning Pose Internal API
 
        ../modules/lightning_pose
        ../modules/lightning_pose.data
+       ../modules/lightning_pose.io
        ../modules/lightning_pose.losses
        ../modules/lightning_pose.models
        ../modules/lightning_pose.utils

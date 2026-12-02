@@ -33,6 +33,7 @@ classifiers = [
 dependencies = [
     "aniposelib",
     "h5py",
+    "huggingface_hub",
     "hydra-core",
     "imaug",
     "kornia",

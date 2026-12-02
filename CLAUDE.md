@@ -484,7 +484,7 @@ for backward compatibility.
 **File split**: `model.py` and `model_runtime.py` split by concern, not by decoupling —
 both still operate on the same `Model` instance state.
 
-- `model.py` — `Model` construction (`from_dir`/`from_dir2`/`__init__`), dir-path helpers, and
+- `model.py` — `Model` construction (`from_dir`/`from_pretrained`/`from_dir2`/`__init__`), dir-path helpers, and
   the `predict_*` methods: *what* to run the model on.
 - `model_runtime.py` — `_RuntimeMixin`, mixed into `Model`, owns *how* the model executes: eager
   checkpoint loading (`_load`, `load_model_from_checkpoint`), `compile()`, and ONNX/TensorRT
