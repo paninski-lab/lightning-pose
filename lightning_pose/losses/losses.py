@@ -564,10 +564,10 @@ class PCALoss(Loss):
             if mirrored_column_matches is None:
                 raise ValueError("must provide mirrored_column_matches in data config")
 
-        # the current data_module contains datasets that are loaded using augmentations. the
-        # current solution is to pass the data module to KeypointPCA, which then passes it to
-        # DataExtractor; we will also pass a "no_augmentation" arg to DataExtractor which will
-        # rebuild the data module with only resizing augmentations, then extract the data.
+        # the current data_module may contain datasets that are loaded using augmentations. the
+        # data module is passed to KeypointPCA, which passes it to DataExtractor; with
+        # remove_augmentations=True the extractor reads the data module's own train split from
+        # an augmentation-free copy of the dataset (Dataset.for_eval).
 
         # initialize keypoint pca module
         # this module will fit pca on training data, and will define the error metric
