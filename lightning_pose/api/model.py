@@ -789,8 +789,11 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             )
 
         if compute_metrics:
-            # FIXME: Data module is only used for computing PCA metrics.
-            data_module = _build_datamodule_pred(self.cfg)
+            # the data module is only used for the PCA metrics; building it needs the training
+            # data on disk, which a model downloaded from the Hub does not come with
+            data_module = (
+                _build_datamodule_pred(self.cfg) if _metrics_need_datamodule(self.cfg) else None
+            )
             metrics = compute_metrics_single(
                 cfg=self.cfg,
                 labels_file=None,
@@ -924,6 +927,24 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         df_dict = {view_name: df for view_name, df in zip(view_names, df_list, strict=True)}
 
         return MultiviewPredictionResult(predictions=df_dict, metrics=metrics)
+
+
+def _metrics_need_datamodule(cfg: DictConfig | ListConfig) -> bool:
+    """Whether the metrics on single-view predictions need a data module.
+
+    Only the PCA-based metrics do, and they are computed when the config names the columns to
+    run PCA on (see :func:`lightning_pose.metrics.compute_metrics_single`).
+
+    Args:
+        cfg: model config.
+
+    Returns:
+        True if the config has ``data.columns_for_singleview_pca`` or
+        ``data.mirrored_column_matches``.
+    """
+    return bool(cfg.data.get('columns_for_singleview_pca')) or bool(
+        cfg.data.get('mirrored_column_matches')
+    )
 
 
 def _build_datamodule_pred(cfg: DictConfig | ListConfig) -> BaseDataModule | UnlabeledDataModule:

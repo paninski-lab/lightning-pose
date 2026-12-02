@@ -10,7 +10,7 @@ import torch
 from omegaconf import OmegaConf, open_dict
 
 from lightning_pose.api import Model
-from lightning_pose.api.model import _build_datamodule_pred
+from lightning_pose.api.model import _build_datamodule_pred, _metrics_need_datamodule
 from lightning_pose.api.model_config import ModelConfig
 from lightning_pose.models import HeatmapTracker
 from tests.api.model_helpers import _setup_test_model
@@ -447,6 +447,31 @@ class TestModelErrors:
         with patch.object(multiview_model, '_load'):
             with pytest.raises(ValueError, match='expected.*video files'):
                 multiview_model.predict_on_video_file_multiview(['only_one.mp4'])
+
+
+class TestMetricsNeedDatamodule:
+    """Test the _metrics_need_datamodule helper."""
+
+    def test_plain_model_needs_none(self):
+        cfg = OmegaConf.create({'data': {'columns_for_singleview_pca': None}})
+        assert _metrics_need_datamodule(cfg) is False
+
+    def test_missing_keys_need_none(self):
+        assert _metrics_need_datamodule(OmegaConf.create({'data': {}})) is False
+
+    def test_empty_lists_need_none(self):
+        cfg = OmegaConf.create(
+            {'data': {'columns_for_singleview_pca': [], 'mirrored_column_matches': []}}
+        )
+        assert _metrics_need_datamodule(cfg) is False
+
+    def test_singleview_pca_columns_need_one(self):
+        cfg = OmegaConf.create({'data': {'columns_for_singleview_pca': [0, 1]}})
+        assert _metrics_need_datamodule(cfg) is True
+
+    def test_mirrored_columns_need_one(self):
+        cfg = OmegaConf.create({'data': {'mirrored_column_matches': [[0, 1]]}})
+        assert _metrics_need_datamodule(cfg) is True
 
 
 class TestBuildDatamodulePred:
