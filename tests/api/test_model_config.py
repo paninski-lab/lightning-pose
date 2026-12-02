@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 
 from lightning_pose.api.model_config import (
     TRAINING_ONLY_OPTIONS,
@@ -626,10 +626,12 @@ class TestCfgForPrediction:
     """Test the function cfg_for_prediction."""
 
     @staticmethod
-    def _cfg(**training) -> OmegaConf:
+    def _cfg(**training) -> DictConfig:
         cfg = _singleview_cfg_dict()
         cfg['training'].update(training)
-        return OmegaConf.create(cfg)
+        out = OmegaConf.create(cfg)
+        assert isinstance(out, DictConfig)
+        return out
 
     def test_cfg_for_prediction_switches_off_every_training_only_option(self):
         cfg = self._cfg(

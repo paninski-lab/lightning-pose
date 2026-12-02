@@ -130,7 +130,11 @@ def _apply_defaults_for_lr_scheduler_params(
         )
         # the default epoch milestones must not shadow a user-supplied step schedule: their
         # presence selects per-epoch scheduling (see ``_milestones_and_interval``)
-        if 'milestone_steps' in lr_scheduler_params and 'milestones' not in user_params:
+        if (
+            isinstance(lr_scheduler_params, DictConfig)
+            and 'milestone_steps' in lr_scheduler_params
+            and 'milestones' not in user_params
+        ):
             del lr_scheduler_params['milestones']
 
     return lr_scheduler_params

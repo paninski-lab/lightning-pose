@@ -1631,7 +1631,7 @@ class TestForEval:
     def _augment(dataset) -> None:
         """Replace the pipeline with one real augmentation followed by the final resize."""
         dataset.imgaug_transform = iaa.Sequential(
-            [iaa.Fliplr(0.5), iaa.Resize({'height': 8, 'width': 8})],
+            [iaa.Fliplr(1), iaa.Resize({'height': 8, 'width': 8})],
         )
 
     def test_has_augmentation_resize_only_is_false(self, heatmap_dataset):
@@ -1686,7 +1686,7 @@ class TestForEval:
 
     def test_for_eval_multiview_without_final_resize_adds_one(self, multiview_heatmap_dataset):
         # 3D-augmentation pipelines carry no final resize; val/test must still resize
-        multiview_heatmap_dataset.imgaug_transform = iaa.Sequential([iaa.Fliplr(0.5)])
+        multiview_heatmap_dataset.imgaug_transform = iaa.Sequential([iaa.Fliplr(1)])
         eval_dataset = multiview_heatmap_dataset.for_eval()
         assert str(eval_dataset.imgaug_transform[-1]).find('Resize') == 0
 

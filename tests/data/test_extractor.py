@@ -47,7 +47,7 @@ class TestDataExtractorAugmentation:
 
         height, width = dataset.height, dataset.width
         dataset.imgaug_transform = iaa.Sequential([
-            iaa.Fliplr(1.0), iaa.Resize({'height': height, 'width': width}),
+            iaa.Fliplr(1), iaa.Resize({'height': height, 'width': width}),
         ])
         if with_corpus:
             corpus = Corpus(['a', 'b'])
@@ -90,6 +90,7 @@ class TestDataExtractorAugmentation:
         dm = self._data_module(base_dataset, with_corpus=True)
         extractor = DataExtractor(data_module=dm, cond='train')
         # the extracted frames are exactly the data module's (stratified) training frames
+        assert dm.train_dataset is not None
         assert extractor.dataset_length == len(dm.train_dataset)
         keypoints, _ = extractor()
         torch.testing.assert_close(keypoints, self._expected(dm), equal_nan=True)
@@ -103,12 +104,14 @@ class TestDataExtractorAugmentation:
     def test_data_extractor_ignores_temperature_sampler(self, base_dataset):
         dm = self._data_module(base_dataset, with_corpus=True, sampling_temperature=2)
         assert dm.train_sampler is not None
+        assert dm.train_dataset is not None
         keypoints, _ = DataExtractor(data_module=dm, cond='train')()
         assert keypoints.shape[0] == len(dm.train_dataset)
 
     def test_data_extractor_val_is_already_unaugmented(self, base_dataset):
         dm = self._data_module(base_dataset)
         keypoints, _ = DataExtractor(data_module=dm, cond='val')()
+        assert dm.val_dataset is not None
         eval_dataset = dm.dataset.for_eval()
         expected = torch.stack([eval_dataset[i]['keypoints'] for i in dm.val_dataset.indices])
         torch.testing.assert_close(keypoints, expected, equal_nan=True)

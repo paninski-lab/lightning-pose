@@ -52,8 +52,8 @@ def test_unfreeze_epoch(cfg: DictConfig | ListConfig, tmp_path: Path):
         str(tmp_path / "tb_logs" / "my_base_toy_model"), pivot=True
     )
 
-    # learning rate only gets logged per epoch.
-    # 2 steps per epoch, [::2] gets every 2nd element, so the value per epoch.
+    # learning rate is logged every step (the value in effect when the step starts).
+    # 2 steps per epoch, [::2] gets every 2nd element, so the value at the start of each epoch.
     backbone_lr_at_epoch = reader.scalars["lr-Adam/backbone"].tolist()[::2]
     upsampling_lr_at_epoch = reader.scalars["lr-Adam/head"].tolist()[::2]
 
@@ -61,9 +61,9 @@ def test_unfreeze_epoch(cfg: DictConfig | ListConfig, tmp_path: Path):
     # and illustrative of the difference between epoch and step-wise unfreezing.
 
     # Unfreezes to upsampling_lr
-    assert math.isclose(backbone_lr_at_epoch[2], 1e-4, abs_tol=1e-9)
-    assert math.isclose(backbone_lr_at_epoch[4], 2.25e-4, abs_tol=1e-9)
-    assert math.isclose(backbone_lr_at_epoch[8], 0.001, abs_tol=1e-9)
+    assert math.isclose(backbone_lr_at_epoch[1], 1e-4, abs_tol=1e-9)
+    assert math.isclose(backbone_lr_at_epoch[3], 2.25e-4, abs_tol=1e-9)
+    assert math.isclose(backbone_lr_at_epoch[7], 0.001, abs_tol=1e-9)
     assert math.isclose(upsampling_lr_at_epoch[8], 0.001, abs_tol=1e-9)
 
     # Upsampling lr annealing (`milestones`)
@@ -109,24 +109,23 @@ def test_steps(cfg: DictConfig | ListConfig, tmp_path: Path):
         str(tmp_path / "tb_logs" / "my_base_toy_model"), pivot=True
     )
 
-    # learning rate only gets logged per epoch.
-    # 2 steps per epoch, [::2] gets every 2nd element, so the value per epoch.
-    backbone_lr_at_epoch = reader.scalars["lr-Adam/backbone"].tolist()[::2]
-    upsampling_lr_at_epoch = reader.scalars["lr-Adam/head"].tolist()[::2]
+    # learning rate is logged every step (the value in effect when the step starts).
+    backbone_lr_at_step = reader.scalars["lr-Adam/backbone"].tolist()
+    upsampling_lr_at_step = reader.scalars["lr-Adam/head"].tolist()
 
     # Pin some values I saw on tensorboard. Not perfect, but a good change detector
     # and illustrative of the difference between epoch and step-wise unfreezing.
 
     # Unfreezes to upsampling_lr
-    assert math.isclose(backbone_lr_at_epoch[1], 1e-4, abs_tol=1e-9)
-    assert math.isclose(backbone_lr_at_epoch[2], 2.25e-4, abs_tol=1e-9)
-    assert math.isclose(backbone_lr_at_epoch[4], 0.001, abs_tol=1e-9)
-    assert math.isclose(upsampling_lr_at_epoch[4], 0.001, abs_tol=1e-9)
+    assert math.isclose(backbone_lr_at_step[1], 1e-4, abs_tol=1e-9)
+    assert math.isclose(backbone_lr_at_step[3], 2.25e-4, abs_tol=1e-9)
+    assert math.isclose(backbone_lr_at_step[7], 0.001, abs_tol=1e-9)
+    assert math.isclose(upsampling_lr_at_step[7], 0.001, abs_tol=1e-9)
 
     # Upsampling lr annealing (`milestones`)
-    assert math.isclose(upsampling_lr_at_epoch[5], 5e-4, abs_tol=1e-9)
-    assert math.isclose(upsampling_lr_at_epoch[6], 2.5e-4, abs_tol=1e-9)
+    assert math.isclose(upsampling_lr_at_step[10], 5e-4, abs_tol=1e-9)
+    assert math.isclose(upsampling_lr_at_step[12], 2.5e-4, abs_tol=1e-9)
 
     # Backbone also affected by lr annealing.
-    assert math.isclose(backbone_lr_at_epoch[5], 5e-4, abs_tol=1e-9)
-    assert math.isclose(backbone_lr_at_epoch[6], 2.5e-4, abs_tol=1e-9)
+    assert math.isclose(backbone_lr_at_step[10], 5e-4, abs_tol=1e-9)
+    assert math.isclose(backbone_lr_at_step[12], 2.5e-4, abs_tol=1e-9)

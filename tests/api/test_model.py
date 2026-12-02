@@ -468,7 +468,7 @@ class TestBuildDatamodulePred:
         cfg_copy = copy.deepcopy(cfg)
         cfg_copy.training.imgaug_hflip = True
         data_module = _build_datamodule_pred(cfg_copy)
-        assert data_module.dataset.imgaug_hflip is False
+        assert data_module.dataset.imgaug_hflip is False  # type: ignore[attr-defined]
 
     def test_build_datamodule_pred_training_only_flags_cleared(self, cfg):
         """sampling_temperature and per-dataset zoom are cleared for prediction."""
@@ -503,4 +503,4 @@ class TestBuildDatamodulePred:
         assert 'imgaug_hflip' not in cfg_copy.training
         OmegaConf.set_struct(cfg_copy, True)
         data_module = _build_datamodule_pred(cfg_copy)
-        assert data_module.dataset.imgaug_hflip is False
+        assert data_module.dataset.imgaug_hflip is False  # type: ignore[attr-defined]

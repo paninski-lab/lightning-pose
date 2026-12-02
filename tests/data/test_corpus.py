@@ -88,7 +88,7 @@ class TestAppendResize:
     """Test the method Corpus.append_resize."""
 
     def test_append_resize_extends_every_pipeline(self):
-        transforms = {'a': iaa.Sequential([iaa.Fliplr(0.5)]), 'b': iaa.Sequential([])}
+        transforms = {'a': iaa.Sequential([iaa.Fliplr(1)]), 'b': iaa.Sequential([])}
         corpus = Corpus(['a', 'b'], transforms=transforms)
         corpus.append_resize(8, 16)
         assert len(transforms['a']) == 2

@@ -7,7 +7,7 @@ import pytest
 import torch
 import torchvision
 from lightning.pytorch import LightningModule, Trainer
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 from torch.utils.data import DataLoader, TensorDataset
 
 from lightning_pose.models.backbones import ALLOWED_BACKBONES
@@ -337,6 +337,7 @@ class TestApplyDefaultsForLrSchedulerParams:
         assert 'milestones' not in params
         assert list(params.milestone_steps) == [6000, 8000]
         assert params.gamma == 0.3
+        assert isinstance(params, DictConfig)
         probe = _ScheduleProbe()
         probe.lr_scheduler_params = params
         assert probe._milestones_and_interval() == ([6000, 8000], 'step')
@@ -345,6 +346,7 @@ class TestApplyDefaultsForLrSchedulerParams:
         """Epoch milestones converted from steps by ``train()`` stay in force."""
         user = OmegaConf.create({'milestone_steps': [6000], 'milestones': [10]})
         params = _apply_defaults_for_lr_scheduler_params('multisteplr', user)
+        assert isinstance(params, DictConfig)
         probe = _ScheduleProbe()
         probe.lr_scheduler_params = params
         assert probe._milestones_and_interval() == ([10], 'epoch')
