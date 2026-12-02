@@ -34,6 +34,13 @@ The merged CSV lists images as ``labeled-data/<dataset>/<session>/<frame>``.
        the same share. ``null`` or ``1`` keeps the stock shuffled loader. Needs
        ``data.dataset_names``; supervised models only. Epoch length then varies, so use
        step-based schedules (below).
+   * - ``training.rng_seed_data_pt``
+     - ``0``
+     - Seed of the train/val/test split, the temperature sampler's draw order, and the
+       augmentations. The same merged CSV and seed always give the same split, so changing the
+       seed gives a different split as well as a different sampling order. The model directory's
+       ``split_manifest.json`` records the seed (``torch_seed``) and the image names of each split,
+       so you can check that a new run reproduces an earlier split.
    * - ``training.imgaug_per_dataset_zoom``
      - ``null``
      - ``{dataset: upper}`` or ``{dataset: [lower, upper]}``: that dataset gets its own copy of
@@ -58,8 +65,10 @@ Model and optimization
        channel per keypoint. ``heatmap_cnn`` is the stock linear head.
    * - ``training.lr_scheduler_params.multisteplr.milestone_steps``
      - (unset)
-     - Learning-rate milestones in optimizer steps, applied every step (no rounding to
-       epochs). Explicit epoch ``milestones`` keep their epoch behaviour.
+     - Learning-rate milestones in optimizer steps. With ``training.sampling_temperature``
+       the epoch length varies, so the milestones are applied at those exact steps. Without a
+       sampler they are converted to epochs (rounded up to whole epochs) when training starts.
+       Explicit epoch ``milestones`` always keep their epoch behaviour.
    * - ``training.unfreezing_ramp``
      - ``geometric``
      - How the backbone learning rate rises from 10 % to 100 % after ``training.unfreezing_step``.
@@ -101,6 +110,34 @@ Both options assume ``model.checkpoint`` points at the model being fine-tuned.
        without a label in the frame, restricted to ``keypoints`` if given. Each term is weighted
        by the frozen model's heatmap peak, so channels it cannot see contribute little. Labeled
        frames; single-view heatmap models.
+
+Evaluating on held-out test sets
+================================
+
+With the usual ``train_prob`` and ``val_prob`` the split has no test frames, so the
+``predictions.csv`` in the model directory only covers training and validation frames. Keep each
+dataset's held-out test frames in their own CSV (same image-path convention) and predict on them
+after training:
+
+.. code-block:: python
+
+   from pathlib import Path
+
+   from lightning_pose.api import Model
+
+   model = Model.from_dir("path/to/model_dir")
+   for name in dataset_names:
+       result = model.predict_on_label_csv(
+           csv_file=f"{data_dir}/CollectedData_{name}_test.csv",
+           data_dir=data_dir,
+           compute_metrics=False,
+       )
+       out_dir = Path(model_dir) / "eval" / name
+       out_dir.mkdir(parents=True, exist_ok=True)
+       result.predictions.to_csv(out_dir / "predictions.csv")
+
+Score each dataset on the keypoints it labels only; the model outputs every keypoint in the
+canonical list, and those the dataset does not label have no ground truth.
 
 Example configs
 ===============
