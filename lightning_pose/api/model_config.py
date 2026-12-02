@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import warnings
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 from omegaconf import DictConfig, ListConfig, OmegaConf, open_dict
 
@@ -20,6 +21,44 @@ from lightning_pose.utils.io_video import (
 
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
+
+# training-only options and the value that switches each off for prediction. Every option that
+# changes how training data is augmented or ordered belongs here; if it is missing, labeled-frame
+# prediction silently runs with it and evaluation metrics are wrong.
+TRAINING_ONLY_OPTIONS: dict[str, Any] = {
+    'imgaug': 'default',  # resize only
+    'imgaug_hflip': False,
+    'imgaug_per_dataset_zoom': None,
+    'sampling_temperature': None,  # prediction iterates the data in order
+}
+
+
+def cfg_for_prediction(
+    cfg: DictConfig | ListConfig,
+    new_csv: bool = False,
+) -> DictConfig | ListConfig:
+    """Return a copy of ``cfg`` with everything that only matters for training switched off.
+
+    Single place to reset training-only state before building a prediction data module (see
+    :data:`TRAINING_ONLY_OPTIONS`). Idempotent, and the input is not modified.
+
+    Args:
+        cfg: model config, possibly in struct mode and possibly saved by an older version that
+            lacks the training-only keys (they are added, hence ``open_dict``).
+        new_csv: True when predicting on a label CSV other than the training CSV. Such a CSV
+            need not follow the ``labeled-data/<dataset>/<session>/<frame>`` layout that
+            ``data.dataset_names`` ids are parsed from, so multi-dataset identity is cleared.
+
+    Returns:
+        the prediction config.
+    """
+    cfg_pred = copy.deepcopy(cfg)
+    with open_dict(cfg_pred):
+        for key, value in TRAINING_ONLY_OPTIONS.items():
+            cfg_pred.training[key] = value
+        if new_csv:
+            cfg_pred.data.dataset_names = None
+    return cfg_pred
 
 
 class ModelConfig:
@@ -190,6 +229,10 @@ class ModelConfig:
         - LR scheduler milestones do not exceed ``max_epochs`` (or ``max_steps``).
         - Step- and epoch-based fields are not mixed (delegates to
           :meth:`_validate_steps_vs_epochs`).
+        - Temperature sampling is configured consistently (delegates to
+          :meth:`_validate_sampling_temperature`).
+        - The backbone unfreezing ramp is configured consistently (delegates to
+          :meth:`_validate_unfreezing_ramp`).
 
         Raises:
             AssertionError: if any check fails.
@@ -225,6 +268,63 @@ class ModelConfig:
                 )
 
         self._validate_steps_vs_epochs()
+        self._validate_sampling_temperature()
+        self._validate_unfreezing_ramp()
+
+    def _validate_unfreezing_ramp(self) -> None:
+        """Validate ``training.unfreezing_ramp`` and ``training.unfreezing_ramp_steps``.
+
+        The default ``geometric`` ramp takes no length. The ``linear`` ramp needs a positive
+        ``unfreezing_ramp_steps`` and a step-based schedule (``unfreezing_step``).
+
+        Raises:
+            AssertionError: if any requirement is not met.
+        """
+        ramp = self.cfg.training.get('unfreezing_ramp', 'geometric')
+        ramp_steps = self.cfg.training.get('unfreezing_ramp_steps')
+        assert ramp in ('geometric', 'linear'), (
+            f"training.unfreezing_ramp must be 'geometric' or 'linear', got '{ramp}'"
+        )
+        if ramp == 'linear':
+            assert 'unfreezing_step' in self.cfg.training, (
+                "training.unfreezing_ramp='linear' requires a step-based schedule "
+                '(training.unfreezing_step)'
+            )
+            assert ramp_steps is not None and ramp_steps > 0, (
+                "training.unfreezing_ramp='linear' requires a positive "
+                'training.unfreezing_ramp_steps'
+            )
+        else:
+            assert ramp_steps is None, (
+                "training.unfreezing_ramp_steps is only used with unfreezing_ramp='linear'"
+            )
+
+    def _validate_sampling_temperature(self) -> None:
+        """Validate ``training.sampling_temperature`` (multi-dataset temperature sampling).
+
+        Temperature sampling (a value other than ``null`` or 1) needs per-example dataset ids
+        (``data.dataset_names``) and a single-view model. Its epochs vary in length, so the
+        schedule must be step-based.
+
+        Raises:
+            AssertionError: if any requirement is not met.
+        """
+        temperature = self.cfg.training.get('sampling_temperature')
+        if temperature is None or float(temperature) == 1:
+            return
+        assert float(temperature) > 1, (
+            f'training.sampling_temperature must be null, 1, or > 1, got {temperature}'
+        )
+        assert self.cfg.data.get('dataset_names'), (
+            'training.sampling_temperature requires data.dataset_names'
+        )
+        assert not self.is_multi_view(), (
+            'training.sampling_temperature is not supported for multiview models'
+        )
+        assert 'max_steps' in self.cfg.training, (
+            'training.sampling_temperature changes the epoch length, so the schedule must be '
+            'step-based (min_steps, max_steps, unfreezing_step, milestone_steps)'
+        )
 
     def _validate_camera_dependent_loss(self, loss_name: str) -> None:
         """Validate a single camera-dependent multi-view loss, if active.

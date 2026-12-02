@@ -16,6 +16,7 @@ from PIL import Image
 
 from lightning_pose.data.bboxes import norm_to_frame
 from lightning_pose.data.cameras import CameraGroup
+from lightning_pose.data.corpus import Corpus
 from lightning_pose.data.datamodules import BaseDataModule
 from lightning_pose.data.datasets import (
     BaseTrackingDataset,
@@ -1616,3 +1617,102 @@ class TestImgaugHflip:
         assert dm.train_dataset.dataset.imgaug_hflip is True  # type: ignore[union-attr]
         assert dm.val_dataset.dataset.imgaug_hflip is False  # type: ignore[union-attr]
         assert dm.test_dataset.dataset.imgaug_hflip is False  # type: ignore[union-attr]
+
+
+class TestForEval:
+    """Test the methods has_augmentation and for_eval of the dataset classes."""
+
+    @staticmethod
+    def _resize_only(dataset) -> None:
+        """Replace the pipeline with a bare final resize (no augmentation)."""
+        dataset.imgaug_transform = iaa.Sequential([iaa.Resize({'height': 8, 'width': 8})])
+
+    @staticmethod
+    def _augment(dataset) -> None:
+        """Replace the pipeline with one real augmentation followed by the final resize."""
+        dataset.imgaug_transform = iaa.Sequential(
+            [iaa.Fliplr(1), iaa.Resize({'height': 8, 'width': 8})],
+        )
+
+    def test_has_augmentation_resize_only_is_false(self, heatmap_dataset):
+        self._resize_only(heatmap_dataset)
+        assert not heatmap_dataset.has_augmentation
+
+    def test_has_augmentation_pipeline_hflip_per_dataset(self, heatmap_dataset):
+        self._augment(heatmap_dataset)
+        assert heatmap_dataset.has_augmentation
+
+        self._resize_only(heatmap_dataset)
+        assert not heatmap_dataset.has_augmentation
+        heatmap_dataset.imgaug_hflip = True
+        assert heatmap_dataset.has_augmentation
+
+        heatmap_dataset.imgaug_hflip = False
+        heatmap_dataset.corpus = Corpus(['a'])
+        assert not heatmap_dataset.has_augmentation
+        heatmap_dataset.corpus = Corpus(['a'], transforms={})
+        assert heatmap_dataset.has_augmentation
+
+    def test_for_eval_strips_training_augmentation(self, heatmap_dataset):
+        self._augment(heatmap_dataset)
+        heatmap_dataset.imgaug_hflip = True
+        heatmap_dataset.corpus = Corpus(['a'], transforms={})
+        eval_dataset = heatmap_dataset.for_eval()
+        assert not eval_dataset.has_augmentation
+        assert len(eval_dataset.imgaug_transform) == 1
+        assert eval_dataset.imgaug_hflip is False
+        # identity is kept (dataset_id is still emitted), only the pipelines are dropped
+        assert eval_dataset.corpus is not None
+        assert eval_dataset.corpus.transforms is None
+        assert heatmap_dataset.corpus.transforms == {}
+
+    def test_for_eval_leaves_original_untouched(self, heatmap_dataset):
+        self._augment(heatmap_dataset)
+        heatmap_dataset.imgaug_hflip = True
+        eval_dataset = heatmap_dataset.for_eval()
+        assert eval_dataset is not heatmap_dataset
+        assert heatmap_dataset.has_augmentation
+        assert heatmap_dataset.imgaug_hflip is True
+        assert len(heatmap_dataset.imgaug_transform) == 2
+
+    def test_for_eval_multiview_replicates_to_views(self, multiview_heatmap_dataset):
+        self._augment(multiview_heatmap_dataset)
+        assert multiview_heatmap_dataset.has_augmentation
+        eval_dataset = multiview_heatmap_dataset.for_eval()
+        assert not eval_dataset.has_augmentation
+        for child in eval_dataset.dataset.values():
+            assert child.imgaug_transform is eval_dataset.imgaug_transform
+        assert multiview_heatmap_dataset.has_augmentation
+
+    def test_for_eval_multiview_without_final_resize_adds_one(self, multiview_heatmap_dataset):
+        # 3D-augmentation pipelines carry no final resize; val/test must still resize
+        multiview_heatmap_dataset.imgaug_transform = iaa.Sequential([iaa.Fliplr(1)])
+        eval_dataset = multiview_heatmap_dataset.for_eval()
+        assert str(eval_dataset.imgaug_transform[-1]).find('Resize') == 0
+
+
+class TestCorpusInGetitem:
+    """Test how BaseTrackingDataset.__getitem__ uses its corpus."""
+
+    @staticmethod
+    def _attach(dataset, transforms: dict | None) -> None:
+        corpus = Corpus(['a', 'b'], transforms=transforms)
+        corpus.bind([
+            f'labeled-data/{"a" if i % 2 == 0 else "b"}/s/img.png' for i in range(len(dataset))
+        ])
+        dataset.corpus = corpus
+
+    def test_getitem_without_corpus_has_no_dataset_id(self, base_dataset):
+        assert 'dataset_id' not in base_dataset[0]
+
+    def test_getitem_with_corpus_emits_dataset_id(self, base_dataset):
+        self._attach(base_dataset, None)
+        assert base_dataset[0]['dataset_id'] == 0
+        assert base_dataset[1]['dataset_id'] == 1
+
+    def test_getitem_uses_per_dataset_pipeline(self, base_dataset):
+        size = base_dataset.height * 2
+        own = iaa.Sequential([iaa.Resize({'height': size, 'width': size})])
+        self._attach(base_dataset, {'a': own})
+        assert base_dataset[0]['images'].shape[-1] == size  # dataset 'a': own pipeline
+        assert base_dataset[1]['images'].shape[-1] == base_dataset.width  # 'b': global

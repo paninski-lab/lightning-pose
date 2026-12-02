@@ -255,6 +255,38 @@ inside the helper functions, not at module level. `factory.py` is loaded during
 `backbones/__init__.py` initialisation, so a top-level `lightning_pose` import there would
 create a circular import.
 
+### Multi-dataset training and fine-tuning (`docs/source/user_guide_advanced/multi_dataset_training.rst`)
+
+Reference configs (the source of truth for option values; the docs do not repeat them) are in
+`scripts/configs/mighty-mouse/`. All options are off by default, so stock runs are unchanged.
+
+- All multi-dataset state lives in `data/corpus.py::Corpus`, built by `get_corpus` in
+  `data/factory.py` and held as `dataset.corpus` (`None` = stock Lightning Pose; every dataset
+  class has the attribute). The corpus owns the dataset registry, the per-example ids parsed from
+  `labeled-data/<dataset>/<session>/<frame>`, the per-dataset augmentation pipelines
+  (`imgaug_per_dataset_zoom`, built by `data/augmentations.py::get_imgaug_transforms_per_dataset`),
+  the stratified split and the split manifest. Extend multi-dataset behavior there rather than
+  adding attributes to datasets or data modules. `BaseDataModule` only delegates to it
+  (`_split_indices`, `_setup_train_sampler`, `split_manifest`).
+- `data.dataset_names` makes a corpus: every example then carries a `dataset_id`, the split is
+  stratified, and `split_manifest.json` is written. Prediction on a CSV other than the training
+  CSV clears it (`predict_on_label_csv`), since new CSVs need not follow the path layout.
+- `training.sampling_temperature` installs `data/samplers.py::TemperatureSampler`; epochs then
+  vary in length, so `train()` leaves `milestone_steps` unconverted and `base.py` applies them
+  per optimizer step (otherwise they are converted to epoch milestones, the historical
+  behavior). `ModelConfig._validate_sampling_temperature` enforces the requirements.
+- Training-only flags (`imgaug_per_dataset_zoom`, `sampling_temperature`) are in
+  `TRAINING_ONLY_OPTIONS`, like `imgaug_hflip`. All multi-dataset options are single-view only;
+  `get_dataset` raises for multiview.
+- `model.lora` (`models/backbones/lora.py`): `load_model_from_checkpoint` sets adapter tensors
+  aside, rebuilds the adapters from the config and loads them, so a LoRA config must match the
+  checkpoint's rank and targets.
+- `model.anchor`: the frozen teacher is `models/teacher.py::AnchorTeacher`. `models/factory.py`
+  attaches it with `AnchorTeacher.from_model(model).attach(model)`; it is deliberately not a
+  submodule (absent from `state_dict`, optimizer, `.train()` and DDP), and `HeatmapTracker` reaches
+  it only through `AnchorTeacher.of(self)`. `AnchorHeatmapLoss` consumes its heatmaps. Not yet
+  checked for multi-GPU or export.
+
 ### Dataset class hierarchy (`lightning_pose/data/datasets.py`)
 
 Three dataset classes, with a clear inheritance structure; see module docstring.
@@ -267,24 +299,20 @@ Three dataset classes, with a clear inheritance structure; see module docstring.
    coordinate space.
 3. For context mode, generate any random decision once before the per-frame loop and reuse it for
    all frames so the same transform is applied consistently across the sequence.
-4. Set `self.imgaug_hflip = False` (or equivalent sentinel) on `MultiviewHeatmapDataset` so the
-   data module can safely reset it without `AttributeError`.
-5. Update the data module's `_setup` condition (see comment there) if the new augmentation must
-   also be disabled for val/test subsets.
-6. **Also set the flag to `False` in `_build_datamodule_pred`** (`lightning_pose/api/model.py`).
-   That function deep-copies the training config and overrides `cfg_pred.training.imgaug =
-   "default"`, but it does **not** automatically clear other training-only flags. Any augmentation
-   flag that is not cleared here will remain active during prediction, causing randomly-augmented
-   inference on labeled frames and silently wrong evaluation metrics. The fix pattern is:
-   ```python
-   with open_dict(cfg_pred.training):
-       cfg_pred.training.imgaug = "default"
-       cfg_pred.training.<your_flag> = False   # ← must be explicit
-   ```
-   The `open_dict` wrapper is required, not optional: `cfg` may be struct-mode (e.g. composed via
-   `Model.from_dir2`'s `hydra_overrides`), and configs saved by older LP versions won't have your
-   new flag as a key at all, so a plain assignment raises `ConfigAttributeError`. The same applies
-   anywhere else a new/renamed config key is merged or assigned onto a loaded model's `cfg` (see
+4. Include the augmentation in `has_augmentation` and switch it off in `for_eval()` (on
+   `BaseTrackingDataset`, and on `MultiviewHeatmapDataset` if it applies there). The data module
+   only calls these two members, so it never needs to change for a new augmentation.
+5. Do not add sentinel attributes to `MultiviewHeatmapDataset` for augmentations it does not
+   support; reject the config in `get_dataset` instead.
+6. **Also add the flag to `TRAINING_ONLY_OPTIONS`** (`lightning_pose/api/model_config.py`),
+   mapping it to the value that switches it off. `cfg_for_prediction` applies that table, and
+   `_build_datamodule_pred` and `predict_on_label_csv` both go through it. A training-only flag
+   missing from the table remains active during prediction, causing randomly-augmented
+   inference on labeled frames and silently wrong evaluation metrics. Do not clear flags by hand
+   at call sites. `cfg_for_prediction` wraps its assignments in `open_dict`, which is required:
+   `cfg` may be struct-mode (e.g. composed via `Model.from_dir2`'s `hydra_overrides`), and configs
+   saved by older LP versions won't have your new flag as a key at all. The same applies anywhere
+   else a new/renamed config key is merged or assigned onto a loaded model's `cfg` (see
    `predict_on_label_csv` and `predict_on_label_csv_multiview`, which wrap their
    `OmegaConf.merge(self.cfg, cfg_overrides)` calls the same way).
 

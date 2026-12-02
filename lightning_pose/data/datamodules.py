@@ -4,15 +4,13 @@
 :class:`UnlabeledDataModule` (extends ``BaseDataModule``) additionally builds a DALI video
 dataloader for semi-supervised training.
 
-**Split logic** (``BaseDataModule._setup``): the imgaug pipeline always contains at least one
-element (a final resize transform appended by ``BaseTrackingDataset.__init__``), so
-``len(imgaug_transform) == 1`` means "resize only, no augmentations." When that's true *and*
-``imgaug_hflip`` is False, all three splits share one underlying dataset object (cheap path).
-Otherwise three deep-copied datasets are created, with the val/test copies' pipelines reset to
-resize-only and ``imgaug_hflip`` reset to False. Any new augmentation applied outside the
-imgaug pipeline (like ``imgaug_hflip``) must be added to this condition and explicitly
-stripped from val/test in the ``else`` branch -- see ``datasets.py``'s module docstring for the
-full "adding a keypoint-affecting augmentation" recipe.
+**Split logic** (``BaseDataModule._setup``): the data module never inspects augmentations
+itself. When ``dataset.has_augmentation`` is False, all three splits share one underlying
+dataset object (cheap path). Otherwise the train split gets a deep copy and val/test get
+``dataset.for_eval()`` copies with every training-only augmentation stripped. A new augmentation
+therefore only has to be reflected in the datasets' ``has_augmentation``/``for_eval`` -- see
+``datasets.py``'s module docstring for the full "adding a keypoint-affecting augmentation"
+recipe.
 """
 
 from __future__ import annotations
@@ -29,7 +27,6 @@ if TYPE_CHECKING:
         MultiviewHeatmapDataset,
     )
 
-import imgaug.augmenters as iaa
 import lightning.pytorch as pl
 import torch
 from lightning.pytorch.utilities import CombinedLoader
@@ -37,6 +34,7 @@ from omegaconf import DictConfig, ListConfig
 from torch.utils.data import DataLoader, Subset, random_split
 
 from lightning_pose.data.datatypes import SemiSupervisedDataLoaderDict
+from lightning_pose.data.samplers import TemperatureSampler
 from lightning_pose.data.utils import (
     compute_num_train_frames,
     split_sizes_from_probabilities,
@@ -64,6 +62,7 @@ class BaseDataModule(pl.LightningDataModule):
         test_probability: float | None = None,
         train_frames: float | int | None = None,
         torch_seed: int = 42,
+        sampling_temperature: float | None = None,
     ) -> None:
         """Data module splits a dataset into train, val, and test data loaders.
 
@@ -82,6 +81,10 @@ class BaseDataModule(pl.LightningDataModule):
                 (exclusive) and defines the fraction of the initially selected
                 train frames
             torch_seed: control data splits
+            sampling_temperature: multi-dataset sampling temperature over supervision
+                mass (see :class:`~lightning_pose.data.samplers.TemperatureSampler`).
+                None or 1 keeps the stock shuffled loader; values > 1 require the
+                dataset to carry ``dataset_ids`` (i.e. ``data.dataset_names`` set).
 
         """
         super().__init__()
@@ -106,7 +109,10 @@ class BaseDataModule(pl.LightningDataModule):
         self.val_dataset: Subset | None = None
         self.test_dataset: Subset | None = None
         self.torch_seed = torch_seed
+        self.sampling_temperature = sampling_temperature
+        self.train_sampler = None
         self._setup()
+        self._setup_train_sampler()
 
     def _setup(self) -> None:
         """Split the dataset into train, validation, and test subsets."""
@@ -114,74 +120,20 @@ class BaseDataModule(pl.LightningDataModule):
         datalen = len(self.dataset)
         logger.info(f'number of labeled images in the full dataset (train+val+test): {datalen}')
 
-        # split data based on provided probabilities
-        data_splits_list = split_sizes_from_probabilities(
-            datalen,
-            train_probability=self.train_probability,
-            val_probability=self.val_probability,
-            test_probability=self.test_probability,
-        )
+        # select indices for each split; stratified by source dataset in multi-dataset mode
+        train_idxs, val_idxs, test_idxs = self._split_indices()
 
-        imgaug_hflip = getattr(self.dataset, 'imgaug_hflip', False)
-        # the imgaug pipeline always contains at least one element (the final resize transform);
-        # len == 1 therefore means "no augmentations" and subsets can safely share the same
-        # underlying dataset object. imgaug_hflip is checked separately because it is applied
-        # outside the pipeline in __getitem__ and must also be stripped from val/test.
-        if len(self.dataset.imgaug_transform) == 1 and not imgaug_hflip:  # type: ignore[arg-type]
-            # no augmentations in the pipeline; subsets can share same underlying dataset
-            self.train_dataset, self.val_dataset, self.test_dataset = random_split(
-                self.dataset,
-                data_splits_list,
-                generator=torch.Generator().manual_seed(self.torch_seed),
-            )
+        if not self.dataset.has_augmentation:
+            # nothing to strip; subsets can share the same underlying dataset
+            self.train_dataset = Subset(self.dataset, indices=train_idxs)
+            self.val_dataset = Subset(self.dataset, indices=val_idxs)
+            self.test_dataset = Subset(self.dataset, indices=test_idxs)
         else:
-            # augmentations in the pipeline; we want validation and test datasets that only resize
-            # we can't simply change the imgaug pipeline in the datasets after they've been split
-            # because the subsets actually point to the same underlying dataset, so we create
-            # separate datasets here
-            train_idxs, val_idxs, test_idxs = random_split(
-                range(len(self.dataset)),  # type: ignore[arg-type]
-                data_splits_list,
-                generator=torch.Generator().manual_seed(self.torch_seed),
-            )
-
-            self.train_dataset = Subset(
-                copy.deepcopy(self.dataset), indices=list(train_idxs),  # type: ignore[arg-type]
-            )
-            self.val_dataset = Subset(
-                copy.deepcopy(self.dataset), indices=list(val_idxs),  # type: ignore[arg-type]
-            )
-            self.test_dataset = Subset(
-                copy.deepcopy(self.dataset), indices=list(test_idxs),  # type: ignore[arg-type]
-            )
-
-            # only use the final resize transform for the validation and test datasets
-            if self.dataset.imgaug_transform[-1].__str__().find("Resize") == 0:  # type: ignore[index]
-                final_transform = iaa.Sequential([self.dataset.imgaug_transform[-1]])  # type: ignore[index]
-            else:
-                # if we're here it's because the dataset is a MultiviewHeatmapDataset that doesn't
-                # resize by default in the pipeline; we enforce resizing here on val/test batches
-                height = self.dataset.height
-                width = self.dataset.width
-                final_transform = iaa.Sequential([iaa.Resize({"height": height, "width": width})])
-
-            self.val_dataset.dataset.imgaug_transform = final_transform  # type: ignore[union-attr]
-            self.val_dataset.dataset.imgaug_hflip = False  # type: ignore[union-attr]
-            if hasattr(self.val_dataset.dataset, "dataset"):
-                # this will get triggered for multiview datasets
-                logger.debug('val: updating children datasets with resize imgaug pipeline')
-                for _view_name, dset in self.val_dataset.dataset.dataset.items():  # type: ignore[union-attr]
-                    dset.imgaug_transform = final_transform
-                    dset.imgaug_hflip = False
-
-            self.test_dataset.dataset.imgaug_transform = final_transform  # type: ignore[union-attr]
-            self.test_dataset.dataset.imgaug_hflip = False  # type: ignore[union-attr]
-            if hasattr(self.test_dataset.dataset, "dataset"):
-                # this will get triggered for multiview datasets
-                logger.debug('test: updating children datasets with resize imgaug pipeline')
-                for _view_name, dset in self.test_dataset.dataset.dataset.items():  # type: ignore[union-attr]
-                    dset.imgaug_transform = final_transform
-                    dset.imgaug_hflip = False
+            # the subsets of a Subset-wrapped dataset all point to the same underlying object, so
+            # val/test get their own copies with the training-only augmentations stripped
+            self.train_dataset = Subset(copy.deepcopy(self.dataset), indices=train_idxs)
+            self.val_dataset = Subset(self.dataset.for_eval(), indices=val_idxs)
+            self.test_dataset = Subset(self.dataset.for_eval(), indices=test_idxs)
 
         # further subsample training data if desired
         if self.train_frames is not None:
@@ -199,12 +151,111 @@ class BaseDataModule(pl.LightningDataModule):
             f'test: {len(self.test_dataset)}'
         )
 
+    def _split_indices(self) -> tuple[list[int], list[int], list[int]]:
+        """Select train/val/test indices, stratified by source dataset when available.
+
+        Without a corpus (stock Lightning Pose) this is the historical global ``random_split``
+        with a generator seeded by ``torch_seed``, so existing splits are unchanged. With one,
+        the split probabilities are applied within each source dataset
+        (:meth:`~lightning_pose.data.corpus.Corpus.split_indices`).
+
+        Returns:
+            tuple of (train, val, test) index lists into the full dataset.
+        """
+        generator = torch.Generator().manual_seed(self.torch_seed)
+        corpus = self.dataset.corpus
+        if corpus is not None:
+            return corpus.split_indices(
+                train_probability=self.train_probability,
+                val_probability=self.val_probability,
+                test_probability=self.test_probability,
+                generator=generator,
+            )
+        data_splits_list = split_sizes_from_probabilities(
+            len(self.dataset),
+            train_probability=self.train_probability,
+            val_probability=self.val_probability,
+            test_probability=self.test_probability,
+        )
+        splits = random_split(
+            range(len(self.dataset)),  # type: ignore[arg-type]
+            data_splits_list,
+            generator=generator,
+        )
+        return tuple(list(s) for s in splits)  # type: ignore[return-value]
+
+    def _setup_train_sampler(self) -> None:
+        """Install a temperature sampler over the training subset when configured.
+
+        No sampler is constructed for ``sampling_temperature`` None or 1: T=1 is
+        frame-proportional sampling, which the stock ``shuffle=True`` loader already
+        implements -- leaving that path untouched keeps the T=1 cell of a temperature
+        sweep exactly identical to a stock run rather than merely equivalent.
+        """
+        T = self.sampling_temperature
+        if T is None or T == 1:
+            return
+
+        corpus = self.dataset.corpus
+        if corpus is None:
+            raise ValueError(
+                f'sampling_temperature={T} requires a multi-dataset corpus: set '
+                f'data.dataset_names so per-example dataset ids are available'
+            )
+        if self.train_dataset is None:
+            raise RuntimeError('the train/val/test split must exist before the sampler')
+
+        # kbar_d: mean labeled keypoints per frame, from the train split only -- deriving it
+        # from the full CSV would leak validation composition into the sampler
+        train_idxs = list(self.train_dataset.indices)
+        kbar = corpus.mean_by_dataset(
+            train_idxs, self.dataset.labeled_per_frame(train_idxs),  # type: ignore[union-attr]
+        )
+
+        # yields positions within train_dataset (the Subset resolves them to full-dataset rows)
+        self.train_sampler = TemperatureSampler(
+            dataset_ids=corpus.dataset_ids[train_idxs],
+            kbar=kbar,
+            temperature=float(T),
+            seed=self.torch_seed,
+        )
+
+    def split_manifest(self) -> dict | None:
+        """Reproducibility manifest for multi-dataset runs; None in stock mode.
+
+        See :meth:`~lightning_pose.data.corpus.Corpus.manifest`.
+        """
+        corpus = self.dataset.corpus
+        if corpus is None:
+            return None
+        if self.train_dataset is None or self.val_dataset is None or self.test_dataset is None:
+            raise RuntimeError('the train/val/test split must exist before its manifest')
+        return corpus.manifest(
+            splits={
+                'train': list(self.train_dataset.indices),
+                'val': list(self.val_dataset.indices),
+                'test': list(self.test_dataset.indices),
+            },
+            image_names=self.dataset.image_names,  # type: ignore[union-attr]
+            torch_seed=self.torch_seed,
+        )
+
     def train_dataloader(self) -> torch.utils.data.DataLoader:
         """Return the training dataloader with shuffling enabled.
 
         Returns:
             DataLoader wrapping the training subset.
         """
+        if self.train_sampler is not None:
+            # temperature sampling: the sampler owns example order (shuffle must be False);
+            # it yields positions within train_dataset, whose indices the Subset resolves
+            return DataLoader(
+                self.train_dataset,  # type: ignore[arg-type]
+                batch_size=self.train_batch_size,
+                num_workers=self.num_workers,
+                persistent_workers=True if self.num_workers > 0 else False,
+                sampler=self.train_sampler,
+            )
         return DataLoader(
             self.train_dataset,  # type: ignore[arg-type]
             batch_size=self.train_batch_size,

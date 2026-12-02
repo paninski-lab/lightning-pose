@@ -838,3 +838,58 @@ class TestReprojectionHeatmapLoss:
         expected_loss = (predictions - targets) ** 2 * 32 * 32
         assert torch.allclose(elementwise_loss, expected_loss)
         assert elementwise_loss.shape == targets.shape
+
+
+class TestAnchorHeatmapLoss:
+    """Test the class AnchorHeatmapLoss."""
+
+    @staticmethod
+    def _maps(b: int = 2, k: int = 3, h: int = 4, w: int = 4) -> tuple:
+        pred = torch.rand(b, k, h, w)
+        teacher = torch.rand(b, k, h, w)
+        targ = torch.zeros(b, k, h, w)
+        targ[:, 0] = 1.0 / (h * w)  # channel 0 labelled in every frame
+        return pred, targ, teacher
+
+    def test_anchor_heatmap_loss_zero_without_teacher(self):
+        from lightning_pose.losses.losses import AnchorHeatmapLoss
+
+        pred, targ, _ = self._maps()
+        loss, _ = AnchorHeatmapLoss()(heatmaps_pred=pred, heatmaps_targ=targ)
+        assert loss.item() == 0.0
+
+    def test_anchor_heatmap_loss_skips_labelled_channels(self):
+        from lightning_pose.losses.losses import AnchorHeatmapLoss
+
+        pred, targ, teacher = self._maps()
+        teacher[:, 1:] = pred[:, 1:]  # teacher == student on every unlabelled channel
+        loss, _ = AnchorHeatmapLoss()(
+            heatmaps_pred=pred, heatmaps_targ=targ, heatmaps_teacher=teacher,
+        )
+        assert loss.item() == pytest.approx(0.0)
+        # without targets (unlabeled video batches) every channel is anchored
+        loss_no_targ, _ = AnchorHeatmapLoss()(heatmaps_pred=pred, heatmaps_teacher=teacher)
+        assert loss_no_targ.item() > 0.0
+
+    def test_anchor_heatmap_loss_keypoint_idx(self):
+        from lightning_pose.losses.losses import AnchorHeatmapLoss
+
+        pred, targ, teacher = self._maps()
+        teacher[:, 2] = pred[:, 2]
+        loss, _ = AnchorHeatmapLoss(keypoint_idx=[2])(
+            heatmaps_pred=pred, heatmaps_targ=targ, heatmaps_teacher=teacher,
+        )
+        assert loss.item() == pytest.approx(0.0)
+
+    def test_anchor_heatmap_loss_matches_heatmap_mse_scale(self):
+        """With equal teacher peaks the weights are 1 and the scale matches HeatmapMSELoss."""
+        from lightning_pose.losses.losses import AnchorHeatmapLoss, HeatmapMSELoss
+
+        pred, targ, teacher = self._maps()
+        teacher = teacher / teacher.amax(dim=(-2, -1), keepdim=True)  # every peak equals 1
+        loss, _ = AnchorHeatmapLoss()(heatmaps_pred=pred, heatmaps_teacher=teacher)
+        b, k, h, w = pred.shape
+        expected = HeatmapMSELoss().compute_loss(
+            targets=teacher.reshape(b * k, h, w), predictions=pred.reshape(b * k, h, w),
+        ).mean()
+        assert loss.item() == pytest.approx(expected.item(), rel=1e-5)

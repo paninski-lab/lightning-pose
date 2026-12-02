@@ -45,6 +45,7 @@ from lightning_pose.models.base import (
     _apply_defaults_for_optimizer_params,
     check_if_semi_supervised,
 )
+from lightning_pose.models.teacher import AnchorTeacher
 from lightning_pose.utils.device import require_cuda_for_semi_supervised
 
 if TYPE_CHECKING:
@@ -279,6 +280,7 @@ def get_model(
             num_targets=num_targets,
             downsample_factor=cfg.data.get('downsample_factor', 2),
             backbone_checkpoint=cfg.model.get('backbone_checkpoint'),
+            head=cfg.model.get('head', 'heatmap_cnn'),
         )
     elif cfg.model.model_type == 'heatmap_mhcrnn':
         extra = dict(
@@ -299,6 +301,15 @@ def get_model(
 
     model = ModelClass(**common, **extra)
 
+    # LoRA on the backbone: base weights frozen, low-rank adapters trainable. Applied before
+    # checkpoint loading; LoRALinear keeps the weight/bias keys, so the trunk loads unchanged
+    # and the (zero-initialised) adapters are the only new tensors.
+    lora_cfg = cfg.model.get('lora', None)
+    if lora_cfg:
+        from lightning_pose.models.backbones.lora import apply_lora_from_config
+        apply_lora_from_config(model.backbone, lora_cfg)
+        model.lora_lr = float(lora_cfg['lr']) if lora_cfg.get('lr') is not None else None
+
     if cfg.model.get('checkpoint', None):
         ckpt = cfg.model.checkpoint
         logger.info(f'loading weights from {ckpt}')
@@ -314,12 +325,55 @@ def get_model(
             logger.warning('attempting to load with weights_only=False...')
             state_dict = torch.load(ckpt, weights_only=False)['state_dict']
         try:
-            model.load_state_dict(state_dict, strict=False)
-        except RuntimeError:
+            result = model.load_state_dict(state_dict, strict=False)
+        except RuntimeError as e:
+            # most often a different keypoint list: the head's output layer has another shape
+            if cfg.model.get('anchor', None):
+                # the teacher is a copy of the model as loaded, so it would be an untrained head
+                raise RuntimeError(
+                    f'model.anchor requires the full checkpoint {ckpt} to load, but it does not '
+                    'match this model (e.g. a different number of keypoints); fine-tuning on '
+                    f'new keypoints is not supported. Mismatch: {e}'
+                ) from e
+            logger.warning(
+                f'checkpoint {ckpt} does not match this model (e.g. a different number of '
+                'keypoints); loading the BACKBONE weights only, the head starts untrained. '
+                f'Fine-tuning a model on new keypoints is not supported. Mismatch: {e}'
+            )
             new_state_dict = OrderedDict()
             for key, val in state_dict.items():
                 if 'backbone' in key:
                     new_state_dict[key] = val
             model.load_state_dict(new_state_dict, strict=False)
+        else:
+            # strict=False only raises on shape mismatches; keys that are absent or renamed (e.g.
+            # a different head type) are skipped silently, leaving those weights untrained.
+            # LoRA adapters are new tensors by design, so their absence is expected.
+            missing = [k for k in result.missing_keys if not k.endswith(('.lora_A', '.lora_B'))]
+            if missing and cfg.model.get('anchor', None):
+                raise RuntimeError(
+                    f'model.anchor requires the full checkpoint {ckpt} to load, but '
+                    f'{len(missing)} model weights are not in it (e.g. {missing[:3]}); check that '
+                    'model.backbone and model.head match the checkpoint'
+                )
+            if missing or result.unexpected_keys:
+                logger.warning(
+                    f'checkpoint {ckpt} only partly matches this model: {len(missing)} model '
+                    f'weights not in the checkpoint (e.g. {missing[:3]}) stay at their initial '
+                    f'values; {len(result.unexpected_keys)} checkpoint weights unused '
+                    f'(e.g. {result.unexpected_keys[:3]})'
+                )
+
+    # anchor teacher: a frozen copy of the model as loaded (see models/teacher.py)
+    anchor_cfg = cfg.model.get('anchor', None)
+    if anchor_cfg and data_module is not None:
+        if not cfg.model.get('checkpoint', None):
+            raise ValueError('model.anchor requires model.checkpoint (the teacher weights)')
+        if cfg.model.model_type != 'heatmap':
+            raise ValueError('model.anchor is implemented for single-view heatmap models only')
+        AnchorTeacher.from_model(model).attach(model)
+        logger.info(
+            f'anchor: frozen teacher attached (weight {float(anchor_cfg.get("weight", 1.0)):g})'
+        )
 
     return model

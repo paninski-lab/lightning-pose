@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 from pathlib import Path
 from typing import Any, Literal, cast, get_args
 
@@ -12,7 +11,7 @@ import pandas as pd
 import torch
 from omegaconf import DictConfig, ListConfig, OmegaConf, open_dict
 
-from lightning_pose.api.model_config import ModelConfig
+from lightning_pose.api.model_config import ModelConfig, cfg_for_prediction
 from lightning_pose.api.model_runtime import _OnnxPrecision, _RuntimeMixin
 from lightning_pose.data import (
     _IMAGENET_MEAN,
@@ -576,6 +575,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         # would otherwise raise ConfigAttributeError.
         with open_dict(self.cfg):
             cfg_pred = OmegaConf.merge(self.cfg, cfg_overrides)
+        cfg_pred = cfg_for_prediction(cfg_pred, new_csv=not add_train_val_test_set)
 
         # HACK: For true multi-view model, trick predict_dataset and compute_metrics
         # into thinking this is a single-view model.
@@ -664,6 +664,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         # ConfigAttributeError on configs saved by older LP versions.
         with open_dict(self.cfg):
             cfg_pred = OmegaConf.merge(self.cfg, cfg_overrides)
+        cfg_pred = cfg_for_prediction(cfg_pred, new_csv=not add_train_val_test_set)
 
         data_module_pred = _build_datamodule_pred(cfg_pred)
 
@@ -920,18 +921,13 @@ def _build_datamodule_pred(cfg: DictConfig | ListConfig) -> BaseDataModule | Unl
     """Build a data module configured for prediction (no augmentation).
 
     Args:
-        cfg: model config; augmentation is overridden to ``"default"`` (resize only).
+        cfg: model config; training-only options are switched off by
+            :func:`~lightning_pose.api.model_config.cfg_for_prediction`.
 
     Returns:
         data module ready for use with `predict_dataset`.
     """
-    cfg_pred = copy.deepcopy(cfg)
-    # open_dict: imgaug_hflip (and any future prediction-only flag added here) may be
-    # absent from configs saved by older LP versions; plain assignment would raise
-    # ConfigAttributeError if cfg is struct-mode (e.g. composed via hydra_overrides).
-    with open_dict(cfg_pred.training):
-        cfg_pred.training.imgaug = "default"
-        cfg_pred.training.imgaug_hflip = False
+    cfg_pred = cfg_for_prediction(cfg)
     imgaug_transform_pred = get_imgaug_transform(cfg=cfg_pred, data_dir=cfg_pred.data.data_dir)
     dataset_pred = get_dataset(
         cfg=cfg_pred,

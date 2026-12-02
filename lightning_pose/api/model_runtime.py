@@ -20,6 +20,7 @@ import numpy as np
 import torch
 from omegaconf import DictConfig, ListConfig
 
+from lightning_pose.api.model_config import cfg_for_prediction
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.models import ALLOWED_MODELS, get_model_class
 from lightning_pose.utils import io as io_utils
@@ -83,6 +84,11 @@ def _check_torch_compile_supported() -> None:
     )
 
 
+def _is_lora_key(key: str) -> bool:
+    """Whether a state-dict key is a LoRA adapter tensor (``...lora_A`` / ``...lora_B``)."""
+    return key.endswith(('.lora_A', '.lora_B'))
+
+
 def load_model_from_checkpoint(
     cfg: DictConfig | ListConfig,
     ckpt_file: str | None,
@@ -125,9 +131,11 @@ def load_model_from_checkpoint(
     if not data_module and not skip_data_module:
         delete_extras = True
         data_dir, video_dir = return_absolute_data_paths(data_cfg=cfg.data)
-        imgaug_transform = get_imgaug_transform(cfg=cfg, data_dir=data_dir)
-        dataset = get_dataset(cfg=cfg, data_dir=data_dir, imgaug_transform=imgaug_transform)
-        data_module = get_data_module(cfg=cfg, dataset=dataset, video_dir=video_dir)
+        # throwaway data module, only used to initialise losses: no training-only options
+        cfg_data = cfg_for_prediction(cfg)
+        imgaug_transform = get_imgaug_transform(cfg=cfg_data, data_dir=data_dir)
+        dataset = get_dataset(cfg=cfg_data, data_dir=data_dir, imgaug_transform=imgaug_transform)
+        data_module = get_data_module(cfg=cfg_data, dataset=dataset, video_dir=video_dir)
     if not data_module:
         loss_factories = {'supervised': None, 'unsupervised': None}
     else:
@@ -154,7 +162,18 @@ def load_model_from_checkpoint(
             state_dict['head.' + key] = state_dict.pop(key)
             keys_remapped = True
 
-    if keys_remapped:
+    # LoRA adapter tensors are not part of the plain model that load_from_checkpoint builds;
+    # set them aside so Lightning does not warn about every one of them, and load them below
+    # once the adapters exist
+    lora_state = {k: state_dict.pop(k) for k in list(state_dict) if _is_lora_key(k)}
+    lora_cfg = cfg.model.get('lora', None)
+    if lora_state and not lora_cfg:
+        raise RuntimeError(
+            'checkpoint contains LoRA adapter weights but the config has no model.lora block; '
+            'loading it would silently drop the adapters'
+        )
+
+    if keys_remapped or lora_state:
         checkpoint['state_dict'] = state_dict
         import tempfile
         with tempfile.NamedTemporaryFile(suffix='.ckpt', delete=False) as tmp_file:
@@ -177,8 +196,22 @@ def load_model_from_checkpoint(
             strict=False,
         )
 
-    if keys_remapped:
+    if fixed_ckpt_file != ckpt_file:
         Path(fixed_ckpt_file).unlink()
+
+    # LoRA checkpoints: rebuild the adapters exactly as the model factory did, then load
+    # their tensors; every adapter parameter must be present in the checkpoint
+    if lora_cfg:
+        from lightning_pose.models.backbones.lora import apply_lora_from_config
+        apply_lora_from_config(model.backbone, lora_cfg)
+        result = model.load_state_dict(lora_state, strict=False)
+        missing = [k for k in result.missing_keys if _is_lora_key(k)]
+        if missing or result.unexpected_keys:
+            raise RuntimeError(
+                f'LoRA adapters of the config do not match the checkpoint: '
+                f'missing {missing[:3]}..., unexpected {result.unexpected_keys[:3]}...; '
+                f'check that model.lora (rank, targets) is the same as at training time'
+            )
 
     if eval:
         model.eval()

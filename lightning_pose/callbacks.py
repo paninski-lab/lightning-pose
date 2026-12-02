@@ -4,7 +4,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import lightning.pytorch as pl
 import torch
@@ -79,8 +79,10 @@ class UnfreezeBackbone(Callback):
     """Callback that ramps up the backbone learning rate from 0 to `upsampling_lr` on
     `unfreeze_epoch` or `unfreeze_step`.
 
-    Starts LR at `initial_ratio * upsampling_lr`. Grows lr by a factor of `warm_up_ratio` per
-    epoch or step. Once LR reaches `upsampling_lr`, keeps it in sync with `upsampling_lr`.
+    Starts LR at `initial_ratio * upsampling_lr`. With the default ``ramp='geometric'``, grows
+    lr by a factor of `warm_up_ratio` per epoch or step; with ``ramp='linear'`` (step mode
+    only), grows it linearly over `ramp_steps` steps. Once LR reaches `upsampling_lr`, keeps it
+    in sync with `upsampling_lr`.
 
     Use instead of pl.callbacks.BackboneFinetuning in order to use multi-GPU (DDP). See
     lightning-ai/pytorch-lightning#20340 for context.
@@ -102,6 +104,8 @@ class UnfreezeBackbone(Callback):
         unfreeze_step: int | None = None,
         initial_ratio: float = 0.1,
         warm_up_ratio: float = 1.5,
+        ramp: Literal['geometric', 'linear'] = 'geometric',
+        ramp_steps: int | None = None,
     ) -> None:
         """Initialize UnfreezeBackbone callback.
 
@@ -111,7 +115,18 @@ class UnfreezeBackbone(Callback):
             unfreeze_epoch: epoch at which to begin unfreezing the backbone.
             unfreeze_step: global step at which to begin unfreezing the backbone.
             initial_ratio: backbone LR starts at ``initial_ratio * upsampling_lr``.
-            warm_up_ratio: backbone LR is multiplied by this factor each epoch/step during warm-up.
+            warm_up_ratio: backbone LR is multiplied by this factor each epoch/step during the
+                geometric ramp (the default 1.5 per step reaches full LR ~6 steps after
+                unfreezing, which can collapse ViT-B runs at that step).
+            ramp: how the backbone LR rises from ``initial_ratio * upsampling_lr`` to
+                ``upsampling_lr``: ``'geometric'`` (multiply by ``warm_up_ratio`` each
+                epoch/step) or ``'linear'`` (evenly over ``ramp_steps`` steps).
+            ramp_steps: length of the linear ramp in steps; required for ``ramp='linear'``
+                (which needs ``unfreeze_step``) and not allowed for ``ramp='geometric'``.
+
+        Raises:
+            ValueError: if ``ramp`` is not recognized, or ``ramp_steps``/``unfreeze_step`` are
+                inconsistent with it.
         """
         assert (unfreeze_epoch is None) != (
             unfreeze_step is None
@@ -120,6 +135,17 @@ class UnfreezeBackbone(Callback):
         self.unfreeze_step = unfreeze_step
         self.initial_ratio = initial_ratio
         self.warm_up_ratio = warm_up_ratio
+        if ramp not in ('geometric', 'linear'):
+            raise ValueError(f"ramp must be 'geometric' or 'linear', got '{ramp}'")
+        if ramp == 'linear':
+            if unfreeze_step is None:
+                raise ValueError("ramp='linear' needs unfreeze_step (a step-based schedule)")
+            if not ramp_steps or ramp_steps <= 0:
+                raise ValueError("ramp='linear' needs a positive ramp_steps")
+        elif ramp_steps is not None:
+            raise ValueError("ramp_steps is only used with ramp='linear'")
+        self.ramp = ramp
+        self.ramp_steps = ramp_steps
         self._warmed_up = False
 
     def on_train_batch_start(
@@ -182,6 +208,14 @@ class UnfreezeBackbone(Callback):
             self._initial_lr = self.initial_ratio * upsampling_lr
             return self._initial_lr
 
+        # Linear ramp (ramp='linear', step mode only): initial_ratio -> 1 over ramp_steps.
+        elif self.ramp == 'linear':
+            assert self.ramp_steps is not None
+            frac = min((current_epoch - unfreeze_epoch) / self.ramp_steps, 1.0)
+            if frac >= 1.0:
+                self._warmed_up = True
+                return upsampling_lr
+            return upsampling_lr * (self.initial_ratio + frac * (1 - self.initial_ratio))
         # Warm up: compute inital_ratio * epoch_ratio ** epochs_since_thaw.
         # Use stored initial_ratio rather than recomputing it since
         # upsampling_lr is subject to change via the scheduler.
@@ -679,12 +713,14 @@ def get_callbacks(
         unfreeze_epoch = cfg.training.get('unfreezing_epoch')
         unfreeze_backbone_callback = UnfreezeBackbone(
             unfreeze_step=unfreeze_step, unfreeze_epoch=unfreeze_epoch,
+            ramp=cfg.training.get('unfreezing_ramp', 'geometric'),
+            ramp_steps=cfg.training.get('unfreezing_ramp_steps'),
         )
         callbacks.append(unfreeze_backbone_callback)
 
     if lr_monitor:
         # this callback should be added after UnfreezeBackbone in order to log its learning rate
-        lr_monitor_cb = LearningRateMonitor(logging_interval='epoch')
+        lr_monitor_cb = LearningRateMonitor(logging_interval='step')
         callbacks.append(lr_monitor_cb)
 
     if checkpointing:

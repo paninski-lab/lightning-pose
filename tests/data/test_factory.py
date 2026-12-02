@@ -251,6 +251,19 @@ class TestGetDataModule:
         with pytest.raises(RuntimeError, match='requires an NVIDIA GPU with CUDA'):
             get_data_module(cfg, heatmap_dataset, video_dir='/fake/videos')
 
+    @pytest.mark.parametrize('temperature', [2, 'inf'])
+    def test_get_data_module_unsupervised_sampling_temperature_raises(
+        self, cfg, heatmap_dataset, mocker, temperature,
+    ):
+        """temperature sampling is supervised-only: the unlabeled loader has no dataset ids."""
+        cfg = self._unsupervised_multi_gpu_cfg(cfg)
+        cfg.training.sampling_temperature = temperature
+        mocker.patch('lightning_pose.utils.device.require_cuda_for_semi_supervised')
+        with pytest.raises(
+            NotImplementedError, match='sampling_temperature is not supported for semi-supervised',
+        ):
+            get_data_module(cfg, heatmap_dataset, video_dir='/fake/videos')
+
     @pytest.mark.parametrize('video_dir', [None, 'missing'])
     def test_get_data_module_unsupervised_raises_without_videos(
         self, cfg, heatmap_dataset, tmp_path, mocker, video_dir,
@@ -472,3 +485,82 @@ class TestGetDataset:
         mocker.patch('lightning_pose.data.factory.has_calibration_files', return_value=True)
         get_dataset(cfg_tmp, data_dir=toy_mdata_dir, imgaug_transform=imgaug_transform)
         assert mock_init.call_args.kwargs.get('resize') is False
+
+
+class TestGetDatasetMultiDatasetGuards:
+    """Test that get_dataset rejects the multi-dataset options for multiview models."""
+
+    def test_get_dataset_multiview_per_dataset_zoom_raises(
+        self, cfg_multiview, imgaug_transform, toy_mdata_dir,
+    ):
+        cfg_tmp = copy.deepcopy(cfg_multiview)
+        OmegaConf.set_struct(cfg_tmp, False)
+        # names must be valid for the zoom mapping to be built before the multiview check
+        cfg_tmp.data.dataset_names = ['a']
+        cfg_tmp.training.imgaug_per_dataset_zoom = {'a': 0.5}
+        with pytest.raises(NotImplementedError, match='not supported for multiview'):
+            get_dataset(cfg_tmp, data_dir=toy_mdata_dir, imgaug_transform=imgaug_transform)
+
+    def test_get_dataset_multiview_dataset_names_raises(
+        self, cfg_multiview, imgaug_transform, toy_mdata_dir,
+    ):
+        cfg_tmp = copy.deepcopy(cfg_multiview)
+        OmegaConf.set_struct(cfg_tmp, False)
+        cfg_tmp.data.dataset_names = ['a', 'b']
+        with pytest.raises(NotImplementedError, match='not supported for multiview'):
+            get_dataset(cfg_tmp, data_dir=toy_mdata_dir, imgaug_transform=imgaug_transform)
+
+
+class TestGetCorpus:
+    """Test the function get_corpus."""
+
+    @staticmethod
+    def _cfg(zoom: dict | None, dataset_names: list[str] | None = None):
+        return OmegaConf.create({
+            'data': {'dataset_names': dataset_names},
+            'model': {'model_type': 'heatmap'},
+            'training': {
+                'imgaug': {'CropAndPad': {'p': 0.4, 'kwargs': {'percent': [-0.15, 0.2]}}},
+                'imgaug_per_dataset_zoom': zoom,
+            },
+        })
+
+    def test_get_corpus_off(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
+
+        assert get_corpus(self._cfg(None), tmp_path) is None
+
+    def test_get_corpus_names_only(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
+
+        corpus = get_corpus(self._cfg(None, ['a', 'b']), tmp_path)
+        assert corpus is not None
+        assert corpus.dataset_names == ['a', 'b']
+        assert corpus.transforms is None
+
+    def test_get_corpus_builds_listed_pipelines_only(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
+
+        cfg = self._cfg({'a': 0.5, 'b': [-0.3, 0.6]}, dataset_names=['a', 'b', 'c'])
+        corpus = get_corpus(cfg, tmp_path)
+        assert corpus is not None
+        assert corpus.transforms is not None
+        assert set(corpus.transforms) == {'a', 'b'}
+
+    def test_get_corpus_zoom_needs_names(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
+
+        with pytest.raises(ValueError, match='requires data.dataset_names'):
+            get_corpus(self._cfg({'a': 0.5}), tmp_path)
+
+    def test_get_corpus_unknown_name(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
+
+        with pytest.raises(ValueError, match='not present in'):
+            get_corpus(self._cfg({'z': 0.5}, ['a']), tmp_path)
+
+    def test_get_corpus_bad_bounds(self, tmp_path):
+        from lightning_pose.data.factory import get_corpus
+
+        with pytest.raises(ValueError, match='must exceed'):
+            get_corpus(self._cfg({'a': -0.5}, ['a']), tmp_path)

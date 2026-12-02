@@ -10,8 +10,11 @@ Three classes, in a hierarchy:
   ``HeatmapLabeledExampleDict``.
 - :class:`MultiviewHeatmapDataset` -- does **not** inherit from ``BaseTrackingDataset``. Holds
   a ``dict[str, HeatmapDataset]`` at ``self.dataset`` (keyed by view name); ``__getitem__``
-  delegates to each child and stacks results. Shares ``imgaug_transform``/``imgaug_hflip``
-  attributes with child datasets so the data module can update them in one pass.
+  delegates to each child and stacks results. Shares ``imgaug_transform`` with its child
+  datasets (see ``for_eval``).
+
+Every dataset class exposes ``has_augmentation`` and ``for_eval()``; the data module uses them
+to build val/test subsets without knowing which augmentations exist.
 
 ``__getitem__`` branching: both ``BaseTrackingDataset`` and ``HeatmapDataset`` branch on
 ``self.do_context`` at the top of ``__getitem__`` -- the non-context branch loads a single PIL
@@ -24,13 +27,14 @@ each ``__getitem__`` branch (not outside them, since the two paths are structura
 independent); apply it *after* the imgaug pipeline so keypoints are already in resized
 coordinate space; for context mode, draw the random decision once and reuse it for every frame
 in the sequence. See CLAUDE.md's "Adding an augmentation that affects keypoints" section for
-the full step-by-step, including the ``imgaug_hflip``-reset requirements in
-``datamodules.py``'s ``_setup`` and in ``api/model.py``'s ``_build_datamodule_pred``.
+the full step-by-step, including the requirements in ``has_augmentation``/``for_eval`` and in
+``api/model.py``'s ``_build_datamodule_pred``.
 """
 
+import copy
 import logging
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, TypeVar, cast
 
 import cv2
 import imgaug.augmenters as iaa
@@ -46,6 +50,7 @@ from torchvision import transforms
 from lightning_pose.data import _IMAGENET_MEAN, _IMAGENET_STD
 from lightning_pose.data.bboxes import norm_to_frame
 from lightning_pose.data.cameras import CameraGroup
+from lightning_pose.data.corpus import Corpus
 from lightning_pose.data.datatypes import (
     BaseLabeledExampleDict,
     HeatmapLabeledExampleDict,
@@ -58,6 +63,30 @@ logger = logging.getLogger(__name__)
 
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
+
+_DatasetT = TypeVar('_DatasetT', bound='BaseTrackingDataset | MultiviewHeatmapDataset')
+
+
+def _resize_only_pipeline(
+    imgaug_transform: iaa.Sequential,
+    height: int,
+    width: int,
+) -> iaa.Sequential:
+    """Build a pipeline that only resizes, for validation/test/prediction.
+
+    Args:
+        imgaug_transform: a training pipeline; if it ends in a resize (the normal case, see
+            ``resize`` in the dataset constructors) that final transform is reused.
+        height: target height, used when the pipeline has no final resize (e.g. multiview
+            datasets that resize inside ``__getitem__`` for 3D augmentation)
+        width: target width, used under the same condition
+
+    Returns:
+        a ``Sequential`` containing a single resize transform.
+    """
+    if imgaug_transform[-1].__str__().find('Resize') == 0:
+        return iaa.Sequential([imgaug_transform[-1]])
+    return iaa.Sequential([iaa.Resize({'height': height, 'width': width})])
 
 
 def _patched_prevent(axis_size: int, crop_start: int, crop_end: int) -> tuple[int, ...]:
@@ -89,6 +118,7 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         resize: bool = True,
         bbox_path: str | None = None,
         imgaug_hflip: bool = False,
+        corpus: Corpus | None = None,
     ) -> None:
         """Initialize a dataset for regression (rather than heatmap) models.
 
@@ -123,6 +153,13 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
                 that label identity is preserved. Every ``_left`` keypoint must have a matching
                 ``_right`` keypoint and vice versa, or a ValueError is raised. Disabled
                 automatically for validation and test subsets by the data module.
+            corpus: source-dataset identity for corpora merged from multiple labeled datasets
+                (see :class:`~lightning_pose.data.corpus.Corpus`). It is bound to the image
+                paths of this dataset, so every path must have the form
+                ``labeled-data/<dataset>/<session>/<frame>``; each example returned by
+                ``__getitem__`` then carries a ``dataset_id``, and the corpus may supply
+                per-dataset augmentation pipelines. When None (default), behavior is identical
+                to stock Lightning Pose and no per-example ``dataset_id`` is emitted.
 
         """
         self.root_directory = Path(root_directory)
@@ -138,7 +175,10 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
                 "height": image_resize_height,
                 "width": image_resize_width,
             }))
+            if corpus is not None:
+                corpus.append_resize(image_resize_height, image_resize_width)
         self.imgaug_transform = imgaug_transform
+        self.corpus = corpus
 
         # load csv data
         csv_file = io_utils.resolve_path(csv_path, root_directory)
@@ -179,6 +219,10 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
             self._hflip_swap_indices = np.arange(self.num_keypoints, dtype=np.intp)
 
         self.data_length = len(self.image_names)
+
+        # parse per-example dataset/session identity from image paths (multi-dataset corpora)
+        if self.corpus is not None:
+            self.corpus.bind(self.image_names)
 
         # load bounding box data
         if bbox_path:
@@ -249,6 +293,52 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         """Return the number of labeled examples in the dataset."""
         return self.data_length
 
+    @property
+    def has_augmentation(self) -> bool:
+        """Whether any training-only augmentation is active.
+
+        The imgaug pipeline always ends in a resize (appended in ``__init__``), so a pipeline of
+        length 1 means "resize only". Augmentations applied outside the global pipeline
+        (``imgaug_hflip``, per-dataset pipelines) must each be included here.
+        """
+        return (
+            len(self.imgaug_transform) != 1  # type: ignore[arg-type]
+            or self.imgaug_hflip
+            or (self.corpus is not None and self.corpus.transforms is not None)
+        )
+
+    def for_eval(self: _DatasetT) -> _DatasetT:
+        """Return a copy with all training-only augmentation stripped (resize only).
+
+        Any new augmentation that is applied in ``__getitem__`` must be switched off here, so
+        that data modules never need to know which augmentations exist.
+
+        Returns:
+            a deep copy of this dataset that resizes but does not augment.
+        """
+        eval_dataset = copy.deepcopy(self)
+        eval_dataset.imgaug_transform = _resize_only_pipeline(
+            self.imgaug_transform, self.height, self.width,  # type: ignore[arg-type]
+        )
+        eval_dataset.imgaug_hflip = False  # type: ignore[attr-defined]
+        if eval_dataset.corpus is not None:  # type: ignore[attr-defined]
+            eval_dataset.corpus = eval_dataset.corpus.without_transforms()  # type: ignore
+        return eval_dataset
+
+    def labeled_per_frame(self, idxs: list[int]) -> torch.Tensor:
+        """Count the labeled keypoints of each requested frame.
+
+        Args:
+            idxs: frame indices.
+
+        Returns:
+            double tensor ``(len(idxs),)``: the number of ``visible == 2`` keypoints when the
+            CSV has visibility, else the number of keypoints with non-NaN coordinates.
+        """
+        if self.visibility is not None:
+            return (self.visibility[idxs] == 2).sum(dim=1).double()
+        return (~torch.isnan(self.keypoints[idxs, :, 0])).sum(dim=1).double()
+
     def __getitem__(self, idx: int) -> BaseLabeledExampleDict:
         """Return one labeled example as a dictionary.
 
@@ -261,13 +351,16 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         img_name = self.image_names[idx]
         keypoints_on_image = self.keypoints[idx]
         img_path = self.root_directory / img_name
+        imgaug_pipeline = self.imgaug_transform
+        if self.corpus is not None:
+            imgaug_pipeline = self.corpus.transform_for(idx, self.imgaug_transform)
         if not self.do_context:
             do_hflip = self.imgaug_hflip and np.random.random() < 0.5
             # read image from file and apply transformations (if any)
             # if 1 color channel, change to 3.
             image = Image.open(img_path).convert("RGB")
-            if self.imgaug_transform is not None:
-                imgs_aug, kps_aug = self.imgaug_transform(  # type: ignore[misc]
+            if imgaug_pipeline is not None:
+                imgs_aug, kps_aug = imgaug_pipeline(  # type: ignore[misc]
                     images=np.expand_dims(np.array(image), axis=0),
                     keypoints=np.expand_dims(keypoints_on_image, axis=0),
                 )  # expands add batch dim for imgaug
@@ -305,13 +398,13 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
             do_hflip = self.imgaug_hflip and np.random.random() < 0.5
 
             # apply data aug pipeline
-            if self.imgaug_transform is not None:
+            if imgaug_pipeline is not None:
                 # need to apply the same transform to all context frames
                 seed = np.random.randint(low=0, high=123456)
                 transformed_images = []
                 for img in images:
-                    self.imgaug_transform.seed_(seed)
-                    img_aug, kps_aug = self.imgaug_transform(  # type: ignore[misc]
+                    imgaug_pipeline.seed_(seed)
+                    img_aug, kps_aug = imgaug_pipeline(  # type: ignore[misc]
                         images=[img], keypoints=[keypoints_on_image.numpy()]
                     )
                     transformed_images.append(img_aug[0])
@@ -357,13 +450,18 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         else:
             vis = torch.zeros(0, dtype=torch.long)
 
-        return BaseLabeledExampleDict(
+        example = BaseLabeledExampleDict(
             images=transformed_images,  # shape (3, img_height, img_width) or (5, 3, H, W)
             keypoints=torch.from_numpy(transformed_keypoints),  # shape (n_targets,)
             idxs=idx,
             bbox=bbox,
             visibility=vis,
         )
+        # only emitted in multi-dataset mode so that stock (corpus=None) examples
+        # are field-for-field identical to upstream Lightning Pose
+        if self.corpus is not None:
+            example['dataset_id'] = int(self.corpus.dataset_ids[idx])
+        return example
 
 
 # the only addition here, should be the heatmap creation method.
@@ -395,6 +493,7 @@ class HeatmapDataset(BaseTrackingDataset):
         uniform_heatmaps: bool = False,
         bbox_path: str | None = None,
         imgaug_hflip: bool = False,
+        corpus: Corpus | None = None,
     ) -> None:
         """Initialize the Heatmap Dataset.
 
@@ -424,6 +523,7 @@ class HeatmapDataset(BaseTrackingDataset):
             bbox_path: path to csv file that contains bounding box information; rows must be in
                 same order as csv file
             imgaug_hflip: see :class:`BaseTrackingDataset` for full documentation.
+            corpus: see :class:`BaseTrackingDataset` for full documentation.
 
         """
         super().__init__(
@@ -437,6 +537,7 @@ class HeatmapDataset(BaseTrackingDataset):
             resize=resize,
             bbox_path=bbox_path,
             imgaug_hflip=imgaug_hflip,
+            corpus=corpus,
         )
 
         if self.height % 128 != 0 or self.height % 128 != 0:
@@ -568,12 +669,9 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
     ``__getitem__`` calls each child dataset and stacks the results into a single
     :class:`~lightning_pose.data.datatypes.MultiviewHeatmapLabeledExampleDict`.
 
-    The shared ``imgaug_transform`` and ``imgaug_hflip`` attributes on this class are replicated
-    to each child dataset so that the data module can update them in one place. ``imgaug_hflip``
-    is always ``False`` here (multiview hflip is not supported; setting it in the config raises a
-    ``ValueError`` in the factory). The data module checks ``hasattr(dataset, 'dataset')`` to
-    detect the multiview case and iterate over child datasets when stripping val/test
-    augmentations.
+    The shared ``imgaug_transform`` attribute on this class is replicated to each child dataset;
+    ``for_eval`` replaces it everywhere in one call. Multiview hflip is not supported (setting it
+    in the config raises a ``ValueError`` in the factory).
 
     Does **not** inherit from :class:`BaseTrackingDataset`; augmentation routing is delegated
     entirely to the child :class:`HeatmapDataset` instances.
@@ -630,7 +728,7 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         if len(view_names) != len(csv_paths):
             raise ValueError("number of names does not match with the number of files!")
         logger.info('using MultiviewHeatmapDataset')
-        self.imgaug_hflip = False  # not supported for multiview; sentinel for data module
+        self.corpus: Corpus | None = None  # multi-dataset corpora are single-view only
         self.root_directory = root_directory
         self.csv_paths = csv_paths
         self.bbox_paths = bbox_paths or [None] * len(view_names)
@@ -857,6 +955,26 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
     def __len__(self) -> int:
         """Return the number of labeled examples in the dataset."""
         return self.data_length
+
+    @property
+    def has_augmentation(self) -> bool:
+        """Whether the imgaug pipeline contains anything beyond the final resize."""
+        return len(self.imgaug_transform) != 1  # type: ignore[arg-type]
+
+    def for_eval(self) -> 'MultiviewHeatmapDataset':
+        """Return a copy that resizes but does not augment, replicated to every view.
+
+        Returns:
+            a deep copy of this dataset whose view datasets share one resize-only pipeline.
+        """
+        eval_dataset = copy.deepcopy(self)
+        eval_transform = _resize_only_pipeline(
+            self.imgaug_transform, self.height, self.width,  # type: ignore[arg-type]
+        )
+        eval_dataset.imgaug_transform = eval_transform
+        for child in eval_dataset.dataset.values():
+            child.imgaug_transform = eval_transform
+        return eval_dataset
 
     @property
     def output_shape(self) -> tuple:
