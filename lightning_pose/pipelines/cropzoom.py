@@ -17,11 +17,11 @@ from lightning_pose.callbacks import JSONInferenceProgressTracker
 from lightning_pose.data.bboxes import crop_and_resize_frames
 from lightning_pose.data.datatypes import UnlabeledBatchDict
 from lightning_pose.data.video.factory import build_video_reader
+from lightning_pose.io.video import bbox_csv_name, labeled_video_name, prediction_csv_name
 from lightning_pose.pipelines.base import Pipeline, PipelineResult
 from lightning_pose.pipelines.stages import KeypointBboxStage
 from lightning_pose.utils.device import get_accelerator
 from lightning_pose.utils.inference_types import _Precision, _Reader
-from lightning_pose.utils.io_video import bbox_csv_name, labeled_video_name, prediction_csv_name
 from lightning_pose.utils.predictions import PredictionHandler
 from lightning_pose.utils.predictions import generate_labeled_video as generate_labeled_video_fn
 

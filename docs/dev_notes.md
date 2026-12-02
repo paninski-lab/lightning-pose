@@ -79,14 +79,7 @@ repo. Candidates found by grepping, not yet implemented, ordered by payoff. Noth
 run; suspected bugs are flagged below. Items that were already done this way
 (the `Corpus`, `AnchorTeacher`, `cfg_for_prediction`) are the model to follow.
 
-### 1. An `io/` package
-
-`utils/io.py` mixes label CSV parsing and path resolution, and `utils/io_video.py` is another
-459 lines. A package `io/{labels,paths,video}.py` would be cleaner. About 55 import sites in the
-source and 18 in the tests change; no re-export shims (users go through the CLI and the API).
-`lightning_pose.io` is safe next to the stdlib `io` with absolute imports.
-
-### 2. Optimizer param groups
+### 1. Optimizer param groups
 
 All four trackers (`regression_tracker.py`, `heatmap_tracker.py`, `heatmap_tracker_mhcrnn.py`,
 `heatmap_tracker_multiview.py`) hand-build `[{backbone, lr: 0, name}, {head, name}]`.
@@ -104,7 +97,7 @@ names and order, plus named constants the callback reads; the callback then look
 name, not by index. Separately decide whether `model.lora` should be validated against model
 types that do not support it.
 
-### 3. Model-type predicates
+### 2. Model-type predicates
 
 `heatmap_mhcrnn` stands in for "uses temporal context" in at least 8 places: `utils/
 predictions.py` (3), `data/factory.py` (3), `pipelines/cropzoom.py` (via `_CONTEXT_MODEL_TYPES`,
@@ -121,4 +114,3 @@ Idea: a small `models/model_types.py` of pure predicates working on a string or 
 (`is_heatmap`, `uses_context`, `is_multiview_model`, `is_multiview_data(cfg)`), and make
 `ModelConfig` delegate to them. Keep "multi-view model type" and "multi-view data" as distinct
 predicates; they are different questions that the current string probes blur.
-

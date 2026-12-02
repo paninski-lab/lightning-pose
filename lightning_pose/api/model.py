@@ -23,15 +23,15 @@ from lightning_pose.data import (
 from lightning_pose.data.bboxes import model_to_frame_batch
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.data.datatypes import MultiviewPredictionResult, PredictionResult
-from lightning_pose.metrics import compute_metrics_single
-from lightning_pose.models import ALLOWED_MODELS
-from lightning_pose.utils.inference_types import _Precision, _Reader, _Runtime
-from lightning_pose.utils.io import PREDICTIONS_CSV_NAME
-from lightning_pose.utils.io_video import (
+from lightning_pose.io.paths import PREDICTIONS_CSV_NAME
+from lightning_pose.io.video import (
     labeled_video_name,
     match_videos_to_views,
     prediction_csv_name,
 )
+from lightning_pose.metrics import compute_metrics_single
+from lightning_pose.models import ALLOWED_MODELS
+from lightning_pose.utils.inference_types import _Precision, _Reader, _Runtime
 from lightning_pose.utils.predictions import generate_labeled_video as generate_labeled_video_fn
 from lightning_pose.utils.predictions import (
     predict_dataset,

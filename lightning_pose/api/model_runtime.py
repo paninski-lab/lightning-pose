@@ -118,9 +118,9 @@ def load_model_from_checkpoint(
         get_dataset,
         get_imgaug_transform,
     )
+    from lightning_pose.io.paths import return_absolute_data_paths
     from lightning_pose.losses import get_loss_factories
     from lightning_pose.models import check_if_semi_supervised
-    from lightning_pose.utils.io import return_absolute_data_paths
 
     delete_extras = False
     if not data_module and not skip_data_module:

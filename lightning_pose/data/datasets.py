@@ -57,7 +57,8 @@ from lightning_pose.data.datatypes import (
     MultiviewHeatmapLabeledExampleDict,
 )
 from lightning_pose.data.heatmaps import generate_heatmaps
-from lightning_pose.utils import io as io_utils
+from lightning_pose.io.labels import parse_label_csv
+from lightning_pose.io.paths import get_context_img_paths, resolve_path
 
 logger = logging.getLogger(__name__)
 
@@ -181,9 +182,9 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         self.corpus = corpus
 
         # load csv data
-        csv_file = io_utils.resolve_path(csv_path, root_directory)
+        csv_file = resolve_path(csv_path, root_directory)
 
-        labeled_data = io_utils.parse_label_csv(str(csv_file), header_rows=header_rows)
+        labeled_data = parse_label_csv(str(csv_file), header_rows=header_rows)
         self.keypoint_names = labeled_data.keypoint_names
         self.image_names = labeled_data.image_names
         self.keypoints = labeled_data.keypoints
@@ -226,7 +227,7 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
 
         # load bounding box data
         if bbox_path:
-            bbox_file = io_utils.resolve_path(bbox_path, root_directory)
+            bbox_file = resolve_path(bbox_path, root_directory)
             bboxes_df = pd.read_csv(bbox_file, header=[0], index_col=0)
             assert bboxes_df.index.tolist() == self.image_names
             bboxes = bboxes_df.to_numpy()
@@ -382,7 +383,7 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
             assert isinstance(transformed_images, torch.Tensor)
 
         else:
-            context_img_paths = io_utils.get_context_img_paths(img_path)
+            context_img_paths = get_context_img_paths(img_path)
             # read the images from image list to create dataset
             images = []
             for path in context_img_paths:

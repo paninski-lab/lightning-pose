@@ -9,7 +9,7 @@ from typing import cast
 
 import pandas as pd
 
-from lightning_pose.utils.io import fix_empty_first_row
+from lightning_pose.io.labels import fix_empty_first_row
 
 logger = logging.getLogger(__name__)
 

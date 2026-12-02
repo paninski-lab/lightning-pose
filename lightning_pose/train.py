@@ -29,15 +29,12 @@ from lightning_pose.data import (
     get_imgaug_transform,
 )
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
+from lightning_pose.io.paths import return_absolute_data_paths, return_absolute_path
+from lightning_pose.io.video import has_videos
 from lightning_pose.losses import get_loss_factories
 from lightning_pose.models import get_model
 from lightning_pose.utils import pretty_print_cfg, pretty_print_str
 from lightning_pose.utils.device import get_accelerator
-from lightning_pose.utils.io import (
-    return_absolute_data_paths,
-    return_absolute_path,
-)
-from lightning_pose.utils.io_video import has_videos
 
 logger = logging.getLogger(__name__)
 
