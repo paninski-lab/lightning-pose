@@ -56,7 +56,7 @@ Lightning Pose
    * - Multi-dataset training and fine-tuning [12]_
      - ✅ Yes
      - 🟡 CPU
-     - ❓ Not tested
+     - ✅ Yes
    * - Prediction on videos [13]_
      - ✅ Yes
      - 🟡 CPU
@@ -171,8 +171,8 @@ Notes
    Lightning Pose stops with an error on other systems.
 .. [2] On the CPU, predictions in bf16 differ slightly from fp32 (under 1 pixel on average, more for
    a few keypoints; `issue 527 <https://github.com/paninski-lab/lightning-pose/issues/527>`_), and
-   on Linux / WSL2 they took about 27 times longer than fp32. On the CPU, use fp32. bf16 also ran
-   on the GPU on Linux / WSL2, and on Windows with a heatmap model and a ViT.
+   on Linux / WSL2 they took about 27 times longer than fp32. On the CPU, use fp32. On the GPU,
+   bf16 ran on Linux / WSL2 and Windows.
 .. [3] With an NVIDIA GPU and NVIDIA DALI, ``recommend`` suggests semi-supervised losses. Without
    either, it sets losses_to_use (the semi-supervised losses to train with) to an empty list and
    says why. Ran on all three systems, with and without a GPU on Linux / WSL2 and Windows.
@@ -180,7 +180,8 @@ Notes
    onnxruntime or onnxruntime-gpu (see the :doc:`installation guide <installation_guide>`);
    without them, export stops with an error that names the missing package. On all three systems,
    heatmap and ViT models exported as fp32 predicted at batch sizes 1 and 8 (on the GPU on
-   Linux / WSL2, on the CPU on macOS and Windows); on macOS an fp16 heatmap export also ran.
+   Linux / WSL2 and Windows, on the CPU on macOS and Windows); on macOS an fp16 heatmap export also
+   ran.
    Context models export, but predicting with an exported context model fails, on videos and on
    labeled frames, on all three systems.
 
@@ -217,8 +218,8 @@ Notes
    ``pip install pynvvideocodec`` (2.2.4 in our test).
 .. [12] Training one model on several labeled datasets, and fine-tuning it (LoRA and anchored
    fine-tuning); see :doc:`user_guide_advanced/multi_dataset_training`. Single view only. On
-   Linux / WSL2 (GPU) and macOS (CPU), a short multi-dataset training run and a LoRA fine-tune from
-   it both finished, and both models predicted a video.
+   Linux / WSL2 and Windows (GPU) and macOS (CPU), a short multi-dataset training run and a LoRA
+   fine-tune from it both finished, and both models predicted a video.
 .. [13] Without an NVIDIA GPU (macOS, or Linux / WSL2 and Windows without CUDA), predicting with a
    model trained with semi-supervised losses fails with an error that semi-supervised training
    requires an NVIDIA GPU. To predict on the CPU, add ``--overrides 'model.losses_to_use=[]'`` to
@@ -242,8 +243,7 @@ show whether a feature runs. We did not compare accuracy between operating syste
   this page.
 * **Lightning Pose 2.5.0**: on 2 December 2026, bf16 prediction, prediction on the CPU,
   ``recommend``, ONNX export, ``convert``, ``crop`` and multi-dataset training were run with
-  Lightning Pose 2.5.0 on Linux / WSL2 and macOS, and all but multi-dataset training on Windows,
-  with small models trained on the example dataset. Those rows show 2.5.0. Until 2.5.0 is on
+  Lightning Pose 2.5.0 on all three systems, with small models trained on the example dataset. Those rows show 2.5.0. Until 2.5.0 is on
   PyPI, install from source to get that version.
 * Parts of the app were tested by clicking through the interface (including uploading videos on
   Windows), and other parts through its API.
