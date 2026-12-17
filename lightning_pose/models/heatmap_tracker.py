@@ -26,7 +26,6 @@ from lightning_pose.models.datatypes import (
     HeatmapTrackerUnlabeledOutputsDict,
 )
 from lightning_pose.models.heads import HeatmapHead, HeatmapNonlinearHead
-from lightning_pose.models.teacher import AnchorTeacher
 
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
@@ -167,9 +166,6 @@ class HeatmapTracker(BaseSupervisedTracker):
         # optional per-(frame, keypoint) weights, set by whatever replaced the targets
         if "heatmaps_weights" in batch_dict:
             out["heatmaps_weights"] = batch_dict["heatmaps_weights"]
-        teacher = AnchorTeacher.of(self)
-        if teacher is not None:
-            out["heatmaps_teacher"] = teacher(batch_dict["images"])
         return out
 
     def predict_step(

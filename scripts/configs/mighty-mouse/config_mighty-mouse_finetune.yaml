@@ -1,11 +1,12 @@
 # Mighty Mouse fine-tuning: adapt the base model (`config_mighty-mouse.yaml`) to a new dataset
-# with LoRA adapters on the backbone, while an anchor loss keeps the keypoints the new dataset
-# does not label close to the base model's predictions. Shown for the ibl dataset.
+# with LoRA adapters on the backbone, while the base model acts as a teacher that supervises
+# the keypoints the new dataset does not label (`training.teacher`). Shown for the ibl dataset.
 # For field descriptions see `config_default.yaml` in this directory; the fine-tuning options
 # are described in docs/source/user_guide_advanced/multi_dataset_training.rst.
 #
-# Set `data.data_dir` / `data.csv_file` to the new dataset, and `model.checkpoint` to the base
-# model's checkpoint. `data.keypoint_names` must be the base model's keypoints.
+# Set `data.data_dir` / `data.csv_file` to the new dataset, `model.checkpoint` to the base
+# model's checkpoint and `training.teacher.model_dir` to the base model's directory.
+# `data.keypoint_names` must be the base model's keypoints.
 
 data:
   image_resize_dims:
@@ -86,6 +87,11 @@ training:
     multisteplr:
       milestone_steps: [3000]
       gamma: 0.5
+  # the base model supervises the keypoints a frame does not label; its directory holds
+  # config.yaml and the weights. Channels are matched to the student's by keypoint name.
+  teacher:
+    model_dir: /path/to/mighty-mouse
+    weight: 1.0
 
 model:
   losses_to_use: []
@@ -94,56 +100,12 @@ model:
   heatmap_loss_type: mse
   head: heatmap_cnn_nonlinear
   model_name: mighty-mouse-finetune
-  # the base model being fine-tuned (also the frozen anchor teacher)
+  # the base model being fine-tuned: the weights the student starts from
   checkpoint: /path/to/mighty-mouse/checkpoints/best.ckpt
   lora:
     rank: 64
     alpha: 128
     lr: 2.0e-04
-  anchor:
-    weight: 1.0
-    # keypoints the base model was trained on
-    keypoints:
-      - d1_tip_left
-      - d1_tip_right
-      - d2_tip_left
-      - d2_tip_right
-      - d3_tip_left
-      - d3_tip_right
-      - d4_tip_left
-      - d4_tip_right
-      - ear_base_left
-      - ear_base_right
-      - ear_bottom_left
-      - ear_bottom_right
-      - ear_tip_left
-      - ear_tip_right
-      - ear_top_left
-      - ear_top_right
-      - eye_back_left
-      - eye_back_right
-      - eye_bottom_left
-      - eye_bottom_right
-      - eye_front_left
-      - eye_front_right
-      - eye_top_left
-      - eye_top_right
-      - lowerlip
-      - mouth
-      - nose_bottom
-      - nose_tip
-      - nose_top
-      - pad_side_left
-      - pad_side_right
-      - pad_top_left
-      - pad_top_right
-      - pupil_center_left
-      - pupil_center_right
-      - tongue_tip
-      - upperlip_left
-      - upperlip_right
-      - wrist_left
-      - wrist_right
 
 dali:
   general:

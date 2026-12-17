@@ -281,11 +281,19 @@ Reference configs (the source of truth for option values; the docs do not repeat
 - `model.lora` (`models/backbones/lora.py`): `load_model_from_checkpoint` sets adapter tensors
   aside, rebuilds the adapters from the config and loads them, so a LoRA config must match the
   checkpoint's rank and targets.
-- `model.anchor`: the frozen teacher is `models/teacher.py::AnchorTeacher`. `models/factory.py`
-  attaches it with `AnchorTeacher.from_model(model).attach(model)`; it is deliberately not a
-  submodule (absent from `state_dict`, optimizer, `.train()` and DDP), and `HeatmapTracker` reaches
-  it only through `AnchorTeacher.of(self)`. `AnchorHeatmapLoss` consumes its heatmaps. Not yet
-  checked for multi-GPU or export.
+- `training.teacher` (adaptation and distillation): the teacher is `models/teacher.py::Teacher`,
+  a trained model loaded from its directory (`Teacher.from_dir`), independent of the student, so
+  the two may differ in backbone. It is held only by the `callbacks.py::TeacherTargets` callback,
+  never by the student (absent from `state_dict`, optimizer and DDP; checkpoints, inference and
+  export never see it). On `on_train_batch_start` the callback runs the teacher on the batch's
+  images and `teacher.py::mix_targets` rewrites `batch['heatmaps']` and adds
+  `batch['heatmaps_weights']` (per (frame, keypoint)); `HeatmapTracker` just passes the weights on
+  and `HeatmapLoss` multiplies by them, so neither knows where targets came from. Adaptation vs
+  distillation is only `use_labels`. Student and teacher channels are matched by keypoint name
+  (`Teacher.channel_map`), so a student with extra keypoints needs no student-side change. Keep
+  the callback ahead of any callback that alters `batch['images']`; it applies the trainer's
+  precision via `precision_plugin.forward_context()`. Single-view heatmap models only; not yet
+  checked for multi-GPU.
 
 ### Dataset class hierarchy (`lightning_pose/data/datasets.py`)
 

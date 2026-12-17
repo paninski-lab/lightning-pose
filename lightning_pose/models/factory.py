@@ -43,7 +43,6 @@ from lightning_pose.models.base import (
     _apply_defaults_for_optimizer_params,
     check_if_semi_supervised,
 )
-from lightning_pose.models.teacher import AnchorTeacher
 from lightning_pose.utils.device import require_cuda_for_semi_supervised
 
 if TYPE_CHECKING:
@@ -333,20 +332,6 @@ def get_model(
         logger.info(f'loading weights from {weights}')
         state_dict = checkpoint.read(weights)['state_dict']
         checkpoint.remap_legacy_keys(state_dict)
-        checkpoint.load_into(
-            model, state_dict, source=weights, anchor=bool(cfg.model.get('anchor', None)),
-        )
-
-    # anchor teacher: a frozen copy of the model as loaded (see models/teacher.py)
-    anchor_cfg = cfg.model.get('anchor', None)
-    if anchor_cfg and data_module is not None:
-        if not cfg.model.get('checkpoint', None):
-            raise ValueError('model.anchor requires model.checkpoint (the teacher weights)')
-        if cfg.model.model_type != 'heatmap':
-            raise ValueError('model.anchor is implemented for single-view heatmap models only')
-        AnchorTeacher.from_model(model).attach(model)
-        logger.info(
-            f'anchor: frozen teacher attached (weight {float(anchor_cfg.get("weight", 1.0)):g})'
-        )
+        checkpoint.load_into(model, state_dict, source=weights)
 
     return model

@@ -220,7 +220,7 @@ Notes
 .. [11] Worked on Windows in our test, with one single-view H.264 video, although the Lightning
    Pose API documentation describes this reader as Linux only. Install it with
    ``pip install pynvvideocodec`` (2.2.4 in our test).
-.. [12] Training one model on several labeled datasets, and fine-tuning it (LoRA and anchored
+.. [12] Training one model on several labeled datasets, and fine-tuning it (LoRA and teacher-supervised
    fine-tuning); see :doc:`user_guide_advanced/multi_dataset_training`. Single view only. On
    Linux / WSL2 and Windows (GPU) and macOS (CPU), a short multi-dataset training run and a LoRA
    fine-tune from it both finished, and both models predicted a video.
