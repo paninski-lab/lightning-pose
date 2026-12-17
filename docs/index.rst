@@ -17,7 +17,7 @@ Lightning Pose Homepage
      :doc:`installation guide <source/installation_guide>`.
 
    * **See what's new:**
-     Check out the `release notes <https://github.com/paninski-lab/lightning-pose-app?tab=readme-ov-file#-release-notes>`_
+     Check out the `release notes <https://github.com/paninski-lab/lightning-pose-app/blob/main/CHANGELOG.md>`_
      for the latest updates. New capabilities are released weekly.
 
    * **📣 Join the discord:** Have a question or feature request?
