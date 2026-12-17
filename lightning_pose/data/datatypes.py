@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -184,8 +184,13 @@ class BaseLabeledBatchDict(_DatasetIdBatchField):
 
 
 class HeatmapLabeledBatchDict(BaseLabeledBatchDict):
-    """Batch type for heatmap labeled data."""
+    """Batch type for heatmap labeled data.
+
+    ``heatmaps_weights`` is not produced by datasets; a callback may add it to give each
+    (frame, keypoint) target a loss weight (see ``HeatmapTracker.get_loss_inputs_labeled``).
+    """
     heatmaps: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]
+    heatmaps_weights: NotRequired[Float[torch.Tensor, "batch num_keypoints"]]
 
 
 class MultiviewLabeledBatchDict(TypedDict):

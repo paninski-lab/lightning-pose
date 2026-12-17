@@ -43,7 +43,13 @@ class _AnchorTeacherOutputField(TypedDict, total=False):
     heatmaps_teacher: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]
 
 
-class HeatmapTrackerLabeledOutputsDict(_AnchorTeacherOutputField):
+class _HeatmapWeightsOutputField(TypedDict, total=False):
+    """Optional key: per-(frame, keypoint) loss weights carried by the batch; absent without."""
+
+    heatmaps_weights: Float[torch.Tensor, "batch num_keypoints"]
+
+
+class HeatmapTrackerLabeledOutputsDict(_AnchorTeacherOutputField, _HeatmapWeightsOutputField):
     """Return type of ``HeatmapTracker.get_loss_inputs_labeled()`` and
     ``HeatmapTrackerMHCRNN.get_loss_inputs_labeled()``."""
     heatmaps_targ: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]
