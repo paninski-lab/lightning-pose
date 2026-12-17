@@ -2,6 +2,7 @@ import contextlib
 import copy
 import json
 from pathlib import Path
+from typing import cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -20,6 +21,7 @@ from lightning_pose.callbacks import (
     UnfreezeBackbone,
     get_callbacks,
 )
+from lightning_pose.data.datatypes import HeatmapLabeledBatchDict
 from lightning_pose.models.teacher import Teacher
 
 
@@ -941,17 +943,17 @@ class TestTeacherTargets:
         from lightning_pose.models.heatmap_tracker import HeatmapTracker
 
         student = HeatmapTracker(num_keypoints=3, backbone='resnet18', pretrained=False)
-        batch = {
+        batch = cast(HeatmapLabeledBatchDict, {
             'images': torch.rand(2, 3, 128, 128),
             'keypoints': torch.rand(2, 6),
             'bbox': torch.tensor([[0, 0, 128, 128]] * 2),
             'heatmaps': torch.zeros(2, 3, 32, 32),
-        }
+        })
         out = student.get_loss_inputs_labeled(batch)
         assert 'heatmaps_weights' not in out
         batch['heatmaps_weights'] = torch.ones(2, 3)
         out = student.get_loss_inputs_labeled(batch)
-        assert out['heatmaps_weights'] is batch['heatmaps_weights']
+        assert out.get('heatmaps_weights') is batch['heatmaps_weights']
 
 
 class TestTeacherTargetsFit:
