@@ -15,7 +15,7 @@ from moviepy import VideoFileClip
 from omegaconf import DictConfig
 from PIL import Image
 
-from lightning_pose.data.bboxes import keypoints_to_bboxes
+from lightning_pose.data.bboxes import usable_keypoints_to_bboxes
 from lightning_pose.data.utils import count_frames
 from lightning_pose.io.labels import fix_empty_first_row
 from lightning_pose.io.paths import get_context_img_paths
@@ -39,6 +39,7 @@ def _compute_bbox_df(
     crop_ratio: float | None = None,
     crop_height: int | None = None,
     crop_width: int | None = None,
+    confidence_thresh: float = 0.0,
 ) -> pd.DataFrame:
     """Compute a bounding-box DataFrame from predicted keypoint positions.
 
@@ -52,48 +53,140 @@ def _compute_bbox_df(
     When ``crop_height``/``crop_width`` are used, the box is a fixed size centred on the
     per-frame mean of the anchor keypoints.
 
+    Anchor keypoints with non-finite coordinates or confidence below ``confidence_thresh`` are
+    ignored, following the rule of ``litpose predict --detector``
+    (:func:`lightning_pose.data.bboxes.usable_keypoints_to_bboxes`). Frames left with too few
+    usable anchors get NaN rows; see :func:`_fill_invalid_bboxes`.
+
     Args:
         pred_df: DataFrame of predictions with a MultiIndex column of ``(scorer, bodypart, coord)``
-            or equivalent; must contain x and y coordinate columns.
+            or equivalent; must contain x and y coordinate columns, and likelihood columns if
+            ``confidence_thresh`` is positive.
         anchor_keypoints: list of keypoint names used to determine the bounding box centre and
             size; pass an empty list to use all keypoints.
         crop_ratio: scale factor applied to the keypoint span to determine bbox size.
         crop_height: fixed bbox height in pixels; must be provided together with ``crop_width``.
         crop_width: fixed bbox width in pixels; must be provided together with ``crop_height``.
+        confidence_thresh: anchor keypoints with likelihood below this value are ignored.
 
     Returns:
-        DataFrame with columns ``["x", "y", "h", "w"]`` and the same index as ``pred_df``.
+        DataFrame with columns ``["x", "y", "h", "w"]`` and the same index as ``pred_df``; rows
+        of frames with too few usable anchors are NaN.
 
     Raises:
         ValueError: if both ``crop_ratio`` and ``crop_height``/``crop_width`` are provided, or
-            if neither is provided.
+            if neither is provided, or if ``confidence_thresh`` is positive and ``pred_df`` has
+            no likelihood columns.
     """
-    # Get x,y columns for anchor_keypoints (or all keypoints if anchor_keypoints is empty)
-    coord_mask = pred_df.columns.get_level_values("coords").isin(["x", "y"])
+    bodyparts = pred_df.columns.get_level_values("bodyparts")
+    coords = pred_df.columns.get_level_values("coords")
+    in_anchors = np.ones(len(bodyparts), dtype=bool)
     if len(anchor_keypoints) > 0:
         # Validate anchor keypoints.
-        invalid_keypoints = set(anchor_keypoints) - set(
-            pred_df.columns.get_level_values("bodyparts")
-        )
+        invalid_keypoints = set(anchor_keypoints) - set(bodyparts)
         assert (
             not invalid_keypoints
         ), f"Anchor keypoints not found in DataFrame: {invalid_keypoints}"
-
-        coord_mask &= pred_df.columns.get_level_values("bodyparts").isin(anchor_keypoints)
+        in_anchors = np.asarray(bodyparts.isin(anchor_keypoints))
 
     # Shape: (frames, keypoints, x|y)
-    keypoints_per_frame = pred_df.loc[:, coord_mask].to_numpy().reshape(pred_df.shape[0], -1, 2)
+    keypoints_per_frame = (
+        pred_df.loc[:, in_anchors & np.asarray(coords.isin(["x", "y"]))]
+        .to_numpy(dtype=np.float64)
+        .reshape(pred_df.shape[0], -1, 2)
+    )
 
-    bboxes = keypoints_to_bboxes(
+    # Shape: (frames, keypoints); likelihood is only needed when a threshold is applied
+    if confidence_thresh > 0:
+        is_likelihood = in_anchors & np.asarray(coords == "likelihood")
+        if not is_likelihood.any():
+            raise ValueError("confidence_thresh requires likelihood columns in the predictions.")
+        confidence = pred_df.loc[:, is_likelihood].to_numpy(dtype=np.float64)
+    else:
+        confidence = np.ones(keypoints_per_frame.shape[:2])
+
+    bboxes, is_valid = usable_keypoints_to_bboxes(
         torch.from_numpy(keypoints_per_frame),
+        torch.from_numpy(confidence),
         crop_ratio=crop_ratio,
         crop_height=crop_height,
         crop_width=crop_width,
-    ).numpy()
+        confidence_thresh=confidence_thresh,
+    )
+    bbox_df = pd.DataFrame(
+        bboxes.numpy(), index=pd.Index(pred_df.index), columns=pd.Index(["x", "y", "h", "w"]),
+    )
+    if not bool(is_valid.all()):
+        bbox_df = bbox_df.astype(float)
+        bbox_df.loc[~is_valid.numpy()] = np.nan
+    return bbox_df
 
-    index = pred_df.index
 
-    return pd.DataFrame(bboxes, index=pd.Index(index), columns=pd.Index(["x", "y", "h", "w"]))
+def _video_frame_size(video_file: Path) -> tuple[int, int]:
+    """Return the (height, width) of the frames of a video file."""
+    cap = cv2.VideoCapture(str(video_file))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    cap.release()
+    if height <= 0 or width <= 0:
+        raise ValueError(f"could not read the frame size of {video_file}")
+    return height, width
+
+
+def _fill_invalid_bboxes(
+    bbox_df: pd.DataFrame,
+    video_file: Path | None = None,
+    data_dir: Path | None = None,
+) -> pd.DataFrame:
+    """Replace the NaN rows of ``bbox_df`` (frames with too few usable anchors) with fallbacks.
+
+    Exactly one of ``video_file`` and ``data_dir`` says what the frames are:
+
+    - video frames are consecutive, so an invalid frame reuses the previous frame's box, as
+      ``litpose predict --detector`` does; invalid frames before the first valid one get the
+      full-frame box.
+    - labeled frames are not consecutive, so an invalid frame gets the full-frame box, read from
+      the size of its image.
+
+    Args:
+        bbox_df: output of :func:`_compute_bbox_df`.
+        video_file: the video the frames come from.
+        data_dir: root directory that the index of ``bbox_df`` (image paths) is relative to.
+
+    Returns:
+        DataFrame with the same layout as ``bbox_df``, with integer dtype and no NaN.
+
+    Raises:
+        ValueError: if there are invalid frames and the matching argument is missing.
+    """
+    is_invalid = bbox_df["x"].isna().to_numpy()
+    if not is_invalid.any():
+        return bbox_df.astype(np.int64)
+    num_invalid = int(is_invalid.sum())
+
+    if video_file is not None:
+        height, width = _video_frame_size(video_file)
+        bbox_df = bbox_df.ffill()
+        bbox_df.loc[bbox_df["x"].isna()] = [0, 0, height, width]
+        logger.warning(
+            f"{num_invalid}/{len(bbox_df)} frames have too few usable anchor keypoints; "
+            f"using the previous frame's box (full frame if there is none)"
+        )
+    elif data_dir is not None:
+        for idx in bbox_df.index[is_invalid]:
+            with Image.open(data_dir / str(idx)) as img:
+                width, height = img.size
+            bbox_df.loc[idx] = [0, 0, height, width]
+        logger.warning(
+            f"{num_invalid}/{len(bbox_df)} labeled frames have too few usable anchor keypoints; "
+            f"using the full frame"
+        )
+    else:
+        raise ValueError(
+            f"{num_invalid} frames have too few usable anchor keypoints; pass video_file or "
+            f"data_dir so a fallback box can be chosen."
+        )
+    return bbox_df.astype(np.int64)
 
 
 def _crop_image(img_path: Path, bbox: tuple[int, int, int, int], cropped_img_path: Path) -> None:
@@ -287,14 +380,28 @@ def generate_bbox(
     input_preds_file: Path,
     detector_cfg: DictConfig,
     output_bbox_file: Path,
+    confidence_thresh: float = 0.0,
+    video_file: Path | None = None,
+    data_dir: Path | None = None,
 ) -> None:
     """Compute bounding boxes from model predictions and save to a CSV file.
+
+    Anchor keypoints with non-finite coordinates or likelihood below ``confidence_thresh`` are
+    ignored. Frames left with fewer than two usable anchors get a fallback box, which depends
+    on the kind of input: the previous frame's box for a video (``video_file``), the full
+    frame for labeled frames (``data_dir``). One of the two is only needed if such frames
+    occur.
 
     Args:
         input_preds_file: path to the predictions CSV produced by ``litpose predict``.
         detector_cfg: OmegaConf config containing ``anchor_keypoints`` and either
             ``crop_ratio`` or ``crop_height``/``crop_width``.
         output_bbox_file: path where the bbox CSV will be written.
+        confidence_thresh: anchor keypoints with likelihood below this value are ignored; the
+            default of 0 uses every finite anchor.
+        video_file: the video that the predictions are for, if they are for a video.
+        data_dir: root directory of the labeled frames, if the predictions are for labeled
+            frames.
     """
     # use predictions rather than CollectedData.csv because collected data can have NaNs
     pred_df = pd.read_csv(input_preds_file, header=[0, 1, 2], index_col=0)
@@ -305,7 +412,9 @@ def generate_bbox(
         crop_ratio=detector_cfg.get('crop_ratio'),
         crop_height=detector_cfg.get('crop_height'),
         crop_width=detector_cfg.get('crop_width'),
+        confidence_thresh=confidence_thresh,
     )
+    bbox_df = _fill_invalid_bboxes(bbox_df, video_file=video_file, data_dir=data_dir)
     output_bbox_file.parent.mkdir(parents=True, exist_ok=True)
     # lineterminator='\n' -- to_csv defaults to os.linesep, which is '\r\n' on Windows;
     # forcing '\n' keeps output byte-identical across platforms.

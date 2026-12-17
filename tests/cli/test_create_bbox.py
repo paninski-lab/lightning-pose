@@ -33,6 +33,15 @@ class TestCreateBboxParser:
         assert args.crop_ratio is None
         assert args.crop_size is None
         assert args.anchor_keypoints == ''
+        assert args.confidence_thresh == 0.0
+
+    def test_confidence_thresh(self, parser, tmp_path):
+        model_dir = tmp_path / 'model'
+        model_dir.mkdir()
+        args = parser.parse_args(
+            ['create_bbox', str(model_dir), 'video.mp4', '--confidence_thresh', '0.5']
+        )
+        assert args.confidence_thresh == 0.5
 
     def test_missing_model_dir_exits(self, parser, tmp_path):
         with pytest.raises(SystemExit):
@@ -95,6 +104,7 @@ class TestHandle:
         crop_ratio=None,
         crop_size=None,
         anchor_keypoints='',
+        confidence_thresh=0.0,
     ):
         return argparse.Namespace(
             model_dir=tmp_path / 'model',
@@ -102,6 +112,7 @@ class TestHandle:
             crop_ratio=crop_ratio,
             crop_size=crop_size,
             anchor_keypoints=anchor_keypoints,
+            confidence_thresh=confidence_thresh,
         )
 
     def test_raises_when_both_crop_ratio_and_crop_size(self, tmp_path, mock_model):
@@ -180,6 +191,42 @@ class TestHandle:
         cfg = mock_gen.call_args.kwargs['detector_cfg']
         assert cfg['crop_height'] == 200
         assert cfg['crop_width'] == 200
+
+    def test_confidence_thresh_passed_through(self, tmp_path, mock_model):
+        """--confidence_thresh is forwarded to generate_bbox."""
+        args = self._make_args(tmp_path, tmp_path / 'vid.mp4', confidence_thresh=0.5)
+        with (
+            patch('lightning_pose.api.Model') as MockModel,
+            patch('lightning_pose.utils.cropzoom.generate_bbox') as mock_gen,
+        ):
+            MockModel.from_dir.return_value = mock_model
+            handle(args)
+        assert mock_gen.call_args.kwargs['confidence_thresh'] == 0.5
+
+    def test_video_input_passes_video_file_only(self, tmp_path, mock_model):
+        """A video input gives generate_bbox the video and no data_dir."""
+        video = tmp_path / 'vid.mp4'
+        args = self._make_args(tmp_path, video)
+        with (
+            patch('lightning_pose.api.Model') as MockModel,
+            patch('lightning_pose.utils.cropzoom.generate_bbox') as mock_gen,
+        ):
+            MockModel.from_dir.return_value = mock_model
+            handle(args)
+        assert mock_gen.call_args.kwargs['video_file'] == video
+        assert mock_gen.call_args.kwargs['data_dir'] is None
+
+    def test_csv_input_passes_data_dir_only(self, tmp_path, mock_model):
+        """A labeled-frames CSV gives generate_bbox the data dir and no video."""
+        args = self._make_args(tmp_path, tmp_path / 'labels.csv')
+        with (
+            patch('lightning_pose.api.Model') as MockModel,
+            patch('lightning_pose.utils.cropzoom.generate_bbox') as mock_gen,
+        ):
+            MockModel.from_dir.return_value = mock_model
+            handle(args)
+        assert mock_gen.call_args.kwargs['video_file'] is None
+        assert mock_gen.call_args.kwargs['data_dir'] == tmp_path / 'data'
 
     def test_mp4_bbox_output_path(self, tmp_path, mock_model):
         """MP4 input writes bbox to <video_preds_dir>/<stem>_bbox.csv."""

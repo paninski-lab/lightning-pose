@@ -17,6 +17,7 @@ from lightning_pose.utils.cropzoom import (
     _compute_bbox_df,
     _crop_image,
     _crop_video_moviepy,
+    _fill_invalid_bboxes,
     crop_labeled_frames,
     crop_video,
     generate_bbox,
@@ -104,6 +105,112 @@ class TestComputeBboxDf:
         """Raises ValueError when neither crop_ratio nor crop_height/width are given."""
         with pytest.raises(ValueError, match='must be provided'):
             _compute_bbox_df(pred_df, [])
+
+
+class TestComputeBboxDfConfidence:
+    """Test the confidence and non-finite handling of _compute_bbox_df."""
+
+    @pytest.fixture
+    def pred_df(self) -> pd.DataFrame:
+        """Three keypoints; frame 0 is clean, frame 1 has one NaN, frame 2 has low likelihood."""
+        columns = pd.MultiIndex.from_tuples(
+            [('s', kp, c) for kp in ('a', 'b', 'c') for c in ('x', 'y', 'likelihood')],
+            names=['scorer', 'bodyparts', 'coords'],
+        )
+        nan = np.nan
+        data = [
+            [0.0, 0.0, 0.9, 10.0, 10.0, 0.9, 20.0, 20.0, 0.9],
+            [0.0, 0.0, 0.9, 10.0, 10.0, 0.9, nan, nan, 0.9],
+            [0.0, 0.0, 0.9, 10.0, 10.0, 0.9, 500.0, 500.0, 0.1],
+        ]
+        return pd.DataFrame(data, columns=columns, index=['f0', 'f1', 'f2'])
+
+    def test_nan_anchor_is_ignored_at_default_threshold(self, pred_df):
+        """A NaN anchor is dropped even with no threshold, rather than giving a garbage box."""
+        bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.0)
+        # frame 1 uses a and b only: span 10, centre 5
+        assert bbox_df.loc['f1'].tolist() == [0, 0, 10, 10]
+        assert bbox_df.dtypes.eq(np.int64).all()
+
+    def test_low_likelihood_used_at_default_threshold(self, pred_df):
+        """With threshold 0 a low-likelihood anchor still counts."""
+        bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.0)
+        assert bbox_df.loc['f2', 'h'] == 500
+
+    def test_threshold_drops_low_likelihood_anchor(self, pred_df):
+        """With a threshold the low-likelihood anchor no longer sets the box."""
+        bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.0, confidence_thresh=0.5)
+        assert bbox_df.loc['f2'].tolist() == [0, 0, 10, 10]
+
+    def test_too_few_usable_anchors_gives_nan_row(self, pred_df):
+        """A frame left with one usable anchor is NaN for the fallback step."""
+        pred_df.loc['f2', ('s', 'b', 'likelihood')] = 0.1
+        bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.0, confidence_thresh=0.5)
+        assert bbox_df.loc['f2'].isna().all()
+        assert not bbox_df.loc['f0'].isna().any()
+
+    def test_threshold_without_likelihood_raises(self, pred_df):
+        """A positive threshold needs likelihood columns."""
+        no_lik = pred_df.drop(columns='likelihood', level='coords')
+        with pytest.raises(ValueError, match='likelihood'):
+            _compute_bbox_df(no_lik, [], crop_ratio=1.0, confidence_thresh=0.5)
+
+    def test_matches_keypoint_bbox_stage(self, pred_df):
+        """Offline boxes equal those of KeypointBboxStage for frames with usable anchors."""
+        import torch
+
+        from lightning_pose.pipelines.stages import KeypointBboxStage
+
+        thresh = 0.5
+        bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.5, confidence_thresh=thresh)
+        xy = [pred_df.xs(c, axis=1, level='coords').to_numpy() for c in ('x', 'y')]
+        kp = torch.from_numpy(np.stack(xy, axis=2))
+        conf = torch.from_numpy(pred_df.xs('likelihood', axis=1, level='coords').to_numpy())
+        stage = KeypointBboxStage(['a', 'b', 'c'], crop_ratio=1.5, confidence_thresh=thresh)
+        expected = stage(kp, conf, 1000, 1000).numpy()
+        np.testing.assert_array_equal(bbox_df.to_numpy(), expected)
+
+
+class TestFillInvalidBboxes:
+    """Test the _fill_invalid_bboxes function."""
+
+    @pytest.fixture
+    def bbox_df(self) -> pd.DataFrame:
+        """Four frames; the first and third are invalid."""
+        return pd.DataFrame(
+            [[np.nan] * 4, [1, 2, 10, 10], [np.nan] * 4, [3, 4, 12, 12]],
+            index=['a.png', 'b.png', 'c.png', 'd.png'],
+            columns=['x', 'y', 'h', 'w'],
+        )
+
+    def test_no_invalid_frames_needs_no_source(self):
+        """A complete frame is returned as ints without video_file or data_dir."""
+        df = pd.DataFrame([[1.0, 2.0, 3.0, 4.0]], columns=['x', 'y', 'h', 'w'])
+        out = _fill_invalid_bboxes(df)
+        assert out.dtypes.eq(np.int64).all()
+
+    def test_missing_source_raises(self, bbox_df):
+        """Invalid frames without video_file or data_dir cannot be filled."""
+        with pytest.raises(ValueError, match='video_file or data_dir'):
+            _fill_invalid_bboxes(bbox_df)
+
+    def test_labeled_frames_get_full_frame(self, bbox_df, tmp_path):
+        """Invalid labeled frames get the full-frame box of their own image."""
+        Image.fromarray(np.zeros((30, 40, 3), dtype=np.uint8)).save(tmp_path / 'a.png')
+        Image.fromarray(np.zeros((50, 60, 3), dtype=np.uint8)).save(tmp_path / 'c.png')
+        out = _fill_invalid_bboxes(bbox_df, data_dir=tmp_path)
+        assert out.loc['a.png'].tolist() == [0, 0, 30, 40]
+        assert out.loc['c.png'].tolist() == [0, 0, 50, 60]
+        assert out.loc['b.png'].tolist() == [1, 2, 10, 10]
+
+    def test_video_frames_reuse_previous_box(self, bbox_df, tmp_path):
+        """Invalid video frames reuse the previous box; leading ones get the full frame."""
+        video = tmp_path / 'v.mp4'
+        with patch('lightning_pose.utils.cropzoom._video_frame_size', return_value=(30, 40)):
+            out = _fill_invalid_bboxes(bbox_df, video_file=video)
+        assert out.loc['a.png'].tolist() == [0, 0, 30, 40]
+        assert out.loc['c.png'].tolist() == [1, 2, 10, 10]
+        assert out.dtypes.eq(np.int64).all()
 
 
 # TODO: Move to utils.
