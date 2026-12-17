@@ -236,6 +236,7 @@ class ModelConfig:
 
         Raises:
             AssertionError: if any check fails.
+            ValueError: if step- and epoch-based fields are mixed or missing.
         """
         train_prob = self.cfg.training.train_prob
         val_prob = self.cfg.training.val_prob
@@ -438,27 +439,59 @@ class ModelConfig:
         - epoch-based: ``min_epochs``, ``max_epochs``, ``unfreezing_epoch``, ``milestones``
         - step-based: ``min_steps``, ``max_steps``, ``unfreezing_step``, ``milestone_steps``
 
-        Raises:
-            AssertionError: if epoch- and step-based fields are mixed.
-        """
-        if "min_steps" in self.cfg.training or "max_steps" in self.cfg.training:
-            assert "min_steps" in self.cfg.training
-            assert "max_steps" in self.cfg.training
-            assert "min_epochs" not in self.cfg.training
-            assert "max_epochs" not in self.cfg.training
-            assert "unfreezing_step" in self.cfg.training
-            assert "unfreezing_epoch" not in self.cfg.training
-            if "multisteplr" in self.cfg.training.lr_scheduler_params:
-                assert "milestone_steps" in self.cfg.training.lr_scheduler_params.multisteplr
-                assert "milestones" not in self.cfg.training.lr_scheduler_params.multisteplr
+        The mode is step-based if ``min_steps`` or ``max_steps`` is set, else epoch-based. Every
+        problem is reported in one error, naming the keys to remove and the keys to add.
 
+        Raises:
+            ValueError: if the fields of the other mode are present, or fields of the mode in
+                use are missing.
+        """
+        training = self.cfg.training
+        multisteplr = training.get('lr_scheduler_params', {}).get('multisteplr')
+        lr_prefix = 'training.lr_scheduler_params.multisteplr'
+
+        # (key path, container, key)
+        step_keys = [
+            ('training.min_steps', training, 'min_steps'),
+            ('training.max_steps', training, 'max_steps'),
+            ('training.unfreezing_step', training, 'unfreezing_step'),
+        ]
+        epoch_keys = [
+            ('training.min_epochs', training, 'min_epochs'),
+            ('training.max_epochs', training, 'max_epochs'),
+            ('training.unfreezing_epoch', training, 'unfreezing_epoch'),
+        ]
+        if multisteplr is not None:
+            step_keys.append((f'{lr_prefix}.milestone_steps', multisteplr, 'milestone_steps'))
+            epoch_keys.append((f'{lr_prefix}.milestones', multisteplr, 'milestones'))
+
+        is_step_based = 'min_steps' in training or 'max_steps' in training
+        keys_used, keys_other = (step_keys, epoch_keys) if is_step_based else (
+            (epoch_keys, step_keys)
+        )
+        mode, mode_other = ('step', 'epoch') if is_step_based else ('epoch', 'step')
+
+        to_remove = [path for path, node, key in keys_other if key in node]
+        to_add = [path for path, node, key in keys_used if key not in node]
+        if not to_remove and not to_add:
+            return
+
+        if is_step_based:
+            reason = 'training.min_steps or training.max_steps is set, so training is step-based'
         else:
-            assert "min_steps" not in self.cfg.training
-            assert "max_steps" not in self.cfg.training
-            assert "min_epochs" in self.cfg.training
-            assert "max_epochs" in self.cfg.training
-            assert "unfreezing_step" not in self.cfg.training
-            assert "unfreezing_epoch" in self.cfg.training
-            if "multisteplr" in self.cfg.training.lr_scheduler_params:
-                assert "milestone_steps" not in self.cfg.training.lr_scheduler_params.multisteplr
-                assert "milestones" in self.cfg.training.lr_scheduler_params.multisteplr
+            reason = (
+                'neither training.min_steps nor training.max_steps is set, so training is '
+                'epoch-based'
+            )
+        problems = []
+        if to_remove:
+            keys = ', '.join(to_remove)
+            problems.append(f'remove {keys} (these are {mode_other}-based)')
+        if to_add:
+            keys = ', '.join(to_add)
+            problems.append(f'add {keys} (these are {mode}-based)')
+        problems_str = '; '.join(problems)
+        raise ValueError(
+            f'invalid training schedule: {reason}; {problems_str}. '
+            f'Use either steps or epochs, not both.'
+        )

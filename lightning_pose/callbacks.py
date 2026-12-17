@@ -125,12 +125,17 @@ class UnfreezeBackbone(Callback):
                 (which needs ``unfreeze_step``) and not allowed for ``ramp='geometric'``.
 
         Raises:
-            ValueError: if ``ramp`` is not recognized, or ``ramp_steps``/``unfreeze_step`` are
+            ValueError: if not exactly one of ``unfreeze_epoch`` and ``unfreeze_step`` is given,
+                if ``ramp`` is not recognized, or if ``ramp_steps``/``unfreeze_step`` are
                 inconsistent with it.
         """
-        assert (unfreeze_epoch is None) != (
-            unfreeze_step is None
-        ), "Exactly one must be provided."
+        if (unfreeze_epoch is None) == (unfreeze_step is None):
+            given = 'both were' if unfreeze_epoch is not None else 'neither was'
+            raise ValueError(
+                f'exactly one of unfreeze_epoch and unfreeze_step must be given, but {given} '
+                f'(from training.unfreezing_epoch / training.unfreezing_step: use '
+                f'unfreezing_step with step-based training, unfreezing_epoch with epoch-based)'
+            )
         self.unfreeze_epoch = unfreeze_epoch
         self.unfreeze_step = unfreeze_step
         self.initial_ratio = initial_ratio
