@@ -11,7 +11,7 @@ from omegaconf import ListConfig
 from sklearn.decomposition import PCA
 from sklearn.decomposition._pca import _infer_dimension
 from sklearn.utils._array_api import _convert_to_numpy, get_namespace
-from sklearn.utils.extmath import stable_cumsum, svd_flip
+from sklearn.utils.extmath import svd_flip
 
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.data.datasets import MultiviewHeatmapDataset
@@ -332,7 +332,7 @@ class NaNPCA(PCA):
 
     def __init__(
         self,
-        n_components: int | None = None,
+        n_components: int | float | str | None = None,
         *,
         copy: bool = True,
         whiten: bool = False,
@@ -531,7 +531,7 @@ class NaNPCA(PCA):
                 )
             else:
                 explained_variance_ratio_np = explained_variance_ratio_
-            ratio_cumsum = stable_cumsum(explained_variance_ratio_np)  # type: ignore[operator]
+            ratio_cumsum = np.cumsum(explained_variance_ratio_np, dtype=np.float64)
             n_components = np.searchsorted(ratio_cumsum, n_components, side="right") + 1
 
         # Compute noise covariance using Probabilistic PCA model
