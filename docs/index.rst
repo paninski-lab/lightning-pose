@@ -33,7 +33,7 @@ Lightning Pose Homepage
         <p style="font-size: 1.2em;">An end-to-end toolkit for robust multi-view animal pose estimation.</p>
     </div>
 
-.. grid:: 1 1 3 3
+.. grid:: 1 2 2 4
     :gutter: 3
     :class-container: feature-card-container
 
@@ -46,6 +46,11 @@ Lightning Pose Homepage
         :class-card: feature-toggle-card
 
         Temporal context networks that learn from unlabeled video.
+
+    .. grid-item-card:: 🐭 Mighty Mouse
+        :class-card: feature-toggle-card
+
+        A pretrained pose model for mice that runs on your videos out of the box.
 
     .. grid-item-card:: ☁️ Cloud Ready GUI
         :class-card: feature-toggle-card
@@ -71,6 +76,15 @@ Single-view Capabilities
 * **Unsupervised Learning:** Employs training objectives that penalize predictions for violating physical laws.
 * **Pretrained Backbone Support:** Optimized to work with generic, off-the-shelf Vision Transformer (ViT) backbones.
 
+.. rst-class:: mighty-mouse-section
+
+Mighty Mouse
+-------------
+
+* **Pretrained for mice:** Tracks 42 keypoints on the face, ears, whisker pad, tongue and forelimbs from a single camera view, with no labeling or training needed.
+* **Many labs, many setups:** Trained on labeled frames pooled from 14 datasets recorded in different labs, setups and views.
+* **One command:** Run ``litpose predict mightymouse <video_file> --output-dir <output_dir>``, or use it as the starting point for adapting to your own data. See the :doc:`Mighty Mouse guide <source/mighty_mouse>`, or read the `preprint <https://www.biorxiv.org/content/10.64898/2026.12.09.772775v1>`_.
+
 .. rst-class:: cloud-section
 
 Cloud Application & Workflow
@@ -88,6 +102,7 @@ Cloud Application & Workflow
        const detailSections = [
            document.querySelector('.multi-view-section'),
            document.querySelector('.single-view-section'),
+           document.querySelector('.mighty-mouse-section'),
            document.querySelector('.cloud-section')
        ];
 
@@ -137,38 +152,62 @@ Cloud Application & Workflow
 Read the papers
 ----------------
 
-The original Nature Methods 2024 paper that introduced Lightning Pose for single-view pose estimation using semisupervised learning and ensemble kalman smoothing (EKS):
+.. container:: paper-entry
 
-| **Lightning Pose: improved animal pose estimation via semi-supervised learning, Bayesian ensembling and cloud-native open-source tools**
-| Biderman, D., Whiteway, M. R., Hurwitz, C., et al.
+   The original Nature Methods 2024 paper that introduced Lightning Pose for single-view pose estimation using semisupervised learning and ensemble kalman smoothing (EKS):
 
-.. grid::
-   :padding: 0
-   :margin: 2 0 0 0
+   | **Lightning Pose: improved animal pose estimation via semi-supervised learning, Bayesian ensembling and cloud-native open-source tools**
+   | Biderman, D., Whiteway, M. R., Hurwitz, C., et al.
 
-   .. grid-item::
-      .. button-link:: https://pmc.ncbi.nlm.nih.gov/articles/PMC12087009/
-         :color: primary
-         :outline:
+   .. grid::
+      :padding: 0
+      :margin: 2 0 0 0
 
-         *Nature Methods* 21, 1316–1328 (2024)
+      .. grid-item::
+         .. button-link:: https://pmc.ncbi.nlm.nih.gov/articles/PMC12087009/
+            :color: primary
+            :outline:
 
-The 2026 preprint that added robust multiview support using multiview transformers (MVT),
-patch masking, 3d image augmentation and losses, and multiview EKS.
+            *Nature Methods* 21, 1316–1328 (2024)
 
-| **Lightning Pose 3D: an uncertainty-aware framework for data-efficient multi-view animal pose estimation**
-| Aharon, L., Whiteway, M. R., et al.
+.. container:: paper-entry
 
-.. grid::
-   :padding: 0
-   :margin: 2 0 0 0
+   The 2026 preprint that added robust multiview support using multiview transformers (MVT),
+   patch masking, 3d image augmentation and losses, and multiview EKS.
 
-   .. grid-item::
-      .. button-link:: https://www.biorxiv.org/content/10.64898/2026.04.20.719731v1
-         :color: primary
-         :outline:
+   | **Lightning Pose 3D: an uncertainty-aware framework for data-efficient multi-view animal pose estimation**
+   | Aharon, L., Whiteway, M. R., et al.
 
-         bioRxiv Preprint (2026)
+   .. grid::
+      :padding: 0
+      :margin: 2 0 0 0
+
+      .. grid-item::
+         .. button-link:: https://www.biorxiv.org/content/10.64898/2026.04.20.719731v1
+            :color: primary
+            :outline:
+
+            bioRxiv Preprint (2026)
+
+.. container:: paper-entry
+
+   The 2026 preprint that introduced Mighty Mouse, a pretrained pose estimation model for
+   head-fixed mice that can be run directly on new videos or adapted to new datasets
+   (see the :doc:`Mighty Mouse guide <source/mighty_mouse>`).
+
+   | **Mighty Mouse: a pose foundation model for head-fixed mice that adapts without forgetting**
+   | Aharon, L. et al.
+
+   .. grid::
+      :padding: 0
+      :margin: 2 0 0 0
+
+      .. grid-item::
+         .. button-link:: https://www.biorxiv.org/content/10.64898/2026.12.09.772775v1
+            :color: primary
+            :outline:
+
+            bioRxiv Preprint (2026)
 
 .. rst-class:: section-multi-view
 

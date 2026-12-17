@@ -11,13 +11,16 @@ use it as the starting point for adapting to your own data.
 
 .. note::
 
-  A preprint describing the model is forthcoming.
+  The model is described in the preprint `Mighty Mouse: a pose foundation model for head-fixed
+  mice that adapts without forgetting
+  <https://www.biorxiv.org/content/10.64898/2026.12.09.772775v1>`_.
 
 **On this page:**
 
 .. contents::
    :local:
-   :depth: 2
+   :depth: 1
+   :backlinks: none
 
 Run inference
 -------------
