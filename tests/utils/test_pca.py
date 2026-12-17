@@ -334,6 +334,42 @@ class TestNaNPCA:
         assert np.allclose(xhat_cust[1:], xhat_cust_nan3[1:], atol=1e-2)
         assert np.all(xhat_cust_nan3[0, :] == 0)
 
+    @pytest.mark.parametrize('dtype', [np.float64, np.float32])
+    @pytest.mark.parametrize('n_components', [0.5, 0.8, 0.95])
+    def test_nan_pca_fractional_n_components(self, base_pca, dtype, n_components):
+        from sklearn.decomposition import PCA
+
+        data, _, _, _ = base_pca
+        data_typed = data.astype(dtype)
+
+        pca_skl = PCA(n_components=n_components, svd_solver='covariance_eigh')
+        pca_skl.fit(data_typed)
+
+        pca_cust = NaNPCA(n_components=n_components)
+        pca_cust.fit(data_typed)
+
+        assert pca_skl.components_ is not None
+        assert pca_cust.n_components_ == pca_skl.n_components_
+        assert pca_cust.components_.shape == pca_skl.components_.shape
+        assert np.allclose(
+            pca_cust.explained_variance_ratio_,
+            pca_skl.explained_variance_ratio_,
+            rtol=1e-5,
+        )
+
+    def test_nan_pca_fractional_n_components_with_nans(self, base_pca):
+        data, _, _, _ = base_pca
+        data_nan = np.copy(data)
+        data_nan[0, 0] = np.nan
+        data_nan[5, 3] = np.nan
+
+        pca_cust = NaNPCA(n_components=0.8)
+        pca_cust.fit(data_nan)
+
+        assert 0 < pca_cust.n_components_ < data.shape[1]
+        assert float(np.sum(pca_cust.explained_variance_ratio_)) >= 0.8
+        assert pca_cust.components_.shape == (pca_cust.n_components_, data.shape[1])
+
 
 class TestEmpiricalEpsilon:
     """Test the class EmpiricalEpsilon."""
