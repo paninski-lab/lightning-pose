@@ -7,6 +7,7 @@ import logging
 import pytest
 import torch
 
+from lightning_pose.callbacks import get_callbacks
 from lightning_pose.data import get_data_module
 from lightning_pose.losses import get_loss_factories
 from lightning_pose.losses.factory import LossFactory
@@ -144,6 +145,57 @@ class TestGetModelCheckpoint:
             self._build(cfg_tmp, base_dataset)
         assert 'only partly matches' in caplog.text
         assert head_key in caplog.text
+
+
+class TestGetModelLora:
+    """Test model.lora on its own: a frozen backbone with adapters and a trained head."""
+
+    def test_lora_trains_adapters_and_head_only_without_a_teacher(
+        self, cfg, heatmap_data_module, tmp_path,
+    ):
+        from lightning import Trainer
+
+        from lightning_pose.models.backbones.lora import lora_parameters
+        from tests.models.backbones.test_vit_dino import tiny_dinov3_config
+
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.backbone = 'vits_dinov3'
+        cfg_tmp.model.backbone_pretrained = False
+        cfg_tmp.model.backbone_config = tiny_dinov3_config()
+        cfg_tmp.model.lora = {'rank': 2, 'alpha': 4, 'lr': 1e-2}
+        cfg_tmp.training.unfreezing_epoch = None
+        cfg_tmp.training.unfreezing_step = 1
+        assert 'teacher' not in cfg_tmp.training
+        loss_factories = get_loss_factories(cfg_tmp, data_module=heatmap_data_module)
+        model = get_model(cfg_tmp, data_module=heatmap_data_module, loss_factories=loss_factories)
+
+        lora_ids = {id(p) for p in lora_parameters(model.backbone)}
+        assert lora_ids
+        base = {n: p.detach().clone() for n, p in model.backbone.named_parameters()
+                if id(p) not in lora_ids}
+        head = {n: p.detach().clone() for n, p in model.head.named_parameters()}
+        adapters = {n: p.detach().clone() for n, p in model.backbone.named_parameters()
+                    if id(p) in lora_ids}
+
+        callbacks = get_callbacks(cfg_tmp, checkpointing=False, lr_monitor=False)
+        trainer = Trainer(
+            accelerator='cpu', max_steps=3, limit_train_batches=3, limit_val_batches=0,
+            callbacks=callbacks, logger=False, enable_checkpointing=False,
+            enable_progress_bar=False, default_root_dir=tmp_path,
+        )
+        trainer.fit(model, datamodule=heatmap_data_module)
+
+        # the frozen backbone is exactly unchanged; adapters and head have moved
+        for n, p in model.backbone.named_parameters():
+            if id(p) not in lora_ids:
+                assert torch.equal(p, base[n]), n
+        assert any(not torch.equal(p, head[n]) for n, p in model.head.named_parameters())
+        assert any(
+            not torch.equal(p, adapters[n]) for n, p in model.backbone.named_parameters()
+            if id(p) in lora_ids
+        )
 
 
 class TestHeatmapTrackerHead:

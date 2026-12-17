@@ -117,6 +117,10 @@ With ``model.lora`` the pretrained backbone weights are frozen and three groups 
 * the head, from the first step, at ``training.optimizer_params.learning_rate``;
 * nothing else: ``training.unfreezing_step`` has no effect on the frozen backbone.
 
+``model.lora`` is independent of ``training.teacher`` and of ``model.checkpoint``: on its own it
+trains a model whose pretrained backbone (e.g. DINOv3) stays frozen, learning only the adapters
+and a head that starts from scratch.
+
 The two learning rates are independent. The example config uses 5e-4 for the head and 2e-4 for
 the adapters.
 
@@ -204,6 +208,8 @@ Complete, working configs for the head-fixed mouse model (ViT-B DINOv3 at 384 px
 
 * ``config_mighty-mouse.yaml``: train the base model on a corpus merged from 14 datasets
   (stratified split, temperature sampling, per-dataset zoom, nonlinear head, unfreeze warm-up).
+* ``config_mighty-mouse_distill.yaml``: train a ViT-S student on the heatmaps of that base model
+  (``training.teacher`` with ``use_labels: false``); see `Distillation`_.
 * ``config_mighty-mouse_finetune.yaml``: fine-tune that model on a new dataset with LoRA and the
   base model as a teacher.
 

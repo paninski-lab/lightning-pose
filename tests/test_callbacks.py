@@ -999,6 +999,41 @@ class TestTeacherTargetsFit:
         assert torch.allclose(batch['heatmaps'], expected)
 
 
+    def test_teacher_targets_distills_a_different_backbone(
+        self, cfg, heatmap_data_module, tmp_path,
+    ):
+        """A student with another backbone trains on the teacher's heatmaps; teacher stays put."""
+        from lightning_pose.losses import get_loss_factories
+        from lightning_pose.models import get_model
+
+        def build(backbone: str):
+            cfg_tmp = copy.deepcopy(cfg)
+            cfg_tmp.model.losses_to_use = []
+            cfg_tmp.model.model_type = 'heatmap'
+            cfg_tmp.model.backbone = backbone
+            cfg_tmp.model.backbone_pretrained = False
+            factories = get_loss_factories(cfg_tmp, data_module=heatmap_data_module)
+            return get_model(cfg_tmp, data_module=heatmap_data_module, loss_factories=factories)
+
+        teacher_net, student = build('resnet34'), build('resnet18')
+        names = list(cfg.data.keypoint_names)
+        callback = TeacherTargets(Teacher(teacher_net, names), names, use_labels=False)
+        teacher_before = {k: v.clone() for k, v in teacher_net.state_dict().items()}
+        student_before = {k: v.clone() for k, v in student.state_dict().items()}
+
+        trainer = Trainer(
+            accelerator='cpu', max_steps=2, limit_train_batches=2, limit_val_batches=0,
+            callbacks=[callback], logger=False, enable_checkpointing=False,
+            enable_progress_bar=False, default_root_dir=tmp_path,
+        )
+        trainer.fit(student, datamodule=heatmap_data_module)
+
+        assert all(torch.equal(v, teacher_net.state_dict()[k]) for k, v in teacher_before.items())
+        assert any(not torch.equal(v, student.state_dict()[k]) for k, v in student_before.items())
+        # the teacher never became part of the student
+        assert not any(k.startswith('teacher') for k in student.state_dict())
+
+
 class TestGetTeacherCallback:
     """Test the function get_teacher_callback via get_callbacks."""
 

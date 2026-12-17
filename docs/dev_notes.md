@@ -3,81 +3,75 @@
 Design ideas and open questions that are not ready to implement. Not user documentation (see
 `docs/source/`) and not an architecture reference (see `CLAUDE.md`).
 
-## Anchor teacher (`model.anchor`)
+## Teacher (`training.teacher`): next steps
 
-### Where it stands
+`models/teacher.py::Teacher` and `callbacks.py::TeacherTargets` are described in `CLAUDE.md`.
+Two extensions are designed for but not built.
 
-`lightning_pose/models/teacher.py::AnchorTeacher` holds the frozen copy of the starting model
-that anchored fine-tuning distills from. It is deliberately **not a submodule** of the student:
+### Hub names as a teacher source
 
-- `AnchorTeacher.from_model(model)` deep-copies the model with `loss_factory` /
-  `loss_factory_unsup` detached (they hold the data module and, for semi-supervised models, a
-  DALI pipeline that cannot be copied), freezes it and sets it to eval.
-- `attach(student)` stores it with `object.__setattr__`, so it is absent from `state_dict`
-  (checkpoints), `parameters()` (optimizer), `.train()` / `.eval()` propagation and DDP.
-- `HeatmapTracker.get_loss_inputs_labeled` calls `AnchorTeacher.of(self)` and, if present, puts
-  `heatmaps_teacher` in the output dict; `AnchorHeatmapLoss` consumes it.
+Today `training.teacher.model_dir` must be a trained model directory (`config.yaml` plus weights).
+`Teacher.from_dir` goes through `Model.from_dir`, and `hub.download(name)` already returns a
+directory with that layout (`Model.from_pretrained` uses it), so the plumbing is small:
 
-This contained the hack in one documented place without changing behavior. It is not the
-tidiest design, for these reasons:
+- Accept `training.teacher.name` (a `hub.known_names()` entry) as an alternative to `model_dir`,
+  mutually exclusive, and resolve it to a directory in `get_teacher_callback`.
+- Aliases move between releases (`mightymouse`). Log, and ideally write back to the saved
+  config, `hub.canonical_name(name)`, otherwise a run cannot be reproduced.
+- DINOv3 is gated; `backbone_config.json` next to the weights lets the teacher build without
+  that download, but check it end to end from a clean cache.
+- Under multi-GPU each rank would call `download` at once. Download on rank zero first (or in
+  `train()` before the trainer starts) and let the others read the cache.
+- The downloaded directory is read-only; `Teacher.from_dir` only reads it, but verify nothing
+  in `Model.from_dir` / `_load` writes there.
 
-- The student still knows teachers exist: `HeatmapTracker` imports `AnchorTeacher`, and the
-  output dict has an optional `heatmaps_teacher` key (`_AnchorTeacherOutputField` in
-  `models/datatypes.py`).
-- The teacher moves to the batch's device lazily inside the forward path, because
-  `student.to(device)` never reaches it.
-- **Not checked for multi-GPU (DDP) training or ONNX / TensorRT export.** The teacher sits
-  outside the module tree, so neither wrapper knows about it. With DDP each rank would hold its
-  own copy; whether Lightning moves or wraps it correctly is untested.
-- The loss supports unlabeled batches (`heatmaps_targ=None` anchors every eligible channel, "the
-  self-training use of the loss"), but as far as I saw the teacher is only run in the labeled
-  path. The `model.anchor.mode` key that an earlier log line printed was never read anywhere and
-  has been dropped; if an unlabeled mode is wanted it needs to be designed, not revived.
+### Student with extra keypoints (superset of the teacher's)
 
-### Alternatives considered
+Already works on the target side: `Teacher.channel_map` matches by name, and `mix_targets`
+leaves channels the teacher lacks on their labels (zero heatmap where unlabeled, which
+`HeatmapLoss.valid_mask` drops). Covered by `test_channel_map_student_superset_skips_new_keypoints`
+and `test_mix_targets_leaves_channels_the_teacher_lacks`. Not done:
 
-1. **Current: documented `object.__setattr__` attach (done).** Minimal change, behavior
-   identical.
-2. **Register the teacher as a submodule with non-persistent state.** Cleaner in that
-   `.to()` / device moves would work, but its parameters would then appear in `parameters()` and
-   DDP's gradient bucket, so each would need excluding. `register_buffer(persistent=False)` only
-   covers buffers, not parameters. Needs a check of how Lightning and DDP treat frozen
-   `requires_grad=False` parameters (DDP errors on unused parameters unless configured).
-   Probably more fragile than it looks.
-3. **Take the teacher out of the model: a Lightning callback.** Sketch:
-   - `AnchorTeacherCallback(teacher)` owns the `AnchorTeacher`, places it on
-     `trainer.strategy.root_device` in `setup()` (once, not per batch), and in
-     `on_train_batch_start` (and the validation equivalent) writes
-     `batch['heatmaps_teacher'] = teacher(batch['images'])`.
-   - The model no longer imports the teacher, and `heatmaps_teacher` moves from model *outputs*
-     to the *batch*.
-   - Consequences to work out: the loss factory passes model outputs to losses (see
-     `get_loss_inputs_labeled`), so `heatmaps_teacher` would have to be forwarded from the batch
-     there; the batch TypedDicts get the optional key instead of the output dicts; the
-     callback must be added in `train.py` only when `model.anchor` is set, and
-     `load_model_from_checkpoint` / prediction would never build a teacher (which is already
-     true, since the teacher is attached only in `get_model` with a `data_module`).
-   - Likely multi-GPU story: a callback runs per rank on that rank's batch, so each rank holds
-     one teacher on its own device with no wrapping. That is the main reason to prefer this over
-     option 2, but it has not been tried.
+- **Starting weights.** `model.checkpoint` with a larger head is a shape mismatch, so
+  `checkpoint.load_into` falls back to backbone only and the head starts untrained, losing what
+  the base model learned for the shared keypoints. A by-name partial head load is needed (the
+  checkpoint's keypoint names come from its `config.yaml`; `load_into` would take an
+  `idx_student` / `idx_checkpoint` pair like `channel_map`). Whether it is a clean slice depends
+  on the head:
+  - `heatmap_cnn_nonlinear`: the upsampling stack ends in a fixed `hidden_channels` and a 1x1
+    readout conv to `out_channels`, so copying the readout rows (weight and bias) of the shared
+    keypoints is exact. New rows keep their fresh initialization.
+  - `heatmap_cnn` (linear): with more than one deconv layer the intermediate layers also have
+    `out_channels` channels (`deconv_out_channels` defaults to it), so channels are entangled
+    across layers and there is no exact slice. Either restrict this to the nonlinear head or
+    set `deconv_out_channels` explicitly so the final layer is the only one that changes.
+- **Config.** The fine-tuning guide requires `data.keypoint_names` to be the base model's list;
+  that restriction (and `data.num_keypoints`) would be lifted, with a check that the label CSV
+  and `keypoint_names` agree.
+- **Evaluation.** Validation uses labels only, so new keypoints are scored and the old ones
+  only where the dataset labels them; nothing to change, but the docs' advice to score on the
+  labeled keypoints applies to both sets.
+- **LoRA** is unaffected (backbone only), but the adapters and the new rows train together from
+  step 0, so the head learning rate for new rows may want to be higher than for copied ones.
 
-### Suggested order if we return to it
+### Smaller open items
 
-1. Write a 2-GPU smoke test of the current design first (does anchored fine-tuning run under
-   DDP, and does the teacher end up on the right device on each rank?). If it works, the design
-   above is acceptable and option 3 is only a tidiness refactor.
-2. If it does not, implement option 3 and add the same test.
-3. Separately decide whether an unlabeled/self-training anchor mode is wanted; if so it needs a
-   teacher call in `get_loss_inputs_unlabeled` (or, with option 3, in the unlabeled batch hook).
-4. Check ONNX / TensorRT export: the exported graph should contain only the student. The teacher
-   is not in the module tree, so it should be, but this is untested.
+- Multi-GPU (DDP) and ONNX / TensorRT export are unchecked. A 2-GPU smoke test should confirm
+  each rank holds its own teacher on its own device (`TeacherTargets.setup` moves it to
+  `pl_module.device`). Export should contain only the student, since the teacher never
+  enters the module tree.
+- Semi-supervised batches are handled (`batch['labeled']` is rewritten), but unlabeled video
+  batches get no teacher targets; teacher labels on unlabeled frames would need the callback to
+  also rewrite `batch['unlabeled']` and a loss that consumes them.
+- Blending labels and teacher (`alpha * labels + (1 - alpha) * teacher`) is exact for MSE and KL
+  by averaging the targets, so it fits in `mix_targets` with no loss change.
 
 ## Consolidating scattered logic
 
 Goal: logic for like objects or processes lives in one place; *usage* can be spread around the
 repo. Candidates found by grepping, not yet implemented, ordered by payoff. Nothing here has been
 run; suspected bugs are flagged below. Items that were already done this way
-(the `Corpus`, `AnchorTeacher`, `cfg_for_prediction`) are the model to follow.
+(the `Corpus`, `Teacher`, `cfg_for_prediction`) are the model to follow.
 
 ### 1. Optimizer param groups
 
