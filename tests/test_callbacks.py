@@ -806,6 +806,22 @@ class TestGetCallbacks:
         assert PatchMasking in types
 
 
+class TestUnfreezeBackboneArgs:
+    """Test that UnfreezeBackbone requires exactly one of unfreeze_epoch and unfreeze_step."""
+
+    def test_neither_given_raises(self):
+        with pytest.raises(ValueError, match='neither was'):
+            UnfreezeBackbone()
+
+    def test_both_given_raises(self):
+        with pytest.raises(ValueError, match='both were'):
+            UnfreezeBackbone(unfreeze_epoch=2, unfreeze_step=100)
+
+    def test_error_names_config_keys(self):
+        with pytest.raises(ValueError, match='training.unfreezing_step'):
+            UnfreezeBackbone()
+
+
 class TestUnfreezeBackboneLinearRamp:
     """Test the linear ramp of UnfreezeBackbone."""
 

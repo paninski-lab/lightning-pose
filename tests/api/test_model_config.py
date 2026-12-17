@@ -304,13 +304,77 @@ class TestValidateTraining:
     def test_validate_training_mixed_step_epoch_fields(self):
         cfg = _singleview_cfg_dict()
         cfg['training']['min_steps'] = 9000  # mixed with min_epochs
-        with pytest.raises(AssertionError):
+        with pytest.raises(ValueError, match='min_epochs'):
             _mc(cfg)._validate_training()
 
 
 # ---------------------------------------------------------------------------
 # _validate_model
 # ---------------------------------------------------------------------------
+
+class TestValidateStepsVsEpochs:
+    """Test ModelConfig._validate_steps_vs_epochs."""
+
+    @staticmethod
+    def _step_cfg() -> dict:
+        cfg = _singleview_cfg_dict()
+        t = cfg['training']
+        for key in ('unfreezing_epoch', 'min_epochs', 'max_epochs'):
+            del t[key]
+        t.update({'unfreezing_step': 600, 'min_steps': 9000, 'max_steps': 9000})
+        t['lr_scheduler_params'] = {'multisteplr': {'milestone_steps': [4500], 'gamma': 0.5}}
+        return cfg
+
+    def test_validate_steps_vs_epochs_epoch_based_valid(self):
+        _mc(_singleview_cfg_dict())._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_step_based_valid(self):
+        _mc(self._step_cfg())._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_step_config_with_epoch_field(self):
+        cfg = self._step_cfg()
+        cfg['training']['min_epochs'] = 300
+        cfg['training']['unfreezing_epoch'] = 20
+        with pytest.raises(ValueError) as exc:
+            _mc(cfg)._validate_steps_vs_epochs()
+        msg = str(exc.value)
+        assert 'remove training.min_epochs, training.unfreezing_epoch' in msg
+        assert 'step-based' in msg
+        assert 'add' not in msg
+
+    def test_validate_steps_vs_epochs_step_config_missing_unfreezing_step(self):
+        cfg = self._step_cfg()
+        del cfg['training']['unfreezing_step']
+        with pytest.raises(ValueError, match='add training.unfreezing_step'):
+            _mc(cfg)._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_step_config_missing_max_steps(self):
+        cfg = self._step_cfg()
+        del cfg['training']['max_steps']
+        with pytest.raises(ValueError, match='add training.max_steps'):
+            _mc(cfg)._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_epoch_config_with_step_field(self):
+        cfg = _singleview_cfg_dict()
+        cfg['training']['unfreezing_step'] = 600
+        with pytest.raises(ValueError, match='remove training.unfreezing_step'):
+            _mc(cfg)._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_epoch_config_missing_field(self):
+        cfg = _singleview_cfg_dict()
+        del cfg['training']['unfreezing_epoch']
+        with pytest.raises(ValueError, match='add training.unfreezing_epoch'):
+            _mc(cfg)._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_milestones_mismatch(self):
+        cfg = self._step_cfg()
+        cfg['training']['lr_scheduler_params']['multisteplr'] = {'milestones': [10]}
+        with pytest.raises(ValueError) as exc:
+            _mc(cfg)._validate_steps_vs_epochs()
+        msg = str(exc.value)
+        assert 'remove training.lr_scheduler_params.multisteplr.milestones' in msg
+        assert 'add training.lr_scheduler_params.multisteplr.milestone_steps' in msg
+
 
 class TestValidateSamplingTemperature:
     """Test ModelConfig._validate_sampling_temperature."""
