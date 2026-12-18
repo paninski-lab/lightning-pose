@@ -30,12 +30,13 @@ def test_base_datamodule(cfg, base_data_module):
     batch = next(iter(train_dataloader))
     assert batch["images"].shape == (train_size, 3, im_height, im_width)
     assert batch["keypoints"].shape == (train_size, num_targets)
-    # check imgaug pipeline makes no-repeatable data
-    np.random.seed(0)
+    # check imgaug pipeline makes non-repeatable data; each geometric transform only fires with
+    # some probability, so any single pair of draws can match (about 2% of the time for
+    # keypoints) - require that some draw out of many differs from the first
     b1 = base_data_module.train_dataset[0]
-    b2 = base_data_module.train_dataset[0]
-    assert not np.allclose(b1["images"], b2["images"])
-    assert not np.allclose(b1["keypoints"], b2["keypoints"], equal_nan=True)
+    draws = [base_data_module.train_dataset[0] for _ in range(20)]
+    assert any(not np.allclose(b1["images"], b["images"]) for b in draws)
+    assert any(not np.allclose(b1["keypoints"], b["keypoints"], equal_nan=True) for b in draws)
 
     # check val batch properties
     val_dataloader = base_data_module.val_dataloader()
