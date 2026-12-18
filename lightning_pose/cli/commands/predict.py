@@ -279,7 +279,7 @@ def handle(args: argparse.Namespace) -> None:
         from lightning_pose.models import hub
 
         args.output_dir = hub.output_dir_for(model_dir, args.output_dir)
-        logger.info(f'writing predictions to {args.output_dir}/video_preds/')
+        logger.info(f'writing predictions to {args.output_dir / "video_preds"}')
         model_dir = hub.download(model_dir)
         args.model_dir = model_dir
 
