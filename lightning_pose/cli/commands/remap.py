@@ -8,7 +8,7 @@ from typing import Any
 
 def register_parser(subparsers: Any) -> argparse.ArgumentParser:
     """Register the remap command parser."""
-    # Choose documentation link depending on whether we're being imported by Sphinx
+    # choose documentation link depending on whether we're being imported by Sphinx
     import sys
 
     is_building_docs = 'sphinx' in sys.modules

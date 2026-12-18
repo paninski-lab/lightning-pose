@@ -510,32 +510,32 @@ class TestModelErrors:
             with pytest.raises(RuntimeError, match='model failed to load'):
                 model.predict_frame(np.zeros((256, 256, 3), dtype=np.uint8))
 
-        # Wrong dtype (float32 instead of uint8)
+        # wrong dtype (float32 instead of uint8)
         float_frame = np.random.rand(256, 256, 3).astype(np.float32)
         with pytest.raises(ValueError, match='must be uint8'):
             model.predict_frame(float_frame)
 
-        # Wrong shape (grayscale -- missing channel dim)
+        # wrong shape (grayscale -- missing channel dim)
         gray_frame = np.random.randint(0, 255, (256, 256), dtype=np.uint8)
         with pytest.raises(ValueError, match=r'must be \(H, W, 3\)'):
             model.predict_frame(gray_frame)
 
-        # Wrong shape (RGBA -- 4 channels)
+        # wrong shape (RGBA -- 4 channels)
         rgba_frame = np.random.randint(0, 255, (256, 256, 4), dtype=np.uint8)
         with pytest.raises(ValueError, match=r'must be \(H, W, 3\)'):
             model.predict_frame(rgba_frame)
 
         frame = np.random.randint(0, 255, (256, 256, 3), dtype=np.uint8)
 
-        # Negative bbox origin
+        # negative bbox origin
         with pytest.raises(ValueError, match='non-negative'):
             model.predict_frame(frame, bbox=(-10, 0, 50, 50))
 
-        # Zero-width bbox
+        # zero-width bbox
         with pytest.raises(ValueError, match='must be positive'):
             model.predict_frame(frame, bbox=(10, 10, 0, 50))
 
-        # Bbox completely off-frame (empty crop)
+        # bbox completely off-frame (empty crop)
         with pytest.raises(ValueError, match='empty crop'):
             model.predict_frame(frame, bbox=(1000, 1000, 50, 50))
 

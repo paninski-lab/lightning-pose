@@ -32,14 +32,14 @@ class TestResolve:
         model_name = 'my_model'
         logging_dir_name = 'tb_logs'
 
-        # Create older version checkpoints
+        # create older version checkpoints
         (base_path / logging_dir_name / model_name / 'version_0' / 'checkpoints').mkdir(
             parents=True
         )
         (base_path / logging_dir_name / model_name / 'version_0'
          / 'checkpoints' / 'epoch=10-step=100.ckpt').touch()
 
-        # Create latest version checkpoints with one best
+        # create latest version checkpoints with one best
         latest_version_path = (
             base_path / logging_dir_name / model_name / 'version_1' / 'checkpoints'
         )
@@ -77,14 +77,14 @@ class TestResolve:
         model_name = 'my_model'
         logging_dir_name = 'tb_logs'
 
-        # Create older version checkpoints
+        # create older version checkpoints
         (base_path / logging_dir_name / model_name / 'version_0' / 'checkpoints').mkdir(
             parents=True
         )
         (base_path / logging_dir_name / model_name / 'version_0'
          / 'checkpoints' / 'epoch=10-step=100.ckpt').touch()
 
-        # Create latest version checkpoints without a best, but with varying steps
+        # create latest version checkpoints without a best, but with varying steps
         latest_version_path = (
             base_path / logging_dir_name / model_name / 'version_1' / 'checkpoints'
         )
@@ -105,14 +105,14 @@ class TestResolve:
         model_name = 'my_model'
         logging_dir_name = 'tb_logs'
 
-        # Create older version checkpoints
+        # create older version checkpoints
         (base_path / logging_dir_name / model_name / 'version_0' / 'checkpoints').mkdir(
             parents=True
         )
         (base_path / logging_dir_name / model_name / 'version_0'
          / 'checkpoints' / 'epoch=10-step=100.ckpt').touch()
 
-        # Create latest version with only one checkpoint, no best
+        # create latest version with only one checkpoint, no best
         latest_version_path = (
             base_path / logging_dir_name / model_name / 'version_1' / 'checkpoints'
         )
@@ -131,7 +131,7 @@ class TestResolve:
         model_name = 'my_model'
         logging_dir_name = 'tb_logs'
 
-        # Create latest version with multiple checkpoints, no best, and unparsable steps
+        # create latest version with multiple checkpoints, no best, and unparsable steps
         latest_version_path = (
             base_path / logging_dir_name / model_name / 'version_1' / 'checkpoints'
         )
@@ -150,7 +150,7 @@ class TestResolve:
         model_name = 'my_model'
         logging_dir_name = 'my_custom_logs'
 
-        # Create directory structure with custom logging_dir_name
+        # create directory structure with custom logging_dir_name
         latest_version_path = (
             base_path / logging_dir_name / model_name / 'version_0' / 'checkpoints'
         )

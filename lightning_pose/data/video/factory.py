@@ -126,7 +126,7 @@ def build_video_reader(
             machine/video.
     """
     if reader is None:
-        # Both pynvvc and dali are CUDA-only backends: pynvvc's probe drives
+        # both pynvvc and dali are CUDA-only backends: pynvvc's probe drives
         # PyNvVideoCodec's CUDA driver bindings directly (a native fatal abort on
         # CUDA_ERROR_NO_DEVICE, not a catchable Python exception -- see
         # is_pynvvc_available()'s docstring), and dali's package is importable on any
@@ -182,8 +182,8 @@ def build_video_reader(
             train_stage='predict',
             model_type=model_type,
             dali_config=dali_config,
-            # Important: This will be a list of lists for multiview.
-            # This will trigger dali to return multiview batches to predict_step.
+            # important: This will be a list of lists for multiview.
+            # this will trigger dali to return multiview batches to predict_step.
             filenames=filenames,
             resize_dims=resize_dims,
             bbox_df=bbox_df,

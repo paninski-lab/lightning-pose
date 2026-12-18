@@ -57,7 +57,7 @@ class _HelpFormatter(argparse.HelpFormatter):
 
     def _split_lines(self, text: str, width: int) -> list[str]:
         """Modified to preserve newlines and long words."""
-        # First split into paragraphs, then wrap each separately:
+        # first split into paragraphs, then wrap each separately:
         # https://docs.python.org/3/library/textwrap.html#textwrap.TextWrapper.replace_whitespace
         paragraphs = text.splitlines()
         import textwrap
@@ -65,7 +65,7 @@ class _HelpFormatter(argparse.HelpFormatter):
         lines: list[str] = []
         for p in paragraphs:
             p_lines = textwrap.wrap(p, width, break_long_words=False, break_on_hyphens=False)
-            # An empty paragraph should result in a newline.
+            # an empty paragraph should result in a newline.
             if not p_lines:
                 p_lines = ['']
             lines.extend(p_lines)

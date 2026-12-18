@@ -23,10 +23,10 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import pandas as pd
 
-# Preferred variant ordering left-to-right within each panel, when present.
+# preferred variant ordering left-to-right within each panel, when present.
 VARIANT_ORDER = ['eager_fp32', 'eager_fp16', 'compile_fp16', 'onnx_fp16', 'tensorrt_fp16']
 
-# Consistent decoder colors, reused from earlier plots in this project.
+# consistent decoder colors, reused from earlier plots in this project.
 DECODER_COLORS = {
     'dali': '#4B2E83',
     'pynvvc': '#B19CD9',
@@ -134,7 +134,7 @@ def main(argv=None):
     for ax, label in zip(axes, labels, strict=True):
         plot_panel(ax, panels[label], label)
 
-    # Single shared legend for decoder colors.
+    # single shared legend for decoder colors.
     handles, legend_labels = axes[-1].get_legend_handles_labels()
     if handles:
         fig.legend(

@@ -99,7 +99,7 @@ class BaseDataModule(pl.LightningDataModule):
             if slurm_cpus:
                 self.num_workers = int(slurm_cpus)
             else:
-                # Fallback to os.cpu_count()
+                # fallback to os.cpu_count()
                 self.num_workers = os.cpu_count() or 0
         self.train_probability = train_probability
         self.val_probability = val_probability
@@ -398,10 +398,10 @@ class UnlabeledDataModule(BaseDataModule):
         # CombinedLoader mode="max_size_cycle" works in concert with
         # `trainer.limit_train_batches`. Assuming unlabeled data is plentiful,
         # it will cycle through labeled data until limit_train_batches.
-        # We set limit_train_batches such that it exhausts all labeled data
+        # we set limit_train_batches such that it exhausts all labeled data
         # in an epoch, or it cycles for a minimum of 10 batches.
         #
-        # The reason to have a minimum number of batches is so that when labeled data is
+        # the reason to have a minimum number of batches is so that when labeled data is
         # scarce, the model sees more unlabeled data per epoch instead of just stopping
         # (empirically better).
         return CombinedLoader(loader, mode='max_size_cycle')

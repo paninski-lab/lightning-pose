@@ -47,7 +47,7 @@ def get_keypoint_names(
             else:
                 # assume dlc format
                 header_rows = [0, 1, 2]
-        # We're just reading to parse the column structure, so let's only
+        # we're just reading to parse the column structure, so let's only
         # read a few rows (nrows=...). Unsure if this includes header rows.
         csv_data = pd.read_csv(csv_file, header=header_rows, nrows=5)
         # collect marker names from multiindex header

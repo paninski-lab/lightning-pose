@@ -91,9 +91,9 @@ ALLOWED_TRANSFORMER_BACKBONES_MULTIVIEW = Literal[
 
 ALLOWED_BACKBONES = ALLOWED_CONVNET_BACKBONES | ALLOWED_TRANSFORMER_BACKBONES
 
-# Feature-map stride for each backbone (input_size / feature_map_size).
-# Used by HeatmapHead to determine how many upsampling layers are needed.
-# Convnets output at stride 32; standard ViTs (16×16 patch) at stride 16;
+# feature-map stride for each backbone (input_size / feature_map_size).
+# used by HeatmapHead to determine how many upsampling layers are needed.
+# convnets output at stride 32; standard ViTs (16×16 patch) at stride 16;
 # SAM2 Hiera (4× patch + 3 stages of 2× pooling) at stride 32.
 BACKBONE_STRIDES: dict[str, int] = {
     'resnet18': 32,
@@ -124,7 +124,7 @@ BACKBONE_STRIDES: dict[str, int] = {
 }
 
 # frozenset for O(1) membership tests in the build_backbone guard; derived from the
-# Literal type args so it stays in sync with ALLOWED_BACKBONES automatically.
+# literal type args so it stays in sync with ALLOWED_BACKBONES automatically.
 _ALLOWED_BACKBONE_VALUES: frozenset[str] = frozenset(
     get_args(ALLOWED_CONVNET_BACKBONES) + get_args(ALLOWED_TRANSFORMER_BACKBONES)
 )

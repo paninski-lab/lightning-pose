@@ -99,7 +99,7 @@ def get_parser() -> argparse.ArgumentParser:
 
 def handle(args: argparse.Namespace) -> None:
     """Handle the export command."""
-    # Delay this import because it's slow.
+    # delay this import because it's slow.
     from lightning_pose.api import Model
 
     model = Model.from_dir(args.model_dir)

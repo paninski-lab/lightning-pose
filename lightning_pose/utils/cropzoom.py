@@ -82,21 +82,21 @@ def _compute_bbox_df(
     coords = pred_df.columns.get_level_values('coords')
     in_anchors = np.ones(len(bodyparts), dtype=bool)
     if len(anchor_keypoints) > 0:
-        # Validate anchor keypoints.
+        # validate anchor keypoints.
         invalid_keypoints = set(anchor_keypoints) - set(bodyparts)
         assert (
             not invalid_keypoints
         ), f'Anchor keypoints not found in DataFrame: {invalid_keypoints}'
         in_anchors = np.asarray(bodyparts.isin(anchor_keypoints))
 
-    # Shape: (frames, keypoints, x|y)
+    # shape: (frames, keypoints, x|y)
     keypoints_per_frame = (
         pred_df.loc[:, in_anchors & np.asarray(coords.isin(['x', 'y']))]
         .to_numpy(dtype=np.float64)
         .reshape(pred_df.shape[0], -1, 2)
     )
 
-    # Shape: (frames, keypoints); likelihood is only needed when a threshold is applied
+    # shape: (frames, keypoints); likelihood is only needed when a threshold is applied
     if confidence_thresh > 0:
         is_likelihood = in_anchors & np.asarray(coords == 'likelihood')
         if not is_likelihood.any():
@@ -254,7 +254,7 @@ def _crop_images(bbox_df: pd.DataFrame, root_directory: Path, output_directory: 
 
     def _file_exists(path: Path) -> bool:
         """Return True if ``root_directory / path`` exists, with results cached."""
-        # Cache path.exists() as an easy way to speed up.
+        # cache path.exists() as an easy way to speed up.
         # TODO: This is still slow. Get all files in the dir and check if file is in the list.
         if path in _file_cache:
             return _file_cache[path]
@@ -271,15 +271,15 @@ def _crop_images(bbox_df: pd.DataFrame, root_directory: Path, output_directory: 
         # TODO Add unit tests for this logic.
         center_img_path = Path(str(center_img_path))
         for img_path in get_context_img_paths(center_img_path):
-            # If context frame:
+            # if context frame:
             if img_path != center_img_path:
-                # There is no context frame. Continue.
+                # there is no context frame. Continue.
                 if not _file_exists(root_directory / img_path):
                     continue
-                # The context frame is already in bbox_df as a center frame. Continue.
+                # the context frame is already in bbox_df as a center frame. Continue.
                 if str(img_path) in bbox_df.index:
                     continue
-                # There is already a crop task for the context frame. Continue.
+                # there is already a crop task for the context frame. Continue.
                 if img_path in crop_calls:
                     continue
             abs_img_path = root_directory / img_path
@@ -337,7 +337,7 @@ def _crop_video_moviepy(video_file: Path, bbox_df: pd.DataFrame, output_file: Pa
     clip = clip.with_duration((n_frames + 0.5) / clip.fps)
 
     # convert to nearest even integer; np.nanmedian on the raw array because pandas 3 types
-    # Series.median() as Series | Any, which pyright rejects as a size
+    # series.median() as Series | Any, which pyright rejects as a size
     h = round(float(np.nanmedian(bbox_df['h'].to_numpy())) / 2) * 2
     w = round(float(np.nanmedian(bbox_df['w'].to_numpy())) / 2) * 2
 
@@ -356,19 +356,19 @@ def _crop_video_moviepy(video_file: Path, bbox_df: pd.DataFrame, output_file: Pa
         y1, y2 = b.y, b.y + b.h
         cropped_frame = np.zeros((b.h, b.w, frame.shape[2]), dtype=np.uint8)
 
-        # Calculate valid crop boundaries within the original frame
+        # calculate valid crop boundaries within the original frame
         x1_valid = max(0, x1)
         x2_valid = min(clip.w - 1, x2)
         y1_valid = max(0, y1)
         y2_valid = min(clip.h - 1, y2)
 
-        # Calculate corresponding coordinates in the cropped frame
-        crop_x1 = abs(min(0, x1))  # Offset in the cropped frame if x1 is negative
+        # calculate corresponding coordinates in the cropped frame
+        crop_x1 = abs(min(0, x1))  # offset in the cropped frame if x1 is negative
         crop_x2 = crop_x1 + (x2_valid - x1_valid)
-        crop_y1 = abs(min(0, y1))  # Offset in the cropped frame if y1 is negative
+        crop_y1 = abs(min(0, y1))  # offset in the cropped frame if y1 is negative
         crop_y2 = crop_y1 + (y2_valid - y1_valid)
 
-        # Copy the valid region to the cropped frame
+        # copy the valid region to the cropped frame
         cropped_frame[crop_y1:crop_y2, crop_x1:crop_x2] = frame[
             y1_valid:y2_valid, x1_valid:x2_valid
         ]
@@ -544,7 +544,7 @@ def generate_cropped_csv_file(
     """
     if mode not in ('add', 'subtract'):
         raise ValueError(f'{mode} is not a valid mode')
-    # Read csv file from pose_model.cfg.data.csv_file
+    # read csv file from pose_model.cfg.data.csv_file
     # TODO: reuse header_rows logic from datasets.py
     csv_data = pd.read_csv(input_csv_file, header=[0, 1, 2], index_col=0)
     csv_data = fix_empty_first_row(csv_data)

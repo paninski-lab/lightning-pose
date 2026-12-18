@@ -99,7 +99,7 @@ class ModelConfig:
         Args:
             cfg: OmegaConf config, typically produced by Hydra or `OmegaConf.load`.
         """
-        # Patch keypoint_names with keypoints in case the user
+        # patch keypoint_names with keypoints in case the user
         # is predicting on an LP App's model.
         # https://github.com/paninski-lab/lightning-pose/issues/268
         if 'keypoints' in cfg.data and 'keypoint_names' not in cfg.data:
@@ -392,7 +392,7 @@ class ModelConfig:
         )
 
         if self.is_multi_view():
-            # Too strict; doesn't allow single-view models to be trained on multi-view data
+            # too strict; doesn't allow single-view models to be trained on multi-view data
             # assert model_type == 'heatmap_multiview_transformer', (
             #     f"multi-view models require model.model_type = 'heatmap_multiview_transformer', "
             #     f"got '{model_type}'"

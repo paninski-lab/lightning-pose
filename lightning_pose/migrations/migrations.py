@@ -4,7 +4,7 @@ from lightning_pose.migrations import rename_time_directories
 
 MIGRATIONS = [
     rename_time_directories,
-    # Add other migration modules here as needed
+    # add other migration modules here as needed
 ]
 
 

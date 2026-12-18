@@ -300,7 +300,7 @@ def compare_directories(dir1: Path, dir2: Path) -> int | dict:
 
     dircmp_result = filecmp.dircmp(dir1, dir2)
 
-    # Compare common files
+    # compare common files
     for common_file in dircmp_result.common_files:
         # fails on mp4s because metadata is different, no quick fix
         if common_file.find('.mp4') > -1:
@@ -318,7 +318,7 @@ def compare_directories(dir1: Path, dir2: Path) -> int | dict:
         else:
             results['mismatch'].append(common_file)
 
-    # Recursively compare subdirectories
+    # recursively compare subdirectories
     for sub_dir in dircmp_result.common_dirs:
         sub_results = compare_directories(dir1 / sub_dir, dir2 / sub_dir)
         if isinstance(sub_results, int):
@@ -329,7 +329,7 @@ def compare_directories(dir1: Path, dir2: Path) -> int | dict:
             results['left_only'].extend(sub_results['left_only'])
             results['right_only'].extend(sub_results['right_only'])
 
-    # Add files unique to each directory and any errors
+    # add files unique to each directory and any errors
     results['errors'].extend(dircmp_result.common_funny)
     results['left_only'].extend(dircmp_result.left_only)
     results['right_only'].extend(dircmp_result.right_only)

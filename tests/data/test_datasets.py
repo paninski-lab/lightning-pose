@@ -98,7 +98,7 @@ class TestMultiviewHeatmapDataset:
     def sample_images(self):
         """Create sample torch images for testing."""
         device = torch.device('cpu')
-        # Create 3 sample images with different patterns for easier verification
+        # create 3 sample images with different patterns for easier verification
         img1 = torch.ones((3, 100, 100), device=device) * 0.5  # gray image
         img2 = torch.zeros((3, 120, 80), device=device)  # black image
         img3 = torch.ones((3, 90, 110), device=device)  # white image
@@ -107,14 +107,14 @@ class TestMultiviewHeatmapDataset:
     @pytest.fixture
     def sample_keypoints_simple(self):
         """Create simple keypoint pairs for testing basic transformation."""
-        # Original keypoints in normalized coordinates (3 views, 4 keypoints each)
+        # original keypoints in normalized coordinates (3 views, 4 keypoints each)
         keypoints_orig = np.array([
             [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]],  # square
             [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]],  # larger square
             [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]],  # smaller square
         ])
 
-        # Augmented keypoints (slightly scaled and translated)
+        # augmented keypoints (slightly scaled and translated)
         keypoints_aug = np.array([
             [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]],  # smaller, centered
             [[0.15, 0.15], [0.85, 0.15], [0.85, 0.85], [0.15, 0.85]],  # slightly smaller
@@ -258,14 +258,14 @@ class TestMultiviewHeatmapDataset:
         """Test _transform_images basic transformation functionality."""
         keypoints_orig, keypoints_aug = sample_keypoints_simple
 
-        # Mock cv2.estimateAffinePartial2D to return a predictable transformation matrix
+        # mock cv2.estimateAffinePartial2D to return a predictable transformation matrix
         with patch('cv2.estimateAffinePartial2D') as mock_estimate:
-            # Return identity-like transformation
+            # return identity-like transformation
             mock_estimate.return_value = (
                 np.array([[1.0, 0.0, 5.0], [0.0, 1.0, 5.0]], dtype=np.float32), None
             )
 
-            # Mock the kornia transform function
+            # mock the kornia transform function
             with patch('kornia.geometry.transform.warp_affine') as mock_warp:
                 mock_warp.side_effect = lambda img, M, **kwargs: img  # return unchanged image
 
@@ -276,17 +276,17 @@ class TestMultiviewHeatmapDataset:
                     bboxes=sample_bboxes,
                 )
 
-                # Check that we get the right number of transformed images
+                # check that we get the right number of transformed images
                 assert len(result) == len(sample_images)
 
-                # Check that each result is a tensor
+                # check that each result is a tensor
                 for transformed_img in result:
                     assert isinstance(transformed_img, torch.Tensor)
 
-                # Verify cv2.estimateAffinePartial2D was called for each view
+                # verify cv2.estimateAffinePartial2D was called for each view
                 assert mock_estimate.call_count == len(sample_images)
 
-                # Verify warp_affine was called for each view
+                # verify warp_affine was called for each view
                 assert mock_warp.call_count == len(sample_images)
 
     def test_transform_images_nan_keypoint_handling(
@@ -302,7 +302,7 @@ class TestMultiviewHeatmapDataset:
             with patch('kornia.geometry.transform.warp_affine') as mock_warp:
                 mock_warp.side_effect = lambda img, M, **kwargs: img
 
-                # This should work despite NaN values
+                # this should work despite NaN values
                 result = MultiviewHeatmapDataset._transform_images(
                     images=sample_images,
                     keypoints_orig=keypoints_orig,
@@ -312,18 +312,18 @@ class TestMultiviewHeatmapDataset:
 
                 assert len(result) == len(sample_images)
 
-                # Check that the function filtered out NaN keypoints by examining call args
+                # check that the function filtered out NaN keypoints by examining call args
                 call_args_list = mock_estimate.call_args_list
 
-                # First view should have 3 valid keypoints (4th is NaN)
+                # first view should have 3 valid keypoints (4th is NaN)
                 first_call_orig_pts = call_args_list[0][0][0]
                 assert len(first_call_orig_pts) == 3
 
-                # Second view should have 3 valid keypoints (3rd is NaN)
+                # second view should have 3 valid keypoints (3rd is NaN)
                 second_call_orig_pts = call_args_list[1][0][0]
                 assert len(second_call_orig_pts) == 3
 
-                # Third view should have 4 valid keypoints (no NaN)
+                # third view should have 4 valid keypoints (no NaN)
                 third_call_orig_pts = call_args_list[2][0][0]
                 assert len(third_call_orig_pts) == 4
 
@@ -352,7 +352,7 @@ class TestMultiviewHeatmapDataset:
         """Test that keypoint coordinates are correctly transformed from bbox to image space."""
         keypoints_orig, keypoints_aug = sample_keypoints_simple
 
-        # Use a bbox that's not the full image to test coordinate transformation
+        # use a bbox that's not the full image to test coordinate transformation
         custom_bboxes = [
             np.array([0.1, 0.2, 0.6, 0.5]),  # x=0.1, y=0.2, h=0.6, w=0.5
             np.array([0.0, 0.0, 1.0, 1.0]),
@@ -373,18 +373,18 @@ class TestMultiviewHeatmapDataset:
                     bboxes=custom_bboxes,
                 )
 
-                # Check the transformed coordinates passed to cv2.estimateAffinePartial2D
+                # check the transformed coordinates passed to cv2.estimateAffinePartial2D
                 first_call_args = mock_estimate.call_args_list[0]
                 orig_pts_transformed = first_call_args[0][0]
 
-                # Original keypoint [0.2, 0.2] in bbox [0.1, 0.2, 0.6, 0.5]
+                # original keypoint [0.2, 0.2] in bbox [0.1, 0.2, 0.6, 0.5]
                 # should transform to image coordinates
                 # x: (0.2 - 0.1) / 0.5 * 100 = 20.0
                 # y: (0.2 - 0.2) / 0.6 * 100 = 0.0
                 expected_x = (0.2 - 0.1) / 0.5 * 100  # image width = 100
                 expected_y = (0.2 - 0.2) / 0.6 * 100  # image height = 100
 
-                # Check first transformed point
+                # check first transformed point
                 assert np.isclose(orig_pts_transformed[0, 0], expected_x)
                 assert np.isclose(orig_pts_transformed[0, 1], expected_y)
 
@@ -414,7 +414,7 @@ class TestMultiviewHeatmapDataset:
 
                 assert len(result) == 1
 
-                # Check that dsize parameter matches the original image dimensions
+                # check that dsize parameter matches the original image dimensions
                 call_args = mock_warp.call_args_list[0]
                 kwargs = call_args[1]
                 assert kwargs['dsize'] == (img_height, img_width)
@@ -565,20 +565,20 @@ class TestApply3DTransforms:
         cameras = []
         for i in range(2):
 
-            # Convert rotation matrix to rotation vector using Rodrigues
+            # convert rotation matrix to rotation vector using Rodrigues
             rotation_matrix = extrinsics[i][:3, :3].numpy()
             rvec, _ = cv2.Rodrigues(rotation_matrix)
-            rvec = rvec.flatten()  # Make it a 1D vector
+            rvec = rvec.flatten()  # make it a 1D vector
 
             camera = Camera(
                 matrix=intrinsics[i].numpy(),
                 rvec=rvec.astype(float),
-                tvec=extrinsics[i][:3, 3].numpy(),  # Translation vector (3,)
+                tvec=extrinsics[i][:3, 3].numpy(),  # translation vector (3,)
                 dist=distortions[i].numpy(),
             )
             cameras.append(camera)
 
-        # Create the CameraGroup
+        # create the CameraGroup
         return CameraGroup(cameras)
 
     @pytest.fixture
@@ -590,10 +590,10 @@ class TestApply3DTransforms:
                 0,
                 ignore_nans=True,
             )
-            # Ensure we have some valid keypoints by replacing NaNs with reasonable values
+            # ensure we have some valid keypoints by replacing NaNs with reasonable values
             keypoints = datadict[view]['keypoints']
             if torch.any(torch.isnan(keypoints)):
-                # Create a simple pattern of valid keypoints
+                # create a simple pattern of valid keypoints
                 num_keypoints = len(keypoints) // 2
                 for i in range(num_keypoints):
                     x = 100 + (i % 3) * 50  # x coordinates: 100, 150, 200, ...
@@ -610,13 +610,13 @@ class TestApply3DTransforms:
     ):
         """Test that augmentation changes the data when scale/shift parameters are applied."""
 
-        # Set fixed seed for reproducible results
+        # set fixed seed for reproducible results
         np.random.seed(42)
         torch.manual_seed(42)
 
-        # Apply transforms with known parameters that should cause changes
-        scale_params = (0.5, 0.5)  # Fixed scaling factor
-        shift_param = 0.3  # Fixed shift
+        # apply transforms with known parameters that should cause changes
+        scale_params = (0.5, 0.5)  # fixed scaling factor
+        shift_param = 0.3  # fixed shift
 
         datadict_aug, keypoints_3d_aug = multiview_heatmap_dataset.apply_3d_transforms(
             data_dict=valid_data_dict,
@@ -625,30 +625,30 @@ class TestApply3DTransforms:
             shift_param=shift_param,
         )
 
-        # Extract original keypoints for comparison
+        # extract original keypoints for comparison
         original_keypoints_2d = \
             multiview_heatmap_dataset._get_2d_keypoints_from_example_dict_absolute_coords(
                 valid_data_dict,
             )
         original_3d = camera_group.triangulate_fast(original_keypoints_2d.copy())
 
-        # Verify that 3D keypoints were actually augmented
+        # verify that 3D keypoints were actually augmented
         assert not np.allclose(keypoints_3d_aug.numpy(), original_3d, atol=1e-1)
 
-        # Verify that 2D keypoints in each view changed
+        # verify that 2D keypoints in each view changed
         for view in multiview_heatmap_dataset.view_names:
             original_kp = valid_data_dict[view]['keypoints']
             augmented_kp = datadict_aug[view]['keypoints']
 
-            # Should not be identical (unless all keypoints were NaN, which we've avoided)
+            # should not be identical (unless all keypoints were NaN, which we've avoided)
             assert not torch.allclose(original_kp, augmented_kp, atol=1e-1)
 
-        # Verify that images were transformed (should have different pixel values)
+        # verify that images were transformed (should have different pixel values)
         for view in multiview_heatmap_dataset.view_names:
             original_img = valid_data_dict[view]['images']
             augmented_img = datadict_aug[view]['images']
 
-            # Images should be different after transformation
+            # images should be different after transformation
             assert not torch.allclose(original_img, augmented_img, atol=1e-1)
 
     def test_no_augmentation_with_identity_params(
@@ -659,13 +659,13 @@ class TestApply3DTransforms:
     ):
         """Test that no augmentation occurs with identity parameters."""
 
-        # Set fixed seed
+        # set fixed seed
         np.random.seed(42)
         torch.manual_seed(42)
 
-        # Use identity parameters (no scaling, no shifting)
-        scale_params = (1.0, 1.0)  # No scaling
-        shift_param = 0.0  # No shifting
+        # use identity parameters (no scaling, no shifting)
+        scale_params = (1.0, 1.0)  # no scaling
+        shift_param = 0.0  # no shifting
 
         datadict_aug, keypoints_3d_aug = multiview_heatmap_dataset.apply_3d_transforms(
             data_dict=valid_data_dict,
@@ -674,14 +674,14 @@ class TestApply3DTransforms:
             shift_param=shift_param,
         )
 
-        # Extract original 3D keypoints
+        # extract original 3D keypoints
         original_keypoints_2d = \
             multiview_heatmap_dataset._get_2d_keypoints_from_example_dict_absolute_coords(
                 valid_data_dict,
             )
         original_3d = camera_group.triangulate_fast(original_keypoints_2d.copy())
 
-        # With identity parameters, 3D keypoints should be very similar
+        # with identity parameters, 3D keypoints should be very similar
         # (small differences may occur due to numerical precision in projection/triangulation)
         assert np.allclose(keypoints_3d_aug.numpy(), original_3d, atol=1e-3)
 
@@ -695,7 +695,7 @@ class TestApply3DTransforms:
         np.random.seed(42)
         torch.manual_seed(42)
 
-        # Small scaling
+        # small scaling
         datadict_small, keypoints_3d_small = multiview_heatmap_dataset.apply_3d_transforms(
             data_dict=valid_data_dict,
             camgroup=camera_group,
@@ -703,11 +703,11 @@ class TestApply3DTransforms:
             shift_param=0.0,
         )
 
-        # Reset seed to same starting point
+        # reset seed to same starting point
         np.random.seed(42)
         torch.manual_seed(42)
 
-        # Large scaling
+        # large scaling
         datadict_large, keypoints_3d_large = multiview_heatmap_dataset.apply_3d_transforms(
             data_dict=valid_data_dict,
             camgroup=camera_group,
@@ -715,18 +715,18 @@ class TestApply3DTransforms:
             shift_param=0.0,
         )
 
-        # Get original keypoints for reference
+        # get original keypoints for reference
         original_keypoints_2d = \
             multiview_heatmap_dataset._get_2d_keypoints_from_example_dict_absolute_coords(
                 valid_data_dict,
             )
         original_3d = camera_group.triangulate_fast(original_keypoints_2d.copy())
 
-        # Calculate distances from original
+        # calculate distances from original
         small_distance = np.linalg.norm(keypoints_3d_small.numpy() - original_3d)
         large_distance = np.linalg.norm(keypoints_3d_large.numpy() - original_3d)
 
-        # Larger scaling parameters should produce larger changes
+        # larger scaling parameters should produce larger changes
         assert large_distance > small_distance
 
     def test_translation_effect(
@@ -739,7 +739,7 @@ class TestApply3DTransforms:
         np.random.seed(42)
         torch.manual_seed(42)
 
-        # Small shift
+        # small shift
         datadict_small, keypoints_3d_small = multiview_heatmap_dataset.apply_3d_transforms(
             data_dict=valid_data_dict,
             camgroup=camera_group,
@@ -747,11 +747,11 @@ class TestApply3DTransforms:
             shift_param=0.1,
         )
 
-        # Reset seed to same starting point
+        # reset seed to same starting point
         np.random.seed(42)
         torch.manual_seed(42)
 
-        # Large shift
+        # large shift
         datadict_large, keypoints_3d_large = multiview_heatmap_dataset.apply_3d_transforms(
             data_dict=valid_data_dict,
             camgroup=camera_group,
@@ -759,18 +759,18 @@ class TestApply3DTransforms:
             shift_param=1.0,
         )
 
-        # Get original keypoints for reference
+        # get original keypoints for reference
         original_keypoints_2d = \
             multiview_heatmap_dataset._get_2d_keypoints_from_example_dict_absolute_coords(
                 valid_data_dict,
             )
         original_3d = camera_group.triangulate_fast(original_keypoints_2d.copy())
 
-        # Calculate distances from original
+        # calculate distances from original
         small_distance = np.linalg.norm(keypoints_3d_small.numpy() - original_3d)
         large_distance = np.linalg.norm(keypoints_3d_large.numpy() - original_3d)
 
-        # Larger scaling parameters should produce larger changes
+        # larger scaling parameters should produce larger changes
         assert large_distance > small_distance
 
     def test_insufficient_keypoints(
@@ -788,18 +788,18 @@ class TestApply3DTransforms:
             datadict_aug, keypoints_3d_aug = multiview_heatmap_dataset.apply_3d_transforms(
                 data_dict=datadict_to_test,
                 camgroup=camera_group,
-                scale_params=(0.5, 2.0),  # Even with extreme params
+                scale_params=(0.5, 2.0),  # even with extreme params
                 shift_param=0.5,
             )
 
-            # Get original keypoints for comparison
+            # get original keypoints for comparison
             original_keypoints_2d = \
                 multiview_heatmap_dataset._get_2d_keypoints_from_example_dict_absolute_coords(
                     datadict_to_test,
                 )
             original_3d = camera_group.triangulate_fast(original_keypoints_2d.copy())
 
-            # When insufficient keypoints, should fall back to no augmentation
+            # when insufficient keypoints, should fall back to no augmentation
             # 3D keypoints should be very similar to original (no scaling/translation)
             assert np.allclose(keypoints_3d_aug.numpy(), original_3d, equal_nan=True, atol=1e-3)
 
@@ -808,7 +808,7 @@ class TestApply3DTransforms:
                 original_kp = datadict_to_test[view]['keypoints']
                 augmented_kp = datadict_aug[view]['keypoints']
 
-                # Should be very close (accounting for numerical precision)
+                # should be very close (accounting for numerical precision)
                 valid_mask = ~torch.isnan(original_kp)
                 assert torch.allclose(
                     original_kp[valid_mask],
@@ -817,26 +817,26 @@ class TestApply3DTransforms:
                     atol=1e-3,
                 )
 
-        # Create data dict with insufficient valid keypoints on all views
+        # create data dict with insufficient valid keypoints on all views
         datadict = {}
         for view in multiview_heatmap_dataset.view_names:
             datadict[view] = multiview_heatmap_dataset.dataset[view].__getitem__(
                 0,
                 ignore_nans=True,
             )
-            # Set most keypoints to NaN, leaving only 2 valid ones (insufficient)
+            # set most keypoints to NaN, leaving only 2 valid ones (insufficient)
             keypoints = datadict[view]['keypoints']
             keypoints.fill_(float('nan'))
-            keypoints[:4] = torch.tensor([100.0, 100.0, 200.0, 200.0])  # Only 2 valid keypoints
+            keypoints[:4] = torch.tensor([100.0, 100.0, 200.0, 200.0])  # only 2 valid keypoints
         no_change(datadict)
 
-        # Create data dict with insufficient keypoints only on a single view
+        # create data dict with insufficient keypoints only on a single view
         # view_name = multiview_heatmap_dataset.view_names[0]
         datadict_1 = copy.deepcopy(valid_data_dict)
         datadict_1[view]['keypoints'].fill_(float('nan'))
         no_change(datadict_1)
 
-        # Create data dict with insufficient keypoints only on a single view, not all nans
+        # create data dict with insufficient keypoints only on a single view, not all nans
         datadict_2 = copy.deepcopy(valid_data_dict)
         datadict_2[view]['keypoints'].fill_(float('nan'))
         datadict_2[view]['keypoints'][:4] = torch.tensor([100.0, 100.0, 200.0, 200.0])
@@ -851,7 +851,7 @@ class TestApply3DTransforms:
         ])
         world = np.array([[8., 8., 2.], [16., 8., 2.], [8., 16., 2.], [16., 16., 2.]])
         pixels = cameras.project(world)
-        # Each view sees three points, but the last point appears in only one view.
+        # each view sees three points, but the last point appears in only one view.
         pixels[:2, 3] = np.nan
         pixels[2, 2] = np.nan
         columns = pd.MultiIndex.from_product([['test'], ['a', 'b', 'c', 'd'], ['x', 'y']])
@@ -898,18 +898,18 @@ class TestApply3DTransforms:
 
         datadict = copy.deepcopy(valid_data_dict)
 
-        # View 0: keypoints 0,1,2 valid; rest NaN
+        # view 0: keypoints 0,1,2 valid; rest NaN
         kp0 = datadict[view_names[0]]['keypoints']
         kp0.fill_(float('nan'))
         kp0[0:6] = torch.tensor([100.0, 100.0, 150.0, 100.0, 200.0, 100.0])
 
-        # View 1: keypoints 3,4,5 valid; rest NaN  (no overlap with view 0)
+        # view 1: keypoints 3,4,5 valid; rest NaN  (no overlap with view 0)
         kp1 = datadict[view_names[1]]['keypoints']
         kp1.fill_(float('nan'))
         kp1[6:12] = torch.tensor([110.0, 110.0, 160.0, 110.0, 210.0, 110.0])
 
-        # Each view has 3 valid keypoints, but valid_kps after triangulation == 0 < 3.
-        # Without the valid_kps < 3 guard this call raises RuntimeError.
+        # each view has 3 valid keypoints, but valid_kps after triangulation == 0 < 3.
+        # without the valid_kps < 3 guard this call raises RuntimeError.
         np.random.seed(42)
         torch.manual_seed(42)
         datadict_aug, keypoints_3d_aug = multiview_heatmap_dataset.apply_3d_transforms(
@@ -919,7 +919,7 @@ class TestApply3DTransforms:
             shift_param=0.5,
         )
 
-        # Should fall back: 3D keypoints unchanged (all NaN, nothing triangulated)
+        # should fall back: 3D keypoints unchanged (all NaN, nothing triangulated)
         original_keypoints_2d = (
             multiview_heatmap_dataset._get_2d_keypoints_from_example_dict_absolute_coords(datadict)
         )
@@ -1360,7 +1360,7 @@ class TestBaseTrackingDatasetVisibility:
         uniform_heatmap = torch.ones(H, W) / (H * W)
         zero_heatmap = torch.zeros(H, W)
 
-        # Frame 0: kp1=vis2 with valid coords, kp2=vis1 with NaN coords
+        # frame 0: kp1=vis2 with valid coords, kp2=vis1 with NaN coords
         example_dict = {
             'images': torch.zeros(3, 128, 128),
             'keypoints': torch.tensor([64.0, 64.0, float('nan'), float('nan')]),
@@ -1376,7 +1376,7 @@ class TestBaseTrackingDatasetVisibility:
         # kp2 (vis=1): uniform
         assert torch.allclose(heatmaps[1], uniform_heatmap)
 
-        # Frame 1: kp2=vis0 — zero heatmap; visibility from example_dict, not self.visibility[1]
+        # frame 1: kp2=vis0 — zero heatmap; visibility from example_dict, not self.visibility[1]
         example_dict_1 = {
             'images': torch.zeros(3, 128, 128),
             'keypoints': torch.tensor([32.0, 96.0, float('nan'), float('nan')]),
@@ -1387,7 +1387,7 @@ class TestBaseTrackingDatasetVisibility:
         heatmaps_1 = ds.compute_heatmap(example_dict_1, ignore_nans=True)  # type: ignore[arg-type]
         assert torch.allclose(heatmaps_1[1], zero_heatmap)
 
-        # Verify compute_heatmap uses example_dict["visibility"], not self.visibility[idx]:
+        # verify compute_heatmap uses example_dict["visibility"], not self.visibility[idx]:
         # pass a different visibility tensor than what self.visibility[0] would return
         example_dict_override = {
             'images': torch.zeros(3, 128, 128),

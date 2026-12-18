@@ -48,7 +48,7 @@ def _build_parser() -> friendly.ArgumentParser:
         parser_class=friendly.ArgumentSubParser,
     )
 
-    # Dynamically register all available commands
+    # dynamically register all available commands
     for _name, module in COMMANDS.items():
         module.register_parser(subparsers)
 
@@ -59,7 +59,7 @@ def main() -> None:
     """Entry point for the litpose CLI; parse arguments and dispatch to the appropriate command."""
     parser = _build_parser()
 
-    # If no commands provided, display the help message.
+    # if no commands provided, display the help message.
     if len(sys.argv) == 1:
         parser.print_help(sys.stderr)  # type: ignore[arg-type]
         sys.exit(1)
@@ -67,13 +67,13 @@ def main() -> None:
     args = parser.parse_args()
     _setup_logging(debug=args.debug)
 
-    # Get the command handler dynamically
+    # get the command handler dynamically
     command_handler = COMMANDS[args.command].handle
 
-    # Run any migrations (from lightning_pose.migrations).
+    # run any migrations (from lightning_pose.migrations).
     from lightning_pose.migrations.migrations import run_migrations
 
     run_migrations()
 
-    # Execute the command
+    # execute the command
     command_handler(args)

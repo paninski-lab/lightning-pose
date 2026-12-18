@@ -159,25 +159,25 @@ def test_train_multiview(cfg_multiview, tmp_path):
         ).is_file()
 
 
-# Multi-GPU tests must be run as their own scripts due to DDP.
+# multi-GPU tests must be run as their own scripts due to DDP.
 # https://github.com/Lightning-AI/pytorch-lightning/issues/4397#issuecomment-722743582
-# Our multi-GPU tests currently just ensure the train script finishes with status code 0.
+# our multi-GPU tests currently just ensure the train script finishes with status code 0.
 def _execute_multi_gpu_test(cfg, tmp_path, pytestconfig):
     # set output directory to {tmp_path}/output.
     cfg = OmegaConf.merge(
         cfg, OmegaConf.create({'hydra': {'run': {'dir': tmp_path / 'output'}}})
     )
 
-    # Saves config in {tmp_dir}/config.yaml so train_hydra can read from it.
+    # saves config in {tmp_dir}/config.yaml so train_hydra can read from it.
     OmegaConf.save(cfg, tmp_path / 'config.yaml')
 
-    # Add git repo directory to PYTHONPATH.
+    # add git repo directory to PYTHONPATH.
     env = dict(os.environ)
     assert 'PYTHONPATH' not in env
-    # If PYTHONPATH exists in env, we'd need to append the following path using ":" as a delimiter
+    # if PYTHONPATH exists in env, we'd need to append the following path using ":" as a delimiter
     env['PYTHONPATH'] = pytestconfig.rootpath
 
-    # Run train_hydra script.
+    # run train_hydra script.
     process = subprocess.run(
         [
             'python',
@@ -196,7 +196,7 @@ def _execute_multi_gpu_test(cfg, tmp_path, pytestconfig):
 @pytest.mark.skipif(torch.cuda.device_count() < 2, reason='Multiple GPUs required.')
 def test_train_multi_gpu_supervised(cfg, tmp_path, pytestconfig):
     cfg = _test_cfg(cfg)
-    # Make the batches large enough to test 2 batches on each GPU.
+    # make the batches large enough to test 2 batches on each GPU.
     cfg.training.num_gpus = 2
     cfg.training.train_batch_size = 4
     cfg.training.val_batch_size = 8
@@ -209,7 +209,7 @@ def test_train_multi_gpu_supervised(cfg, tmp_path, pytestconfig):
 @pytest.mark.skipif(torch.cuda.device_count() < 2, reason='Multiple GPUs required.')
 def test_train_multi_gpu_unsupervised(cfg, tmp_path, pytestconfig):
     cfg = _test_cfg(cfg)
-    # Make the batches large enough to test 2 batches on each GPU.
+    # make the batches large enough to test 2 batches on each GPU.
     cfg.training.num_gpus = 2
     cfg.training.train_batch_size = 4
     cfg.training.val_batch_size = 8
@@ -363,14 +363,14 @@ class TestCalculateStepsPerEpoch:
         cfg_tmp = copy.deepcopy(cfg)
         cfg_tmp.model.losses_to_use = []
 
-        # Small number of train frames
+        # small number of train frames
         cfg_tmp.training.train_frames = 3
         cfg_tmp.training.train_batch_size = 2
         base_data_module = get_data_module(cfg_tmp, dataset=base_dataset, video_dir=None)
         n_batches = calculate_steps_per_epoch(base_data_module)
         assert n_batches == 2
 
-        # Large number of frames
+        # large number of frames
         cfg_tmp.training.limit_train_batches = None
         cfg_tmp.training.train_frames = 49
         cfg_tmp.training.train_batch_size = 2
@@ -384,7 +384,7 @@ class TestCalculateStepsPerEpoch:
         video_dir = os.path.join(toy_data_dir, 'videos')
         cfg_tmp = copy.deepcopy(cfg)
 
-        # Small number of train frames - return minimum of 10
+        # small number of train frames - return minimum of 10
         cfg_tmp.training.train_frames = 3
         cfg_tmp.training.train_batch_size = 2
         base_data_module_combined = get_data_module(
@@ -393,7 +393,7 @@ class TestCalculateStepsPerEpoch:
         n_batches = calculate_steps_per_epoch(base_data_module_combined)
         assert n_batches == 10
 
-        # Large number of frames
+        # large number of frames
         cfg_tmp.training.limit_train_batches = None
         cfg_tmp.training.train_frames = 49
         cfg_tmp.training.train_batch_size = 2

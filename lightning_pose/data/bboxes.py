@@ -280,7 +280,7 @@ def model_to_frame_batch(
         or batch_dict.get('is_multiview', False)
     ):
         # the first check is for labeled batches while is_multiview is for unlabeled batches
-        # For MultiviewUnlabeledBatchDict, we need to infer num_views from bbox shape
+        # for MultiviewUnlabeledBatchDict, we need to infer num_views from bbox shape
         if 'num_views' in batch_dict.keys():
             unique = batch_dict['num_views'].unique()  # type: ignore[typeddict-item]
             if len(unique) != 1:

@@ -248,7 +248,7 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
         help='skip generating prediction-annotated videos',
     )
 
-    # For app use only.
+    # for app use only.
     post_prediction_args.add_argument(
         '--progress_file',
         type=Path,
@@ -266,7 +266,7 @@ def get_parser() -> argparse.ArgumentParser:
 
 def handle(args: argparse.Namespace) -> None:
     """Handle the predict command."""
-    # Delay this import because it's slow.
+    # delay this import because it's slow.
     from lightning_pose.api import Model
 
     model_dir = args.model_dir
@@ -299,7 +299,7 @@ def handle(args: argparse.Namespace) -> None:
             'session is looked up next to the model'
         )
 
-    # Checked before constructing the model so the user gets this message rather
+    # checked before constructing the model so the user gets this message rather
     # than the equivalent RuntimeError from Model.compile(), which would surface
     # as a raw traceback well after the ONNX session had already been built.
     if args.compile and args.runtime != 'eager':
@@ -495,7 +495,7 @@ def _predict_multi_type(
             )
 
     elif is_video_file(path):
-        # Check if prediction file already exists
+        # check if prediction file already exists
         prediction_csv_file = model.video_preds_dir() / prediction_csv_name(path)
         if skip_existing and prediction_csv_file.exists():
             logger.info(f'skipping {path} (prediction file already exists)')
@@ -509,7 +509,7 @@ def _predict_multi_type(
             reader=reader,
         )
     elif path.suffix == '.csv':
-        # Check if prediction file already exists
+        # check if prediction file already exists
         prediction_csv_file = model.image_preds_dir() / path.name / PREDICTIONS_CSV_NAME
         if skip_existing and prediction_csv_file.exists():
             logger.info(f'skipping {path} (prediction file already exists)')

@@ -10,7 +10,7 @@ pytestmark = pytest.mark.gpu
 
 
 def _get_base_cfg(cfg):
-    # Smallest possible test: two steps per epoch.
+    # smallest possible test: two steps per epoch.
     return OmegaConf.merge(
         cfg,
         {
@@ -27,8 +27,8 @@ def _get_base_cfg(cfg):
 
 
 def test_epochs(cfg: DictConfig | ListConfig, tmp_path: Path):
-    # Setup so that it trains for 2 full epochs.
-    # Then we'll assert that it actually trained that much.
+    # setup so that it trains for 2 full epochs.
+    # then we'll assert that it actually trained that much.
     cfg = _get_base_cfg(cfg)
     cfg = OmegaConf.merge(
         cfg,
@@ -51,8 +51,8 @@ def test_epochs(cfg: DictConfig | ListConfig, tmp_path: Path):
 
 
 def test_steps(cfg: DictConfig | ListConfig, tmp_path: Path):
-    # Setup so that it trains for 3 steps (2nd epoch is partial).
-    # Then we'll assert that it actually trained that much.
+    # setup so that it trains for 3 steps (2nd epoch is partial).
+    # then we'll assert that it actually trained that much.
     cfg = _get_base_cfg(cfg)
     cfg = OmegaConf.merge(
         cfg,

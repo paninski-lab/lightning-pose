@@ -46,7 +46,7 @@ def handle(args: argparse.Namespace) -> None:
         logger.error('app not installed; to install: pip install lightning-pose-app')
         sys.exit(1)
 
-    # Import lightning_pose modules only when needed
+    # import lightning_pose modules only when needed
     from litpose_app.main import run_app  # type: ignore[import-untyped]
 
     run_app(args.host, args.port)

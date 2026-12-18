@@ -13,7 +13,7 @@ from lightning_pose.api.model_config import (
 )
 
 # ---------------------------------------------------------------------------
-# Helpers
+# helpers
 # ---------------------------------------------------------------------------
 
 def _singleview_cfg_dict() -> dict:
@@ -232,7 +232,7 @@ class TestValidateData:
             _mc(cfg)._validate_data()
 
     def test_validate_data_resize_dims_none_skipped(self):
-        # Null resize dims are valid (model uses native image size).
+        # null resize dims are valid (model uses native image size).
         cfg = _singleview_cfg_dict()
         cfg['data']['image_resize_dims'] = {'height': None, 'width': None}
         _mc(cfg)._validate_data()
@@ -546,7 +546,7 @@ class TestValidateModel:
         _mc(cfg)._validate_model()
 
     def test_validate_model_no_reprojection_loss_section_skips_augmentation_check(self):
-        # Missing losses section entirely should not trigger the augmentation check.
+        # missing losses section entirely should not trigger the augmentation check.
         cfg = _multiview_cfg_dict()
         del cfg['losses']['supervised_reprojection_heatmap_mse']
         cfg['training']['imgaug_3d'] = False

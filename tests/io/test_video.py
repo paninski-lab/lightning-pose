@@ -316,7 +316,7 @@ def test_normalize_video_paths(toy_data_dir, tmpdir):
 
 
 def test_match_videos_to_views():
-    # Simple case: files are in reverse order of the views.
+    # simple case: files are in reverse order of the views.
     view_to_file = match_videos_to_views(
         [Path('a/simple_top.mp4'), Path('a/simple_bot.mp4')], ['bot', 'top']
     )
@@ -335,7 +335,7 @@ def test_match_videos_to_views():
         'top': Path('a/complex_top_2.mp4'),
     }
 
-    # We check the filename stem, not the entire path.
+    # we check the filename stem, not the entire path.
     view_to_file = match_videos_to_views(
         [Path('a/a.mp4'), Path('a/b.mp4')], ['b', 'a']
     )
@@ -344,7 +344,7 @@ def test_match_videos_to_views():
         'a': Path('a/a.mp4'),
     }
 
-    # View name must be separated by a delimiter.
+    # view name must be separated by a delimiter.
     view_to_file = match_videos_to_views(
         [Path('a/aview_a.mp4'), Path('a/aview_b.mp4')], ['b', 'a']
     )
@@ -357,25 +357,25 @@ def test_match_videos_to_views():
 def test_extract_session_name_from_video():
     view_names = ['top', 'bot']
 
-    # Test 1: basic case with view name
+    # test 1: basic case with view name
     session_name = extract_session_name_from_video('mouse_session_top.mp4', view_names)
     assert session_name == 'mouse_session'
 
-    # Test 2: basecase case with second view name
+    # test 2: basecase case with second view name
     session_name = extract_session_name_from_video('mouse_session_bot', view_names)
     assert session_name == 'mouse_session'
 
-    # Test 3: view name at the middle
+    # test 3: view name at the middle
     session_name = extract_session_name_from_video(
         'mouse_session_top_135.mp4', view_names
     )
     assert session_name == 'mouse_session_135'
 
-    # Test 4: no view name in filename
+    # test 4: no view name in filename
     session_name = extract_session_name_from_video('mouse_session.mp4', view_names)
     assert session_name == 'mouse_session'
 
-    # Test 5: multiple underscores in filename + view name at the middle
+    # test 5: multiple underscores in filename + view name at the middle
     session_name = extract_session_name_from_video(
         'mouse_session_2023_top_135.mp4', view_names
     )
@@ -476,7 +476,7 @@ class TestGroupVideosBySessionStrictness:
 def test_group_videos_by_session():
     view_names = ['top', 'bot']
 
-    # Test 1: one session with two views
+    # test 1: one session with two views
     video_files_per_session = group_videos_by_session(
         [Path('/video_dir/session1_top'), Path('/video_dir/session1_bot')], view_names
     )
@@ -487,7 +487,7 @@ def test_group_videos_by_session():
     assert 'top' in str(video_files[0])
     assert 'bot' in str(video_files[1])
 
-    # Test 2: two sessions with two views
+    # test 2: two sessions with two views
     video_files_per_session = group_videos_by_session(
         [
             Path('/video_dir/session1_top'),
@@ -508,7 +508,7 @@ def test_group_videos_by_session():
     assert 'top' in str(video_files2[0])
     assert 'bot' in str(video_files2[1])
 
-    # Test 3: extra unrelated video
+    # test 3: extra unrelated video
     video_files_per_session = group_videos_by_session(
         [
             Path('/video_dir/session1_top'),
@@ -524,25 +524,25 @@ def test_group_videos_by_session():
     assert 'top' in str(video_files[0])
     assert 'bot' in str(video_files[1])
 
-    # Test 4: no relevant video files
+    # test 4: no relevant video files
     video_files_per_session = group_videos_by_session(
         [Path('/video_dir/session1_side')], view_names
     )
     assert len(video_files_per_session) == 0
 
-    # Test 5: no video files
+    # test 5: no video files
     video_files_per_session = group_videos_by_session([], view_names)
     assert len(video_files_per_session) == 0
 
 
 def test_match_videos_to_views_errors():
-    # Too many files.
+    # too many files.
     with pytest.raises(AssertionError):
         match_videos_to_views(
             [Path('foo.mp4'), Path('bar.mp4'), Path('baz.mp4')], ['foo', 'bar']
         )
 
-    # Not enough files.
+    # not enough files.
     with pytest.raises(AssertionError):
         match_videos_to_views([Path('foo.mp4')], ['foo', 'bar'])
 

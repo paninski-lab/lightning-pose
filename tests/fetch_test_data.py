@@ -20,8 +20,8 @@ def fetch_test_data_if_needed(dir: Path, dataset_name: str) -> None:
     # check if data exists
     dataset_dir = dir / dataset_name
     # TODO Add a way to force download fresh data.
-    # Maybe compare file size of local dataset and remote dataset?
-    # Remote filesize can be gotten with HEAD request, and stored
+    # maybe compare file size of local dataset and remote dataset?
+    # remote filesize can be gotten with HEAD request, and stored
     # in the dataset directory.
     if dataset_dir.exists():
         return
@@ -29,9 +29,9 @@ def fetch_test_data_if_needed(dir: Path, dataset_name: str) -> None:
     url = datasets_url_dict[dataset_name]
     print(f'Fetching {dataset_name} from {url}')
     with requests.get(url, stream=True) as r:
-        r.raise_for_status()  # Check for download errors
+        r.raise_for_status()  # check for download errors
         with zipfile.ZipFile(io.BytesIO(r.raw.read())) as z:
-            # Extract assuming there is only one directory in the zip file.
+            # extract assuming there is only one directory in the zip file.
             file_list = z.namelist()
             top_level_file_list = [
                 name

@@ -174,19 +174,19 @@ class HeatmapTrackerMultiviewTransformer(BaseSupervisedTracker):
         embedding_dim = embedding_output.shape[2]
         batch_size = view_batch_size // self.num_views
 
-        # Create view indices to map each sample to its corresponding view
-        # Shape: (view * batch,)
+        # create view indices to map each sample to its corresponding view
+        # shape: (view * batch,)
         view_indices = torch.arange(self.num_views, device=embedding_output.device)
         view_indices = view_indices.repeat(batch_size)  # [0,1,2,3,0,1,2,3,...] for 4 views
-        # Get view embeddings for each sample
-        # Shape: (view * batch, embedding_dim)
+        # get view embeddings for each sample
+        # shape: (view * batch, embedding_dim)
         view_embeddings_batch = self.view_embeddings[view_indices]
 
-        # Expand view embeddings to match patch dimensions
-        # Shape: (view * batch, 1, embedding_dim) -> (view * batch, num_patches, embedding_dim)
+        # expand view embeddings to match patch dimensions
+        # shape: (view * batch, 1, embedding_dim) -> (view * batch, num_patches, embedding_dim)
         view_embeddings_expanded = view_embeddings_batch.unsqueeze(1).expand(-1, num_patches, -1)
         embedding_output = embedding_output + view_embeddings_expanded
-        # Reshape to (batch, view * num_patches, embedding_dim) so that transformer attention
+        # reshape to (batch, view * num_patches, embedding_dim) so that transformer attention
         # layers process all views simultaneously
         embedding_output = embedding_output.reshape(
             batch_size, self.num_views * num_patches, embedding_dim,
@@ -329,7 +329,7 @@ class HeatmapTrackerMultiviewTransformer(BaseSupervisedTracker):
         > predictions = trainer.predict(model, data_loader)
 
         """
-        # Unwrap to a raw images tensor before calling forward(), mirroring
+        # unwrap to a raw images tensor before calling forward(), mirroring
         # HeatmapTracker.predict_step() (singleview). forward() only accepts a raw
         # images tensor (see its signature above) -- passing the dict straight
         # through raises AttributeError under eager execution and under the
@@ -449,19 +449,19 @@ class SemiSupervisedHeatmapTrackerMultiviewTransformer(
         pred_keypoints_augmented, confidence = self.head.run_subpixelmaxima(pred_heatmaps)
 
         # undo augmentation if needed
-        # Fix transforms shape: squeeze extra dimension if present
+        # fix transforms shape: squeeze extra dimension if present
         transforms = batch_dict['transforms']
 
-        # Handle different possible transform shapes
+        # handle different possible transform shapes
         if len(transforms.shape) == 4:
-            # Shape [num_views, 1, 2, 3] -> squeeze to [num_views, 2, 3]
+            # shape [num_views, 1, 2, 3] -> squeeze to [num_views, 2, 3]
             if transforms.shape[1] == 1:
                 transforms = transforms.squeeze(1)
-            # Shape [1, num_views, 2, 3] -> squeeze to [num_views, 2, 3]
+            # shape [1, num_views, 2, 3] -> squeeze to [num_views, 2, 3]
             elif transforms.shape[0] == 1:
                 transforms = transforms.squeeze(0)
 
-        # Ensure transforms have the expected shape for multiview: [num_views, 2, 3]
+        # ensure transforms have the expected shape for multiview: [num_views, 2, 3]
         if batch_dict['is_multiview'] and len(transforms.shape) != 3:
             logger.warning(
                 f'expected transforms shape [num_views, 2, 3] for multiview, '

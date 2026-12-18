@@ -28,15 +28,15 @@ from lightning_pose.models.teacher import Teacher
 def test_unfreeze_backbone_epoch():
     unfreeze_backbone = UnfreezeBackbone(unfreeze_epoch=2, initial_ratio=0.1, warm_up_ratio=1.5)
 
-    # Test unfreezing at epoch 2.
+    # test unfreezing at epoch 2.
     assert unfreeze_backbone._get_backbone_lr(None, 0, 1e-3) == 0.0
     assert unfreeze_backbone._get_backbone_lr(None, 1, 1e-3) == 0.0
     assert (
         unfreeze_backbone._get_backbone_lr(None, 2, 1e-3) == 1e-3 * 0.1
     )  # upsampling_lr * initial_ratio
 
-    # Test warming up.
-    # We thawed at upsampling_lr = 1e-3. Henceforth, backbone_lr should be
+    # test warming up.
+    # we thawed at upsampling_lr = 1e-3. Henceforth, backbone_lr should be
     # agnostic to changes in upsampling_lr so long as we are not fully
     # "warmed up".
     assert unfreeze_backbone._get_backbone_lr(None, 3, 1e-3) == 1e-3 * 0.1 * 1.5
@@ -45,7 +45,7 @@ def test_unfreeze_backbone_epoch():
     assert unfreeze_backbone._get_backbone_lr(None, 4, 1e-3) == 1e-4 * 1.5 * 1.5
     assert unfreeze_backbone._get_backbone_lr(None, 4, 1.5e-3) == 1e-4 * 1.5 * 1.5
 
-    # Once we hit upsampling_lr, set the _warmed_up bit to stop this callback
+    # once we hit upsampling_lr, set the _warmed_up bit to stop this callback
     # from setting backbone lr in the future, allowing the normal scheduler to take over.
     assert not unfreeze_backbone._warmed_up
     # current_epoch set to some high value to trigger "warmed up" condition
@@ -80,7 +80,7 @@ class TestPatchMasking:
             'init_step': 100,
             'final_step': 500,
             'init_ratio': 0.1,
-            'final_ratio': 0.0,  # Disabled
+            'final_ratio': 0.0,  # disabled
         }
 
         patch_masking_disabled = PatchMasking(
@@ -450,7 +450,7 @@ class TestPatchMasker:
                     assert torch.all(patch_region == 0)
 
 
-# Fixtures just for JSON*ProgressTracker
+# fixtures just for JSON*ProgressTracker
 
 
 @pytest.fixture
@@ -466,7 +466,7 @@ def mock_trainer_epoch(mocker):
     """Mock a Trainer instance for EPOCH TRAINING tests (max_epochs set)."""
     mock = mocker.Mock(spec=Trainer)
     mock.max_epochs = 3
-    mock.max_steps = -1  # Set to default 'unlimited' for epoch mode
+    mock.max_steps = -1  # set to default 'unlimited' for epoch mode
     mock.current_epoch = 0
     mock.global_step = 0
     return mock
@@ -476,7 +476,7 @@ def mock_trainer_epoch(mocker):
 def mock_trainer_step(mocker):
     """Mock a Trainer instance for STEP TRAINING tests (max_epochs set to 0)."""
     mock = mocker.Mock(spec=Trainer)
-    mock.max_epochs = 0  # Forces step mode
+    mock.max_epochs = 0  # forces step mode
     mock.max_steps = 100
     mock.current_epoch = 0
     mock.global_step = 0
@@ -492,7 +492,7 @@ def mock_module(mocker):
 @pytest.fixture
 def progress_filepath(tmp_path) -> Path:
     """Create a temporary path for the JSON file."""
-    # Ensure a directory is used to test the os.path.dirname logic
+    # ensure a directory is used to test the os.path.dirname logic
     return tmp_path / 'temp_dir' / 'progress.json'
 
 
@@ -513,7 +513,7 @@ class TestJSONInferenceProgressTracker(BaseTestProgressTracker):
 
         data = self._read_progress(tracker.filepath)
 
-        # Check initial state (0 completed, 1 total placeholder)
+        # check initial state (0 completed, 1 total placeholder)
         assert data['completed'] == 0
         assert data['total'] == 1
         assert 'timestamp' in data
@@ -526,14 +526,14 @@ class TestJSONInferenceProgressTracker(BaseTestProgressTracker):
 
         tracker.on_predict_start(mock_trainer_infer, mock_module)
 
-        # Check internal state
+        # check internal state
         assert tracker.total_steps == 10
         assert tracker.current_step == 0
 
-        # Check file content
+        # check file content
         data = self._read_progress(tracker.filepath)
         assert data['completed'] == 0
-        assert data['total'] == 10  # Total steps should now be 10
+        assert data['total'] == 10  # total steps should now be 10
 
     def test_on_predict_batch_end_updates_progress(
         self, mock_trainer_infer, mock_module, progress_filepath
@@ -541,17 +541,17 @@ class TestJSONInferenceProgressTracker(BaseTestProgressTracker):
         """Test progress updates after processing a few batches."""
         tracker = JSONInferenceProgressTracker(filepath=progress_filepath)
 
-        # Simulate start
+        # simulate start
         tracker.on_predict_start(mock_trainer_infer, mock_module)
 
-        # Simulate 3 batch ends
+        # simulate 3 batch ends
         for i in range(1, 4):
             tracker.on_predict_batch_end(mock_trainer_infer, mock_module, None, None, i - 1)
 
-            # Check internal step count
+            # check internal step count
             assert tracker.current_step == i
 
-            # Check file content
+            # check file content
             data = self._read_progress(tracker.filepath)
             assert data['completed'] == i
             assert data['total'] == 10
@@ -563,20 +563,20 @@ class TestJSONInferenceProgressTracker(BaseTestProgressTracker):
         """Test that on_predict_end sets completed count equal to total steps."""
         tracker = JSONInferenceProgressTracker(filepath=progress_filepath)
 
-        # Simulate start (total=10)
+        # simulate start (total=10)
         tracker.on_predict_start(mock_trainer_infer, mock_module)
 
-        # Simulate full progress (10 batches)
+        # simulate full progress (10 batches)
         for i in range(10):
             tracker.on_predict_batch_end(mock_trainer_infer, mock_module, None, None, i)
 
-        # Simulate end
+        # simulate end
         tracker.on_predict_end(mock_trainer_infer, mock_module)
 
-        # Check internal state (should be 10/10)
+        # check internal state (should be 10/10)
         assert tracker.current_step == 10
 
-        # Check file content (should be 10/10)
+        # check file content (should be 10/10)
         data = self._read_progress(tracker.filepath)
         assert data['completed'] == 10
         assert data['total'] == 10
@@ -588,7 +588,7 @@ class TestJSONTrainingProgressTracker:
         """Helper to read the JSON file content and extract progress and status."""
         with open(filepath) as f:
             data = json.load(f)
-        # Return the progress dict for easier checking, but also check status
+        # return the progress dict for easier checking, but also check status
         return data['progress'], data['status']
 
     def test_initialization_creates_file_and_directory(self, progress_filepath):
@@ -599,15 +599,15 @@ class TestJSONTrainingProgressTracker:
 
         progress_data, status = self._read_progress_train(tracker.filepath)
 
-        # Check initial state (0 completed out of 1 total placeholder)
+        # check initial state (0 completed out of 1 total placeholder)
         assert progress_data['completed'] == 0
         assert progress_data['total'] == 1
         assert 'timestamp' in progress_data
-        # Status check for initialization (0 < 1)
+        # status check for initialization (0 < 1)
         assert status == 'TRAINING'
 
     # -------------------------------------
-    # Epoch Mode Tests (max_epochs > 0)
+    # epoch Mode Tests (max_epochs > 0)
     # -------------------------------------
 
     def test_on_train_start_epoch_mode(self, mock_trainer_epoch, mock_module, progress_filepath):
@@ -615,7 +615,7 @@ class TestJSONTrainingProgressTracker:
         tracker = JSONTrainingProgressTracker(filepath=progress_filepath)
         tracker.on_train_start(mock_trainer_epoch, mock_module)
 
-        # Check file content
+        # check file content
         progress_data, status = self._read_progress_train(tracker.filepath)
 
         assert progress_data['completed'] == 0
@@ -629,7 +629,7 @@ class TestJSONTrainingProgressTracker:
         tracker = JSONTrainingProgressTracker(filepath=progress_filepath)
         tracker.on_train_start(mock_trainer_epoch, mock_module)  # total=3, mode=epoch
 
-        # Simulate Epoch 0 completion (updates to completed 1)
+        # simulate Epoch 0 completion (updates to completed 1)
         mock_trainer_epoch.current_epoch = 0
         tracker.on_train_epoch_end(mock_trainer_epoch, mock_module)
 
@@ -638,7 +638,7 @@ class TestJSONTrainingProgressTracker:
         assert progress_data['total'] == 3
         assert status == 'TRAINING'  # 1 < 3
 
-        # Simulate Epoch 1 completion (updates to completed 2)
+        # simulate Epoch 1 completion (updates to completed 2)
         mock_trainer_epoch.current_epoch = 1
         tracker.on_train_epoch_end(mock_trainer_epoch, mock_module)
 
@@ -656,11 +656,11 @@ class TestJSONTrainingProgressTracker:
         tracker = JSONTrainingProgressTracker(filepath=progress_filepath)
         tracker.on_train_start(mock_trainer_epoch, mock_module)
 
-        # Simulate all epochs completing up to the last update before end hook
+        # simulate all epochs completing up to the last update before end hook
         mock_trainer_epoch.current_epoch = 2
         tracker.on_train_epoch_end(mock_trainer_epoch, mock_module)
 
-        # Call on_train_end hook
+        # call on_train_end hook
         tracker.on_train_end(mock_trainer_epoch, mock_module)
 
         progress_data, status = self._read_progress_train(tracker.filepath)
@@ -669,7 +669,7 @@ class TestJSONTrainingProgressTracker:
         assert status == 'EVALUATING'  # 3 == 3
 
     # -------------------------------------
-    # Step Mode Tests (max_epochs = 0)
+    # step Mode Tests (max_epochs = 0)
     # -------------------------------------
 
     def test_on_train_start_step_mode(self, mock_trainer_step, mock_module, progress_filepath):
@@ -677,7 +677,7 @@ class TestJSONTrainingProgressTracker:
         tracker = JSONTrainingProgressTracker(filepath=progress_filepath)
         tracker.on_train_start(mock_trainer_step, mock_module)
 
-        # Check file content
+        # check file content
         progress_data, status = self._read_progress_train(tracker.filepath)
 
         assert progress_data['completed'] == 0
@@ -691,7 +691,7 @@ class TestJSONTrainingProgressTracker:
         tracker = JSONTrainingProgressTracker(filepath=progress_filepath)
         tracker.on_train_start(mock_trainer_step, mock_module)  # total=100, mode=step
 
-        # Simulate batch 10 completion (global_step=9 -> completed=10)
+        # simulate batch 10 completion (global_step=9 -> completed=10)
         mock_trainer_step.global_step = 9
         tracker.on_train_batch_end(mock_trainer_step, mock_module, None, None, 9)
 
@@ -700,7 +700,7 @@ class TestJSONTrainingProgressTracker:
         assert progress_data['total'] == 100
         assert status == 'TRAINING'  # 10 < 100
 
-        # Simulate batch 50 completion (global_step=49 -> completed=50)
+        # simulate batch 50 completion (global_step=49 -> completed=50)
         mock_trainer_step.global_step = 49
         tracker.on_train_batch_end(mock_trainer_step, mock_module, None, None, 49)
 
@@ -718,10 +718,10 @@ class TestJSONTrainingProgressTracker:
         tracker = JSONTrainingProgressTracker(filepath=progress_filepath)
         tracker.on_train_start(mock_trainer_step, mock_module)
 
-        # Set current step to almost finished state
+        # set current step to almost finished state
         tracker.current = 99
 
-        # Call on_train_end hook
+        # call on_train_end hook
         tracker.on_train_end(mock_trainer_step, mock_module)
 
         progress_data, status = self._read_progress_train(tracker.filepath)

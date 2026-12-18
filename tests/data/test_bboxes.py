@@ -346,39 +346,39 @@ class TestFrameToModelBatch:
     def test_frame_to_model_batch_basic(self):
         """Test frame_to_model_batch with multiview setup."""
 
-        # Create mock batch_dict
+        # create mock batch_dict
         batch_dict = {
             'num_views': torch.tensor([2, 2]),  # 2 views per batch element
             'images': torch.zeros(2, 2, 3, 256, 256),  # (batch, views, channels, height, width)
             'bbox': torch.tensor([
-                # Batch element 0: view 0, view 1
+                # batch element 0: view 0, view 1
                 [0., 0., 100., 200., 50., 25., 100., 200.],
-                # Batch element 1: view 0, view 1
+                # batch element 1: view 0, view 1
                 [10., 10., 80., 160., 60., 30., 80., 160.],
             ])
         }
 
-        # Original keypoints: (batch=2, views=2, keypoints=3, xy=2)
+        # original keypoints: (batch=2, views=2, keypoints=3, xy=2)
         original_keypoints = torch.tensor([
-            [  # Batch element 0
-                [  # View 0: bbox [0, 0, 100, 200]
+            [  # batch element 0
+                [  # view 0: bbox [0, 0, 100, 200]
                     [0., 0.],  # top-left
                     [200., 100.],  # bottom-right
                     [100., 50.],  # center
                 ],
-                [  # View 1: bbox [50, 25, 100, 200]
+                [  # view 1: bbox [50, 25, 100, 200]
                     [50., 25.],  # top-left
                     [250., 125.],  # bottom-right
                     [150., 75.],  # center
                 ]
             ],
-            [  # Batch element 1
-                [  # View 0: bbox [10, 10, 80, 160]
+            [  # batch element 1
+                [  # view 0: bbox [10, 10, 80, 160]
                     [10., 10.],  # top-left
                     [170., 90.],  # bottom-right
                     [90., 50.],  # center
                 ],
-                [  # View 1: bbox [60, 30, 80, 160]
+                [  # view 1: bbox [60, 30, 80, 160]
                     [60., 30.],  # top-left
                     [220., 110.],  # bottom-right
                     [140., 70.],  # center
@@ -392,13 +392,13 @@ class TestFrameToModelBatch:
 
         assert model_keypoints.shape == (2, 2, 3, 2)
 
-        # Top-left corners should be (0, 0)
+        # top-left corners should be (0, 0)
         assert torch.allclose(model_keypoints[:, :, 0, :], torch.zeros(2, 2, 2), atol=1e-6)
 
-        # Bottom-right corners should be (256, 256)
+        # bottom-right corners should be (256, 256)
         assert torch.allclose(model_keypoints[:, :, 1, :], torch.full((2, 2, 2), 256.0), atol=1e-6)
 
-        # Centers should be (128, 128)
+        # centers should be (128, 128)
         assert torch.allclose(model_keypoints[:, :, 2, :], torch.full((2, 2, 2), 128.0), atol=1e-6)
 
     def test_frame_to_model_batch_different_views(self):
@@ -408,23 +408,23 @@ class TestFrameToModelBatch:
             'num_views': torch.tensor([3, 3]),
             'images': torch.zeros(2, 3, 3, 128, 128),  # 128x128 model input
             'bbox': torch.tensor([
-                # Batch 0: 3 views with different bboxes
+                # batch 0: 3 views with different bboxes
                 [0., 0., 50., 100., 25., 25., 50., 100., 50., 50., 50., 100.],
-                # Batch 1: 3 views
+                # batch 1: 3 views
                 [10., 10., 60., 120., 30., 30., 60., 120., 60., 60., 60., 120.],
             ])
         }
 
         original_keypoints = torch.tensor([
-            [  # Batch 0
-                [[0., 0.], [100., 50.]],  # View 0: corners of bbox [0,0,50,100]
-                [[25., 25.], [125., 75.]],  # View 1: corners of bbox [25,25,50,100]
-                [[50., 50.], [150., 100.]],  # View 2: corners of bbox [50,50,50,100]
+            [  # batch 0
+                [[0., 0.], [100., 50.]],  # view 0: corners of bbox [0,0,50,100]
+                [[25., 25.], [125., 75.]],  # view 1: corners of bbox [25,25,50,100]
+                [[50., 50.], [150., 100.]],  # view 2: corners of bbox [50,50,50,100]
             ],
-            [  # Batch 1
-                [[10., 10.], [130., 70.]],  # View 0: corners of bbox [10,10,60,120]
-                [[30., 30.], [150., 90.]],  # View 1: corners of bbox [30,30,60,120]
-                [[60., 60.], [180., 120.]],  # View 2: corners of bbox [60,60,60,120]
+            [  # batch 1
+                [[10., 10.], [130., 70.]],  # view 0: corners of bbox [10,10,60,120]
+                [[30., 30.], [150., 90.]],  # view 1: corners of bbox [30,30,60,120]
+                [[60., 60.], [180., 120.]],  # view 2: corners of bbox [60,60,60,120]
             ]
         ])
 
@@ -434,10 +434,10 @@ class TestFrameToModelBatch:
 
         assert model_keypoints.shape == (2, 3, 2, 2)
 
-        # All top-left corners should map to (0, 0)
+        # all top-left corners should map to (0, 0)
         assert torch.allclose(model_keypoints[:, :, 0, :], torch.zeros(2, 3, 2), atol=1e-6)
 
-        # All bottom-right corners should map to (128, 128) since model is 128x128
+        # all bottom-right corners should map to (128, 128) since model is 128x128
         assert torch.allclose(model_keypoints[:, :, 1, :], torch.full((2, 3, 2), 128.0), atol=1e-6)
 
 
@@ -470,15 +470,15 @@ class TestFrameToModel:
                 model_height,
             )
 
-            # Top-left corner of bbox (0,0 in normalized space) should map to (0, 0)
+            # top-left corner of bbox (0,0 in normalized space) should map to (0, 0)
             assert torch.isclose(kps[0, 0, 0], torch.tensor(0.0), atol=1e-6)
             assert torch.isclose(kps[0, 0, 1], torch.tensor(0.0), atol=1e-6)
 
-            # Bottom-right corner should map to (model_width, model_height)
+            # bottom-right corner should map to (model_width, model_height)
             assert torch.isclose(kps[1, 0, 0], torch.tensor(model_width), atol=1e-6)
             assert torch.isclose(kps[1, 0, 1], torch.tensor(model_height), atol=1e-6)
 
-            # Center should map to (model_width/2, model_height/2)
+            # center should map to (model_width/2, model_height/2)
             assert torch.isclose(kps[2, 0, 0], torch.tensor(model_width / 2), atol=1e-6)
             assert torch.isclose(kps[2, 0, 1], torch.tensor(model_height / 2), atol=1e-6)
 
@@ -541,15 +541,15 @@ class TestFrameToModel:
             model_height,
         )
 
-        # Top-left: (50-50)/100 * 128 = 0, (25-25)/50 * 64 = 0
+        # top-left: (50-50)/100 * 128 = 0, (25-25)/50 * 64 = 0
         assert torch.isclose(kps[0, 0, 0], torch.tensor(0.0), atol=1e-6)
         assert torch.isclose(kps[0, 0, 1], torch.tensor(0.0), atol=1e-6)
 
-        # Bottom-right: (150-50)/100 * 128 = 128, (75-25)/50 * 64 = 64
+        # bottom-right: (150-50)/100 * 128 = 128, (75-25)/50 * 64 = 64
         assert torch.isclose(kps[1, 0, 0], torch.tensor(128.0), atol=1e-6)
         assert torch.isclose(kps[1, 0, 1], torch.tensor(64.0), atol=1e-6)
 
-        # Center: (100-50)/100 * 128 = 64, (50-25)/50 * 64 = 32
+        # center: (100-50)/100 * 128 = 64, (50-25)/50 * 64 = 32
         assert torch.isclose(kps[2, 0, 0], torch.tensor(64.0), atol=1e-6)
         assert torch.isclose(kps[2, 0, 1], torch.tensor(32.0), atol=1e-6)
 

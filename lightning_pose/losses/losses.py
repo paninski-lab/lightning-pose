@@ -52,7 +52,7 @@ __all__ = [
 
 _DEFAULT_TORCH_DEVICE = 'cpu'
 if torch.cuda.is_available():
-    # When running with multiple GPUs, the LOCAL_RANK variable correctly
+    # when running with multiple GPUs, the LOCAL_RANK variable correctly
     # contains the DDP Local Rank, which is also the cuda device index.
     _DEFAULT_TORCH_DEVICE = f"cuda:{int(os.environ.get('LOCAL_RANK', '0'))}"
 
@@ -1049,10 +1049,10 @@ class PairwiseProjectionsLoss(Loss):
         mask = ~torch.isnan(loss)
         valid_losses = torch.masked_select(loss, mask)
         if valid_losses.numel() == 0:
-            # No valid losses, return zero that preserves gradients
-            # Use torch.where to avoid nan*0.0 issues
+            # no valid losses, return zero that preserves gradients
+            # use torch.where to avoid nan*0.0 issues
             dummy_loss = torch.where(mask, loss, torch.zeros_like(loss))
-            return dummy_loss.sum()  # This will be 0.0 and preserve gradients
+            return dummy_loss.sum()  # this will be 0.0 and preserve gradients
         else:
             return valid_losses
 
@@ -1071,18 +1071,18 @@ class PairwiseProjectionsLoss(Loss):
         Returns:
             Per-pair per-keypoint L2 distances; NaN where targets or predictions are missing.
         """
-        # Check for NaN targets AND predictions
+        # check for NaN targets AND predictions
         nan_targets = torch.isnan(targets).any(dim=-1)  # [batch, num_keypoints]
         nan_predictions = torch.isnan(predictions).any(dim=-1)  # [batch, cam_pairs, num_keypoints]
 
-        # Expand target NaN mask to match prediction dimensions
+        # expand target NaN mask to match prediction dimensions
         nan_targets_expanded = nan_targets.unsqueeze(1)  # [batch, 1, num_keypoints]
 
-        # Combined NaN mask
+        # combined NaN mask
         combined_nan_mask = \
             nan_targets_expanded | nan_predictions  # [batch, cam_pairs, num_keypoints]
 
-        # Create clean targets and predictions - replace NaNs with zeros and detach
+        # create clean targets and predictions - replace NaNs with zeros and detach
         clean_targets = torch.where(
             nan_targets.unsqueeze(-1),  # [batch, num_keypoints, 1]
             torch.zeros_like(targets).detach(),
@@ -1095,10 +1095,10 @@ class PairwiseProjectionsLoss(Loss):
             predictions,
         )
 
-        # Compute loss with clean tensors
+        # compute loss with clean tensors
         loss = torch.linalg.norm(clean_targets.unsqueeze(1) - clean_predictions, ord=2, dim=-1)
 
-        # Set loss to NaN where either targets or predictions were originally NaN
+        # set loss to NaN where either targets or predictions were originally NaN
         loss = torch.where(
             combined_nan_mask,
             torch.tensor(float('nan'), device=loss.device, dtype=loss.dtype),
@@ -1200,20 +1200,20 @@ class ReprojectionHeatmapLoss(Loss):
         Returns:
             Flat tensor of valid loss values, or a zero scalar if none are valid.
         """
-        # Create mask for valid keypoints (non-zero targets)
+        # create mask for valid keypoints (non-zero targets)
         squeezed_targets = targets.reshape(targets.shape[0], targets.shape[1], -1)
         valid_keypoints = ~torch.all(squeezed_targets == 0.0, dim=-1)  # [batch, num_keypoints]
 
-        # Expand mask to match loss dimensions
+        # expand mask to match loss dimensions
         valid_mask = valid_keypoints.unsqueeze(-1).unsqueeze(-1)  # [batch, num_keypoints, 1, 1]
         valid_mask = valid_mask.expand_as(loss)  # [batch, num_keypoints, h, w]
 
         valid_losses = torch.masked_select(loss, valid_mask)
 
         if valid_losses.numel() == 0:
-            # No valid losses, return zero that preserves gradients
+            # no valid losses, return zero that preserves gradients
             dummy_loss = torch.where(valid_mask, loss, torch.zeros_like(loss))
-            return dummy_loss.sum()  # This will be 0.0 and preserve gradients
+            return dummy_loss.sum()  # this will be 0.0 and preserve gradients
         else:
             return valid_losses
 

@@ -387,7 +387,7 @@ def predict_dataset(
             # preds_file is a list of views corresponding to cfg.data.view_names.
             # this allows the caller to specify the output locations more flexibly.
 
-            # Check the order of labeled_preds_df keys matches the order of the views in the cfg.
+            # check the order of labeled_preds_df keys matches the order of the views in the cfg.
             assert list(labeled_preds_df.keys()) == list(cfg_eff.data.view_names)
 
             for (_view_name, df), _pred_file in zip(
@@ -512,7 +512,7 @@ def predict_video(
         )
 
     if is_multiview:
-        # Validate output_pred_file is a list
+        # validate output_pred_file is a list
         if output_pred_file is not None and not isinstance(output_pred_file, list):
             raise ValueError(
                 "for multiview prediction, 'output_pred_file' should be a list corresponding to "
@@ -551,7 +551,7 @@ def predict_video(
         model.config.cfg.data.image_resize_dims.width,
     ]
 
-    # Resolve the reader backend and build its loader. Probed against the first
+    # resolve the reader backend and build its loader. Probed against the first
     # view's video since availability checks need a real file. Deliberately done
     # here rather than in the CLI handler, so every caller (CLI, direct Model
     # API/notebook use) gets the same fail-fast behavior and log line for free.
@@ -583,7 +583,7 @@ def predict_video(
     preds_typed = cast(list[tuple[torch.Tensor, torch.Tensor]], preds)
     preds_df = pred_handler(preds=preds_typed, is_multiview_video=is_multiview)
 
-    # Convert to a 1-1 correspondence list similar to video_files, for multiview.
+    # convert to a 1-1 correspondence list similar to video_files, for multiview.
     if isinstance(preds_df, dict):
         preds_df = [
             preds_df[view_name] for view_name in model.config.cfg.data.view_names
@@ -708,15 +708,15 @@ def _create_labeled_video(
 
     def seconds_to_hms(seconds: float) -> str:
         """Format a duration in seconds as an ``HH:MM:SS`` string."""
-        # Convert seconds to a timedelta object
+        # convert seconds to a timedelta object
         td = datetime.timedelta(seconds=seconds)
 
-        # Extract hours, minutes, and seconds from the timedelta object
+        # extract hours, minutes, and seconds from the timedelta object
         hours = td // datetime.timedelta(hours=1)
         minutes = (td // datetime.timedelta(minutes=1)) % 60
         remainder = td % datetime.timedelta(minutes=1)
 
-        # Format the hours, minutes, and seconds into a string
+        # format the hours, minutes, and seconds into a string
         hms_str = f'{hours:02}:{minutes:02}:{remainder.seconds:02}'
 
         return hms_str

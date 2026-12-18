@@ -14,7 +14,7 @@ class TestFixEmptyFirstRow:
     """Test the fix_empty_first_row function."""
 
     def test_fix_empty_first_row(self, tmp_path):
-        # Set up a df that we're trying to fix
+        # set up a df that we're trying to fix
         test_csv = textwrap.dedent(
             """
             scorer,test,test,test,test
@@ -29,12 +29,12 @@ class TestFixEmptyFirstRow:
         test_csv_path.write_text(test_csv)
 
         df = pd.read_csv(test_csv_path, header=[0, 1, 2], index_col=0)
-        # Confirm this df has the problem.
+        # confirm this df has the problem.
         assert len(df) == 2
         assert df.index.name == 'labeled-data/test1.png'
         assert df.index[0] == 'labeled-data/test2.png'
 
-        # Test the fix
+        # test the fix
         fixed_df = labels_io.fix_empty_first_row(df)
         assert len(fixed_df) == 3
         assert fixed_df.index.name is None

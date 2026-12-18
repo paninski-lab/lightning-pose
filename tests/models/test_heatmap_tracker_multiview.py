@@ -191,22 +191,22 @@ class MockCameraDatasetWrapper(MultiviewHeatmapDataset):
         return len(self.original_dataset)
 
     def __getattr__(self, name):
-        # Delegate all other attributes to the original dataset
+        # delegate all other attributes to the original dataset
         return getattr(self.original_dataset, name)
 
     def __getitem__(self, idx: int) -> MultiviewHeatmapLabeledExampleDict:
         """Override __getitem__ to add mock camera calibration data."""
 
-        # Get the original data
+        # get the original data
         original_data = self.original_dataset.__getitem__(idx)
 
-        # Create realistic mock camera calibration data
+        # create realistic mock camera calibration data
 
-        # Mock intrinsic matrices (typical camera parameters)
-        # Format: [[fx, 0, cx], [0, fy, cy], [0, 0, 1]]
+        # mock intrinsic matrices (typical camera parameters)
+        # format: [[fx, 0, cx], [0, fy, cy], [0, 0, 1]]
         intrinsic_matrix = torch.zeros(self.num_views, 3, 3)
         for view_idx in range(self.num_views):
-            # Realistic focal lengths and principal points
+            # realistic focal lengths and principal points
             fx = fy = 800.0 + torch.randn(1) * 50  # ~800 ± 50 pixels
             cx = self.image_resize_width / 2 + torch.randn(1) * 10  # near image center
             cy = self.image_resize_height / 2 + torch.randn(1) * 10
@@ -217,22 +217,22 @@ class MockCameraDatasetWrapper(MultiviewHeatmapDataset):
                 [0, 0, 1]
             ])
 
-        # Mock extrinsic matrices (camera poses)
-        # Format: [R|t] where R is 3x3 rotation, t is 3x1 translation
+        # mock extrinsic matrices (camera poses)
+        # format: [R|t] where R is 3x3 rotation, t is 3x1 translation
         extrinsic_matrix = torch.zeros(self.num_views, 3, 4)
         for view_idx in range(self.num_views):
-            # Create rotation around Y-axis for different viewpoints
+            # create rotation around Y-axis for different viewpoints
             angle = (view_idx / self.num_views) * 2 * np.pi
             cos_a, sin_a = np.cos(angle), np.sin(angle)
 
-            # Rotation matrix (rotation around Y-axis)
+            # rotation matrix (rotation around Y-axis)
             R = torch.tensor([
                 [cos_a, 0, sin_a],
                 [0, 1, 0],
                 [-sin_a, 0, cos_a]
             ])
 
-            # Translation (cameras arranged in a circle)
+            # translation (cameras arranged in a circle)
             radius = 2.0  # meters
             t = torch.tensor([
                 radius * np.sin(angle),
@@ -242,17 +242,17 @@ class MockCameraDatasetWrapper(MultiviewHeatmapDataset):
 
             extrinsic_matrix[view_idx] = torch.cat([R, t], dim=1)
 
-        # Mock distortion parameters (assuming 5 parameters: k1, k2, p1, p2, k3)
-        distortions = torch.randn(self.num_views, 5) * 0.1  # Small distortions
+        # mock distortion parameters (assuming 5 parameters: k1, k2, p1, p2, k3)
+        distortions = torch.randn(self.num_views, 5) * 0.1  # small distortions
 
-        # Mock 3D keypoints (assuming same number as 2D keypoints)
+        # mock 3D keypoints (assuming same number as 2D keypoints)
         if hasattr(original_data, 'keypoints') and original_data['keypoints'].numel() > 1:
-            num_keypoints = original_data['keypoints'].shape[0] // 2  # Assuming x,y pairs
-            keypoints_3d = torch.randn(num_keypoints, 3) * 0.5  # Random 3D points
+            num_keypoints = original_data['keypoints'].shape[0] // 2  # assuming x,y pairs
+            keypoints_3d = torch.randn(num_keypoints, 3) * 0.5  # random 3D points
         else:
-            keypoints_3d = torch.randn(17, 3) * 0.5  # Default to 17 keypoints (COCO-style)
+            keypoints_3d = torch.randn(17, 3) * 0.5  # default to 17 keypoints (COCO-style)
 
-        # Update the original data with mock camera parameters
+        # update the original data with mock camera parameters
         updated_data = dict(original_data)
         updated_data.update({
             'keypoints_3d': keypoints_3d,
@@ -263,7 +263,7 @@ class MockCameraDatasetWrapper(MultiviewHeatmapDataset):
 
         return MultiviewHeatmapLabeledExampleDict(**updated_data)
 
-    # Implement copy support to avoid deepcopy issues
+    # implement copy support to avoid deepcopy issues
     def __copy__(self):
         return MockCameraDatasetWrapper(
             copy.copy(self.original_dataset),

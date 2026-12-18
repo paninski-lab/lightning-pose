@@ -68,7 +68,7 @@ class TestCompile:
         """compile() loads the checkpoint, so it can be called before any prediction."""
         model = _setup_test_model(tmp_path, request)
         assert model.model is None
-        # Capability is mocked so this runs on any GPU: compilation is lazy, so no
+        # capability is mocked so this runs on any GPU: compilation is lazy, so no
         # Triton kernels are generated here -- only the forward-pass wrapping.
         with patch('torch.cuda.get_device_capability', return_value=(7, 5)):
             model.compile()

@@ -90,8 +90,8 @@ class TestKeypointPCA:
         fmt_data_arr = kp_pca._format_data(
             data_arr=torch.tensor(
                 [
-                    [0, 1, 1, 2, 2, 3],  # Median of 1,2
-                    [2, -100, 3, 4, 4, 100],  # Median of 3,4
+                    [0, 1, 1, 2, 2, 3],  # median of 1,2
+                    [2, -100, 3, 4, 4, 100],  # median of 3,4
                     [12, -90, 13, 14, 14, 110],  # 2nd vec translated by +(10,10)
                 ],
                 dtype=torch.float32,
@@ -123,8 +123,8 @@ class TestKeypointPCA:
         fmt_data_arr = kp_pca._format_data(
             data_arr=torch.tensor(
                 [
-                    [0, 1, 1, 2, 2, 3],  # Mean of 1,2
-                    [2, -100, 3, 6, 4, 100],  # Mean of 3, 2
+                    [0, 1, 1, 2, 2, 3],  # mean of 1,2
+                    [2, -100, 3, 6, 4, 100],  # mean of 3, 2
                     [12, -90, 13, 16, 14, 110],  # 2nd vec translated by +(10,10)
                 ],
                 dtype=torch.float32,

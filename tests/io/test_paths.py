@@ -137,7 +137,7 @@ def test_get_context_img_paths():
         Path('a/b/c/img_0202.png'),
     ]
 
-    # Test negative indices floored to 0.
+    # test negative indices floored to 0.
     assert get_context_img_paths(Path('a/b/c/img_1.png')) == [
         Path('a/b/c/img_0.png'),
         Path('a/b/c/img_0.png'),

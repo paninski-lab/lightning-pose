@@ -42,7 +42,7 @@ class DataExtractor:
         # data module; only the train subset can carry augmentations. Re-read the exact train
         # indices (stratified split, train_frames subsampling) from an eval copy of the dataset,
         # rather than rebuilding a dataset and data module that could split differently.
-        # The temperature sampler also needs bypassing: its epochs are not a full pass.
+        # the temperature sampler also needs bypassing: its epochs are not a full pass.
         self._plain_subset: Subset | None = None
         if remove_augmentations and cond == 'train':
             assert data_module.train_dataset is not None

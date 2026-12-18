@@ -35,7 +35,7 @@ def make_upsampling_layers(
         ``nn.Sequential`` starting with a ``PixelShuffle(2)`` followed by ``n_layers``
         ConvTranspose2d layers.
     """
-    # Note:
+    # note:
     # https://github.com/jgraving/DeepPoseKit/blob/
     # cecdb0c8c364ea049a3b705275ae71a2f366d4da/deepposekit/models/DeepLabCut.py#L131
     # in their model, the pixel shuffle happens only for downsample_factor=2
@@ -141,9 +141,9 @@ def run_subpixelmaxima(
 
     # NOTE: we cannot use
     # `preds.reshape(-1, self.num_targets)`
-    # This works fine for the non-multiview case
-    # This works fine for multiview training
-    # This fails during multiview inference when we might have an arbitrary number of views
+    # this works fine for the non-multiview case
+    # this works fine for multiview training
+    # this fails during multiview inference when we might have an arbitrary number of views
     # that we are processing (self.num_targets is tied to the labeled data)
     return preds.reshape(-1, heatmaps.shape[1] * 2), confidences
 

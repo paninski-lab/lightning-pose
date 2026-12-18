@@ -34,11 +34,11 @@ logger = logging.getLogger(__name__)
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
 
-# Temporal context length used when tracing a context (MHCRNN) model for export.
-# Matches the (T, H, W, 3) convention documented in Model.predict_frame.
+# temporal context length used when tracing a context (MHCRNN) model for export.
+# matches the (T, H, W, 3) convention documented in Model.predict_frame.
 _CONTEXT_SEQUENCE_LENGTH = 5
 
-# Maps onnxruntime's tensor type strings to numpy dtypes. Used to bind input
+# maps onnxruntime's tensor type strings to numpy dtypes. Used to bind input
 # buffers at whatever precision the exported file actually expects, rather than
 # assuming fp32 -- an fp16 export takes fp16 input.
 _ORT_TYPE_TO_NUMPY: dict[str, Any] = {
@@ -46,11 +46,11 @@ _ORT_TYPE_TO_NUMPY: dict[str, Any] = {
     'tensor(float16)': np.float16,
 }
 
-# Batch size of the dummy input traced for export. Must be larger than 1: torch's exporter bakes a
+# batch size of the dummy input traced for export. Must be larger than 1: torch's exporter bakes a
 # size-1 dimension into parts of the graph, even when that dimension is declared dynamic.
 _EXPORT_BATCH_SIZE = 2
 
-# Optional packages that torch.onnx.export may import.
+# optional packages that torch.onnx.export may import.
 _ONNX_EXPORT_PACKAGES = ('onnx', 'onnxscript')
 
 
@@ -420,13 +420,13 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             RuntimeError: if the model fails to load, or if ONNX Runtime silently
                 fell back to CPU on a CUDA machine.
         """
-        # Export discovery happens before importing onnxruntime or loading
+        # export discovery happens before importing onnxruntime or loading
         # weights: a user who forgot to run export() should get that message
         # regardless of whether the optional dependency is installed, and
         # there's no reason to pay for _load() on a path that can't succeed.
         onnx_path = self._find_onnx_export(onnx_precision)
 
-        # Imported lazily: onnxruntime is an optional dependency, and a
+        # imported lazily: onnxruntime is an optional dependency, and a
         # module-level import would make it mandatory for every eager user.
         try:
             import onnxruntime as ort  # type: ignore[import-not-found]
@@ -450,7 +450,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             ],
         )
 
-        # Guard against a silent fallback to CPU. onnxruntime does not raise if
+        # guard against a silent fallback to CPU. onnxruntime does not raise if
         # CUDAExecutionProvider fails to load (e.g. onnxruntime-gpu's CUDA/cuDNN
         # major version doesn't match the installed PyTorch/CUDA) -- it just runs
         # on CPU instead, which "works" but is drastically slower with no
@@ -471,7 +471,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             )
 
         self.model.forward = _build_onnx_forward(session)  # type: ignore[method-assign]
-        # Free the eager backbone's GPU memory -- the ONNX graph already has the
+        # free the eager backbone's GPU memory -- the ONNX graph already has the
         # trained weights baked in, and self.backbone is never called again from
         # any inference path once forward() is replaced above (only from
         # get_parameters(), which is training-only). Without this, the eager
@@ -588,7 +588,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         if self.model is None:
             raise RuntimeError('model failed to load; self.model is None after _load()')
         self.model.forward = _build_onnx_forward(session)  # type: ignore[method-assign]
-        # See the matching comment in _attach_onnx_runtime() -- same fix, same reason.
+        # see the matching comment in _attach_onnx_runtime() -- same fix, same reason.
         self.model.backbone.to('cpu')
         self._runtime = 'tensorrt'
         logger.info(f'loaded TensorRT engine session from {cache_dir}')
@@ -670,7 +670,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             )
         if runtime == 'tensorrt':
             return self._export_tensorrt(onnx_precision, max_batch_size, opt_batch_size)
-        # Weights are lazy-loaded; tracing needs a real forward pass.
+        # weights are lazy-loaded; tracing needs a real forward pass.
         self._load()
         if self.model is None:
             raise RuntimeError('model failed to load; self.model is None after _load()')
@@ -681,10 +681,10 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         resize_h = self.cfg.data.image_resize_dims.height
         resize_w = self.cfg.data.image_resize_dims.width
 
-        # Dummy input shape depends on model type. Context models take a temporal
+        # dummy input shape depends on model type. Context models take a temporal
         # stack and multiview models take a per-view stack; see predict_frame and
         # predict_on_video_file_multiview for the corresponding runtime shapes.
-        # The two cases are mutually exclusive rather than composable:
+        # the two cases are mutually exclusive rather than composable:
         # HeatmapTrackerMultiviewTransformer raises on a do_context kwarg and
         # hardcodes do_context=False, so a true-multiview model never reports
         # do_context=True.
@@ -782,7 +782,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         cache_dir = self.exports_trt_dir() / f'{stem}_{onnx_precision}'
         cache_dir.mkdir(parents=True, exist_ok=True)
 
-        # Read the input shape straight off the ONNX graph rather than
+        # read the input shape straight off the ONNX graph rather than
         # recomputing it from self.cfg -- see docstring above.
         probe_session = ort.InferenceSession(
             str(onnx_path), providers=['CPUExecutionProvider']

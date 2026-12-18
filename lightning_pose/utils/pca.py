@@ -151,7 +151,7 @@ class KeypointPCA:
             if self.centering_method == 'mean':
                 center = data_arr.mean(dim=1, keepdim=True)
             elif self.centering_method == 'median':
-                # When there are an even # of keypoints, Tensor.quantile averages
+                # when there are an even # of keypoints, Tensor.quantile averages
                 # while Tensor.median is non-deterministic.
                 center = data_arr.quantile(dim=1, q=0.5, keepdim=True)
             else:
@@ -387,11 +387,11 @@ class NaNPCA(PCA):
         """
         xp, is_array_api_compliant = get_namespace(X)
 
-        # Validate the data, without ever forcing a copy as any solver that
+        # validate the data, without ever forcing a copy as any solver that
         # supports sparse input data and the `covariance_eigh` solver are
         # written in a way to avoid the need for any inplace modification of
         # the input data contrary to the other solvers.
-        # The copy will happen
+        # the copy will happen
         # later, only if needed, once the solver negotiation below is done.
         # X = self._validate_data(
         #     X,
@@ -413,7 +413,7 @@ class NaNPCA(PCA):
         else:
             n_components = self.n_components
 
-        # Call fit for full SVD
+        # call fit for full SVD
         return self._fit_full(X, n_components, xp, is_array_api_compliant)
 
     def _fit_full(
@@ -444,7 +444,7 @@ class NaNPCA(PCA):
             )
 
         self.mean_ = np.nanmean(X, axis=0)
-        # When X is a scipy sparse matrix, self.mean_ is a numpy matrix, so we need
+        # when X is a scipy sparse matrix, self.mean_ is a numpy matrix, so we need
         # to transform it to a 1D array. Note that this is not the case when X
         # is a scipy sparse array.
         self.mean_ = xp.reshape(xp.asarray(self.mean_), (-1,))
@@ -469,7 +469,7 @@ class NaNPCA(PCA):
         # -- picking up original sklearn pca code here
         eigenvals, eigenvecs = xp.linalg.eigh(C)
 
-        # When X is a scipy sparse matrix, the following two datastructures
+        # when X is a scipy sparse matrix, the following two datastructures
         # are returned as instances of the soft-deprecated numpy.matrix
         # class. Note that this problem does not occur when X is a scipy
         # sparse array (or another other kind of supported array).
@@ -482,14 +482,14 @@ class NaNPCA(PCA):
         eigenvals = xp.flip(eigenvals, axis=0)
         eigenvecs = xp.flip(eigenvecs, axis=1)
 
-        # The covariance matrix C is positive semi-definite by
+        # the covariance matrix C is positive semi-definite by
         # construction. However, the eigenvalues returned by xp.linalg.eigh
         # can be slightly negative due to numerical errors. This would be
         # an issue for the subsequent sqrt, hence the manual clipping.
         eigenvals[eigenvals < 0.0] = 0.0
         explained_variance_ = eigenvals
 
-        # Re-construct SVD of centered X indirectly and make it consistent
+        # re-construct SVD of centered X indirectly and make it consistent
         # with the other solvers.
         S = xp.sqrt(eigenvals * (n_samples - 1))
         Vt = eigenvecs.T
@@ -502,12 +502,12 @@ class NaNPCA(PCA):
 
         components_ = Vt
 
-        # Get variance explained by singular values
+        # get variance explained by singular values
         total_var = xp.sum(explained_variance_)
         explained_variance_ratio_ = explained_variance_ / total_var
-        singular_values_ = xp.asarray(S, copy=True)  # Store the singular values.
+        singular_values_ = xp.asarray(S, copy=True)  # store the singular values.
 
-        # Postprocess the number of components required
+        # postprocess the number of components required
         if n_components == 'mle':
             n_components = _infer_dimension(explained_variance_, n_samples)
         elif 0 < n_components < 1.0:
@@ -517,13 +517,13 @@ class NaNPCA(PCA):
             # their variance is always greater than n_components float
             # passed. More discussion in issue: #15669
             if is_array_api_compliant:
-                # Convert to numpy as xp.cumsum and xp.searchsorted are not
+                # convert to numpy as xp.cumsum and xp.searchsorted are not
                 # part of the Array API standard yet:
                 #
                 # https://github.com/data-apis/array-api/issues/597
                 # https://github.com/data-apis/array-api/issues/688
                 #
-                # Furthermore, it's not always safe to call them for namespaces
+                # furthermore, it's not always safe to call them for namespaces
                 # that already implement them: for instance as
                 # cupy.searchsorted does not accept a float as second argument.
                 explained_variance_ratio_np = _convert_to_numpy(
@@ -534,8 +534,8 @@ class NaNPCA(PCA):
             ratio_cumsum = np.cumsum(explained_variance_ratio_np, dtype=np.float64)
             n_components = np.searchsorted(ratio_cumsum, n_components, side='right') + 1
 
-        # Compute noise covariance using Probabilistic PCA model
-        # The sigma2 maximum likelihood (cf. eq. 12.46)
+        # compute noise covariance using Probabilistic PCA model
+        # the sigma2 maximum likelihood (cf. eq. 12.46)
         if n_components < min(n_features, n_samples):
             self.noise_variance_ = xp.mean(explained_variance_[n_components:])
         else:
@@ -543,7 +543,7 @@ class NaNPCA(PCA):
 
         self.n_samples_ = n_samples
         self.n_components_ = n_components
-        # Assign a copy of the result of the truncation of the components in
+        # assign a copy of the result of the truncation of the components in
         # order to:
         # - release the memory used by the discarded components,
         # - ensure that the kept components are allocated contiguously in
@@ -552,7 +552,7 @@ class NaNPCA(PCA):
         assert components_ is not None
         self.components_ = xp.asarray(components_[:n_components, :], copy=True)
 
-        # We do the same for the other arrays for the sake of consistency.
+        # we do the same for the other arrays for the sake of consistency.
         self.explained_variance_ = xp.asarray(
             explained_variance_[:n_components], copy=True
         )

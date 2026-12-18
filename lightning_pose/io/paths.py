@@ -123,11 +123,11 @@ def get_context_img_paths(center_img_path: Path) -> list[Path]:
     context_img_paths = []
     for index in range(
         center_index - 2, center_index + 3
-    ):  # End at n+3 exclusive, n+2 inclusive.
-        # Negative indices are floored at 0.
+    ):  # end at n+3 exclusive, n+2 inclusive.
+        # negative indices are floored at 0.
         index = max(index, 0)
 
-        # Add leading zeros to match center_index_string length.
+        # add leading zeros to match center_index_string length.
         index_string = str(index).zfill(len(center_index_string))
 
         stem = center_img_path.stem.replace(center_index_string, index_string)

@@ -261,7 +261,7 @@ def write_rows(output_csv, rows):
 
 
 def main():
-    # Imported lazily, and from lightning_pose itself rather than
+    # imported lazily, and from lightning_pose itself rather than
     # reimplemented here, so this script can't drift out of sync with the
     # rest of the repo's frame-counting logic.
     from lightning_pose.data.utils import count_frames
@@ -331,7 +331,7 @@ if __name__ == '__main__':
     try:
         main()
     except Exception:
-        # Fail loudly and exit non-zero so the orchestrating shell script can
+        # fail loudly and exit non-zero so the orchestrating shell script can
         # detect and log this combination as failed, then move on to the next
         # one in a fresh process, rather than silently producing no output.
         traceback.print_exc()

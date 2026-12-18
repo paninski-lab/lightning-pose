@@ -58,7 +58,7 @@ __all__ = [
 
 
 # ---------------------------------------------------------------------------------------------
-# Output filename conventions (one place, so writers and "skip existing" checks agree)
+# output filename conventions (one place, so writers and "skip existing" checks agree)
 # ---------------------------------------------------------------------------------------------
 
 def prediction_csv_name(video: str | Path) -> str:
@@ -77,7 +77,7 @@ def labeled_video_name(video: str | Path) -> str:
 
 
 # ---------------------------------------------------------------------------------------------
-# Single-file primitives
+# single-file primitives
 # ---------------------------------------------------------------------------------------------
 
 def is_video_file(path: str | Path, suffixes: tuple[str, ...] = VIDEO_SUFFIXES) -> bool:
@@ -118,7 +118,7 @@ def list_video_files(
 
 
 # ---------------------------------------------------------------------------------------------
-# Guards
+# guards
 # ---------------------------------------------------------------------------------------------
 
 def has_videos(video_dir: str | Path | None) -> bool:
@@ -151,7 +151,7 @@ def require_videos(video_dir: str | Path | None, purpose: str) -> None:
 
 
 # ---------------------------------------------------------------------------------------------
-# Multiview filename parsing
+# multiview filename parsing
 # ---------------------------------------------------------------------------------------------
 
 def filename_matches_view(filename: str | Path, view_name: str) -> bool:
@@ -246,14 +246,14 @@ def match_videos_to_views(
     )
     video_files_by_view: dict[str, Path] = {}
     for view_name in view_names:
-        # Search all the video_files for a match.
+        # search all the video_files for a match.
         for video_file in video_files:
             if filename_matches_view(video_file.name, view_name):
                 if view_name not in video_files_by_view:
                     video_files_by_view[view_name] = video_file
                 else:
                     raise ValueError(f'File matches multiple views: {video_file}')
-        # After the search if nothing was added to dict, there is a problem.
+        # after the search if nothing was added to dict, there is a problem.
         if view_name not in video_files_by_view:
             raise ValueError(f'File not found for view: {view_name}')
 
@@ -328,7 +328,7 @@ def group_videos_by_session(
 
 
 # ---------------------------------------------------------------------------------------------
-# Directory-level entry points
+# directory-level entry points
 # ---------------------------------------------------------------------------------------------
 
 @overload

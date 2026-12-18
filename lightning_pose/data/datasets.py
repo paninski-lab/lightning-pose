@@ -1084,7 +1084,7 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
             transformed_image = ktransform.warp_affine(
                 orig_img.unsqueeze(0),  # (C, H, W)
                 M_tensor.unsqueeze(0),  # (2, 3)
-                dsize=(img_height, img_width),  # Keep original size
+                dsize=(img_height, img_width),  # keep original size
                 padding_mode='fill',
                 fill_value=torch.ones(3, device=orig_img.device) * orig_img.min(),
             )
@@ -1185,7 +1185,7 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
             # triangulate keypoints (2D -> 3D)
             keypoints_3d = camgroup.triangulate_fast(keypoints_2d.copy())
 
-            # Each image warp needs three observed points that also triangulated.
+            # each image warp needs three observed points that also triangulated.
             observed = np.isfinite(keypoints_2d).all(axis=2)
             triangulated = np.isfinite(keypoints_3d).all(axis=1)
             if ((observed & triangulated).sum(axis=1) < 3).any():
@@ -1344,7 +1344,7 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
                     )
 
         else:
-            # Use default values when no camera calibration
+            # use default values when no camera calibration
             keypoints_3d = torch.tensor([1])
             intrinsic_matrix = torch.eye(3).unsqueeze(0)
             extrinsic_matrix = torch.zeros(1, 3, 4)

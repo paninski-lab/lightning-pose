@@ -570,8 +570,8 @@ def video_dataloader_multiview(
         train_stage='predict',
         model_type='base',
         dali_config=cfg_multiview.dali,
-        # Important: This will be a list of lists for multiview.
-        # This will trigger dali to return multiview batches to predict_step.
+        # important: This will be a list of lists for multiview.
+        # this will trigger dali to return multiview batches to predict_step.
         filenames=[[f] for f in video_list_multiview],
         resize_dims=[multiview_heatmap_dataset.height, multiview_heatmap_dataset.width],
     )

@@ -37,7 +37,7 @@ from lightning_pose.cli.commands import (
     train,
 )
 
-# List of all available commands
+# list of all available commands
 COMMANDS = {
     'train': train,
     'predict': predict,

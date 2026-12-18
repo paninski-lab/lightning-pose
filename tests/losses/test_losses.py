@@ -762,13 +762,13 @@ class TestReprojectionHeatmapLoss:
         heatmap_height = 64
         heatmap_width = 64
 
-        # Create target heatmaps
+        # create target heatmaps
         heatmaps_targ = torch.zeros(
             size=(batch_size, num_keypoints, heatmap_height, heatmap_width)
         )
         heatmaps_targ[0, 0, 30:35, 30:35] = 1.0
 
-        # Create keypoints that will generate different heatmaps
+        # create keypoints that will generate different heatmaps
         keypoints_pred_2d = torch.tensor([
             [[10.0, 10.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],  # different location
             [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
@@ -776,7 +776,7 @@ class TestReprojectionHeatmapLoss:
 
         loss, logs = rh_loss(heatmaps_targ, keypoints_pred_2d, stage=stage)
 
-        # Loss should be positive when predictions differ from targets
+        # loss should be positive when predictions differ from targets
         assert loss.item() > 0.0
         assert logs[0]['name'] == f'{stage}_supervised_reprojection_heatmap_mse_loss'
         assert logs[0]['value'] == loss
@@ -790,7 +790,7 @@ class TestReprojectionHeatmapLoss:
         heatmap_height = 64
         heatmap_width = 64
 
-        # All zero heatmaps (should be ignored by remove_nans)
+        # all zero heatmaps (should be ignored by remove_nans)
         heatmaps_targ = torch.zeros(
             size=(batch_size, num_keypoints, heatmap_height, heatmap_width)
         )
@@ -802,10 +802,10 @@ class TestReprojectionHeatmapLoss:
 
         loss, _ = rh_loss(heatmaps_targ, keypoints_pred_2d)
 
-        # Since all targets are zeros (ignored), loss should be zero
+        # since all targets are zeros (ignored), loss should be zero
         assert loss.item() == 0.0
         loss.backward()
-        # Gradients should be well-behaved (not NaN)
+        # gradients should be well-behaved (not NaN)
         assert keypoints_pred_2d.grad is not None
         assert not torch.isnan(keypoints_pred_2d.grad).any(), 'gradients contain NaN values'
 
@@ -836,7 +836,7 @@ class TestReprojectionHeatmapLoss:
 
         heatmaps_targ = torch.zeros(
             size=(batch_size, num_keypoints, heatmap_height, heatmap_width))
-        # Make some keypoints valid (non-zero)
+        # make some keypoints valid (non-zero)
         heatmaps_targ[0, 0, 30:35, 30:35] = 1.0  # first keypoint in first batch
         heatmaps_targ[1, 2, 20:25, 40:45] = 1.0  # third keypoint in second batch
 
@@ -848,7 +848,7 @@ class TestReprojectionHeatmapLoss:
 
         loss, _ = rh_loss(heatmaps_targ, keypoints_pred_2d)
 
-        # Loss should be positive for valid keypoints
+        # loss should be positive for valid keypoints
         assert loss.item() > 0.0
         loss.backward()
         assert keypoints_pred_2d.grad is not None
@@ -866,13 +866,13 @@ class TestReprojectionHeatmapLoss:
         )
         heatmaps_targ[0, 0, 30:35, 30:35] = 1.0
 
-        # Create keypoints that require gradients
+        # create keypoints that require gradients
         keypoints_pred_2d = torch.tensor([[[10.0, 10.0]]], dtype=torch.float32, requires_grad=True)
 
         loss, _ = rh_loss(heatmaps_targ, keypoints_pred_2d)
         loss.backward()
 
-        # Check that gradients exist and are finite
+        # check that gradients exist and are finite
         assert keypoints_pred_2d.grad is not None
         assert torch.isfinite(keypoints_pred_2d.grad).all()
 
@@ -883,7 +883,7 @@ class TestReprojectionHeatmapLoss:
         heatmap_height = 64
         heatmap_width = 64
 
-        # Create targets with some all-zero heatmaps (should be removed)
+        # create targets with some all-zero heatmaps (should be removed)
         targets = torch.zeros(size=(batch_size, num_keypoints, heatmap_height, heatmap_width))
         targets[0, 0, 30:35, 30:35] = 1.0  # valid keypoint
         targets[1, 2, 20:25, 40:45] = 1.0  # valid keypoint
@@ -892,15 +892,15 @@ class TestReprojectionHeatmapLoss:
 
         predictions = torch.ones_like(targets) * 0.5
 
-        # Compute elementwise loss first
+        # compute elementwise loss first
         elementwise_loss = rh_loss.compute_loss(targets, predictions)
 
         clean_loss = rh_loss.remove_nans(elementwise_loss, targets)
 
-        # Should only have valid losses from 2 keypoints * heatmap_height * heatmap_width pixels
+        # should only have valid losses from 2 keypoints * heatmap_height * heatmap_width pixels
         expected_num_elements = 2 * heatmap_height * heatmap_width
         assert clean_loss.numel() == expected_num_elements
-        assert clean_loss.dim() == 1  # Should be flattened
+        assert clean_loss.dim() == 1  # should be flattened
         assert torch.all(torch.isfinite(clean_loss))
 
     def test_compute_loss_method(self, rh_loss):
@@ -910,7 +910,7 @@ class TestReprojectionHeatmapLoss:
 
         elementwise_loss = rh_loss.compute_loss(targets, predictions)
 
-        # Should be MSE loss scaled by h*w
+        # should be MSE loss scaled by h*w
         expected_loss = (predictions - targets) ** 2 * 32 * 32
         assert torch.allclose(elementwise_loss, expected_loss)
         assert elementwise_loss.shape == targets.shape

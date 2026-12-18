@@ -73,8 +73,8 @@ class TestMakeUpsamplingLayers:
         output = model(x)
 
         # PixelShuffle reduces channels by 4 and doubles spatial dims
-        # Then each ConvTranspose2d doubles spatial dims
-        # Total upsampling: 2 * 2^3 = 16x
+        # then each ConvTranspose2d doubles spatial dims
+        # total upsampling: 2 * 2^3 = 16x
         expected_h = h * 2 * (2 ** 3)  # 128
         expected_w = w * 2 * (2 ** 3)  # 128
 

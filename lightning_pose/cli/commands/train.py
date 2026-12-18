@@ -66,7 +66,7 @@ def get_parser() -> argparse.ArgumentParser:
 
 def handle(args: argparse.Namespace) -> None:
     """Handle the train command."""
-    # Import lightning_pose modules only when needed
+    # import lightning_pose modules only when needed
     import hydra
 
     if args.output_dir:
@@ -86,13 +86,13 @@ def handle(args: argparse.Namespace) -> None:
     ):
         cfg = hydra.compose(config_name=args.config_file.stem, overrides=args.overrides)
 
-        # Delay this import because it's slow.
+        # delay this import because it's slow.
         from lightning_pose.api import Model  # noqa: F811
         from lightning_pose.train import train  # noqa: F811
 
         # TODO: Move some aspects of directory mgmt to the train function.
         output_dir.mkdir(parents=True, exist_ok=True)
-        # Maintain legacy hydra chdir until downstream no longer depends on it.
+        # maintain legacy hydra chdir until downstream no longer depends on it.
 
         if args.detector_model:
             # create detector model object before chdir so that relative path is resolved correctly

@@ -73,7 +73,7 @@ def test_compute_metrics_single_with_visible_column(tmp_path):
     frames = [f'labeled-data/session/frame{i:04d}.png' for i in range(n_frames)]
     scorer = 'scorer_test'
 
-    # Labels CSV: x, y, visible per keypoint
+    # labels CSV: x, y, visible per keypoint
     label_tuples = [
         (scorer, kp, coord)
         for kp in keypoints
@@ -91,7 +91,7 @@ def test_compute_metrics_single_with_visible_column(tmp_path):
     labels_csv = tmp_path / 'labels.csv'
     labels_df.to_csv(labels_csv)
 
-    # Predictions CSV: x, y, likelihood per keypoint + 'set' column (triggers is_video=False)
+    # predictions CSV: x, y, likelihood per keypoint + 'set' column (triggers is_video=False)
     pred_tuples = [
         (scorer, kp, coord)
         for kp in keypoints

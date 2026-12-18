@@ -153,7 +153,7 @@ def video_pipe(
             normalized=False,
             name=f'{name}_{f}',
             dtype=types.DALIDataType.FLOAT,
-            pad_last_batch=pad_last_batch,  # Important for context loaders
+            pad_last_batch=pad_last_batch,  # important for context loaders
             file_list_include_preceding_frame=True,  # to get rid of dali warnings
             skip_vfr_check=skip_vfr_check,
             # explicit, identical seed across views keeps multiview readers synchronized;
@@ -434,10 +434,10 @@ class PrepareDALI:
         # frame counts of view 0, per session; reused below for `self.frame_count`
         view0_frame_counts = list(map(count_frames, filenames_2d[0]))
 
-        # For multiview, the per-view DALI readers share a seed so they shuffle to the same
+        # for multiview, the per-view DALI readers share a seed so they shuffle to the same
         # sequence index. That only keeps the views frame-synchronized if every session has the
         # same number of frames across all views (and the same number of sessions per view).
-        # Otherwise the readers silently drift apart, so fail loudly here instead.
+        # otherwise the readers silently drift apart, so fail loudly here instead.
         if self.multiview:
             num_sessions = len(filenames_2d[0])
             for view_idx, view_list in enumerate(filenames_2d):
@@ -535,7 +535,7 @@ class PrepareDALI:
         ``resize_dims`` stored on the wrapper.
         """
         assert self.dali_config is not None
-        # When running with multiple GPUs, the LOCAL_RANK variable correctly
+        # when running with multiple GPUs, the LOCAL_RANK variable correctly
         # contains the DDP Local Rank, which is also the cuda device index.
         device_id = int(os.environ.get('LOCAL_RANK', '0'))
 
@@ -544,7 +544,7 @@ class PrepareDALI:
             'train': {'context': {}, 'base': {}},
         }
         gen_cfg = self.dali_config.get('general', {'seed': 123456})  # type: ignore[arg-type]
-        # Multi-GPU strategy is to have each GPU randomize differently. The same value seeds every
+        # multi-GPU strategy is to have each GPU randomize differently. The same value seeds every
         # per-view reader (`reader_seed`) so that multiview readers shuffle identically and stay
         # frame-synchronized within a pipeline.
         pipeline_seed = gen_cfg['seed'] + device_id

@@ -99,7 +99,7 @@ def _imgaug_params_dict(cfg: DictConfig | ListConfig, data_dir: str | Path) -> d
     """
     params = cfg.training.get('imgaug', 'default')
     if isinstance(params, str):
-        # Check if user explicitly wants to use 3D augmentations for multiview models
+        # check if user explicitly wants to use 3D augmentations for multiview models
         imagug_3d = cfg.training.get('imgaug_3d', None)
 
         # camera params may come from an explicit camera_params_file, or be auto-discovered
@@ -325,7 +325,7 @@ def get_data_module(
             available, or the ``nvidia-dali`` package isn't installed.
     """
 
-    # Old configs may have num_gpus: 0. We will remove support in a future release.
+    # old configs may have num_gpus: 0. We will remove support in a future release.
     if cfg.training.num_gpus == 0:
         warnings.warn(
             'Config contains unsupported value num_gpus: 0. '
@@ -334,7 +334,7 @@ def get_data_module(
         )
     cfg.training.num_gpus = max(cfg.training.num_gpus, 1)
 
-    # Divide config batch_size by num_gpus to maintain the same effective batch
+    # divide config batch_size by num_gpus to maintain the same effective batch
     # size in a multi-gpu setting.
     train_batch_size = int(
         np.ceil(cfg.training.train_batch_size / cfg.training.num_gpus)
@@ -371,16 +371,16 @@ def get_data_module(
                 'sampling_temperature is not supported for semi-supervised models: the '
                 'unlabeled video loader has no dataset identity to route by'
             )
-        # Divide config batch_size by num_gpus to maintain the same effective batch
+        # divide config batch_size by num_gpus to maintain the same effective batch
         # size in a multi-gpu setting.
         base_sequence_length = int(
             np.ceil(cfg.dali.base.train.sequence_length / cfg.training.num_gpus)
         )
-        # Maintain effective context batch size in num_gpus adjustment,
+        # maintain effective context batch size in num_gpus adjustment,
         # otherwise the effective context batch size will be too small due to the
         # 2 context frames on each side of center.
         _effective_context_batch_size = max(cfg.dali.context.train.batch_size - 4, 0)
-        # Each GPU should get the effective batch size / num_gpus, + 4 for context frames.
+        # each GPU should get the effective batch size / num_gpus, + 4 for context frames.
         context_batch_size = int(
             np.ceil(_effective_context_batch_size / cfg.training.num_gpus + 4)
         )

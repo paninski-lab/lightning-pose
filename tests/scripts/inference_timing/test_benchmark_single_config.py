@@ -74,7 +74,7 @@ def test_write_rows_appends_without_duplicating_header(benchmark_single_config, 
 
 
 def test_count_frames_is_imported_not_reimplemented(benchmark_single_config):
-    # Regression test for the switch away from a locally-duplicated
+    # regression test for the switch away from a locally-duplicated
     # count_frames: this script should no longer define its own copy, so it
     # can't drift from lightning_pose/data/utils.py's version.
     assert not hasattr(benchmark_single_config, 'count_frames')
