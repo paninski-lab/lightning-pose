@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import copy
+import warnings
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal, cast, get_args
 
 import cv2
@@ -12,7 +13,7 @@ import pandas as pd
 import torch
 from omegaconf import DictConfig, ListConfig, OmegaConf, open_dict
 
-from lightning_pose.api.model_config import ModelConfig
+from lightning_pose.api.model_config import ModelConfig, cfg_for_prediction
 from lightning_pose.api.model_runtime import _OnnxPrecision, _RuntimeMixin
 from lightning_pose.data import (
     _IMAGENET_MEAN,
@@ -24,15 +25,16 @@ from lightning_pose.data import (
 from lightning_pose.data.bboxes import model_to_frame_batch
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.data.datatypes import MultiviewPredictionResult, PredictionResult
-from lightning_pose.metrics import compute_metrics_single
-from lightning_pose.models import ALLOWED_MODELS
-from lightning_pose.utils.inference_types import _Precision, _Reader, _Runtime
-from lightning_pose.utils.io import PREDICTIONS_CSV_NAME
-from lightning_pose.utils.io_video import (
+from lightning_pose.io.images import IMAGE_SUFFIXES, list_image_files
+from lightning_pose.io.paths import PREDICTIONS_CSV_NAME
+from lightning_pose.io.video import (
     labeled_video_name,
     match_videos_to_views,
     prediction_csv_name,
 )
+from lightning_pose.metrics import compute_metrics_single
+from lightning_pose.models import ALLOWED_MODELS
+from lightning_pose.utils.inference_types import _Precision, _Reader, _Runtime
 from lightning_pose.utils.predictions import generate_labeled_video as generate_labeled_video_fn
 from lightning_pose.utils.predictions import (
     predict_dataset,
@@ -77,6 +79,9 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
     Attributes:
         model_dir: absolute path to the directory the model is stored in.
+        output_dir: absolute path to where predictions and exports are written; the model
+            directory unless given otherwise. None for a model loaded with
+            `Model.from_pretrained` without an ``output_dir``, which cannot write files.
         config: the model configuration as a `ModelConfig` object.
         model: the underlying PyTorch model; None until the first prediction call.
 
@@ -102,6 +107,10 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
     model_dir: Path
     """Directory the model is stored in."""
+
+    output_dir: Path | None
+    """Directory predictions and exports are written to. None if there is none, in which case
+    anything that writes a file raises (see ``from_pretrained``)."""
 
     config: ModelConfig
     """The model configuration stored as a `ModelConfig` object.
@@ -135,6 +144,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         precision: _Precision = "fp32",
         runtime: _Runtime = "eager",
         onnx_precision: _OnnxPrecision | None = None,
+        output_dir: str | Path | None = None,
     ) -> Model:
         """Create a `Model` instance for a model stored at `model_dir`.
 
@@ -161,6 +171,8 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 tensorrt, which engine cache) to load. If omitted and exactly
                 one export exists for this checkpoint, it is used
                 automatically; if more than one exists, raises.
+            output_dir: where predictions and exports are written. Defaults to
+                ``model_dir``.
 
         Returns:
             Model ready for inference. Weights are loaded lazily on the first
@@ -180,7 +192,64 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             precision=precision,
             runtime=runtime,
             onnx_precision=onnx_precision,
+            output_dir=output_dir,
         )
+
+    @staticmethod
+    def from_pretrained(
+        name: str,
+        output_dir: str | Path | None = None,
+        precision: _Precision = "fp32",
+    ) -> Model:
+        """Create a `Model` from a pre-trained model published on the Hugging Face Hub.
+
+        The model is downloaded on first use and cached, so later calls work offline.
+
+        Args:
+            name: a published model, e.g. ``"mightymouse"``. An alias such as ``"mightymouse"``
+                names the currently recommended version, which can change between Lightning
+                Pose releases; use the full name (``"mightymouse-v14-base"``) to pin one
+                model. See :func:`lightning_pose.models.hub.known_names`.
+            output_dir: where predictions and exports are written, inside a subdirectory named
+                after the model, e.g. ``output_dir/mightymouse-v14-base/`` for
+                ``"mightymouse"``, so the outputs record which version made them. The
+                downloaded files are never written to, so without it the model can run
+                ``predict_frame`` but anything that writes a file raises, unless that call is
+                given its own ``output_dir`` (which is used as given).
+            precision: precision to run inference at; see `Model.from_dir`.
+
+        Returns:
+            Model ready for inference. Weights are loaded lazily on the first
+            prediction call.
+
+        Raises:
+            ValueError: if ``name`` is not a published model.
+
+        Examples:
+            >>> from lightning_pose.api import Model
+            >>> model = Model.from_pretrained("mightymouse", output_dir="predictions")
+            >>> pred_result = model.predict_on_video_file("path/to/video.mp4")
+
+            Single-frame inference, in a custom pipeline, needs no output directory:
+            >>> model = Model.from_pretrained("mightymouse")  # warns that nothing can be written
+            >>> result = model.predict_frame(frame)
+        """
+        from lightning_pose.models import hub
+
+        model_dir = hub.download(name)
+        if output_dir is not None:
+            output_dir = hub.output_dir_for(name, output_dir)
+        model = Model.from_dir2(model_dir, precision=precision, output_dir=output_dir)
+        if output_dir is None:
+            warnings.warn(
+                f'no output_dir given for "{name}": its downloaded files are not written to, so '
+                'predict_frame works but methods that write files (predict_on_video_file, '
+                'predict_on_label_csv, export, ...) will raise unless given an output_dir',
+                UserWarning,
+                stacklevel=2,
+            )
+            model.output_dir = None
+        return model
 
     @staticmethod
     def from_dir2(
@@ -189,6 +258,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         precision: _Precision = "fp32",
         runtime: _Runtime = "eager",
         onnx_precision: _OnnxPrecision | None = None,
+        output_dir: str | Path | None = None,
     ) -> Model:
         """Internal version of from_dir that supports hydra_overrides. Not sure whether to
         promote this to public API yet."""
@@ -198,15 +268,13 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         if hydra_overrides is not None:
             import hydra
 
-            with hydra.initialize_config_dir(
-                version_base="1.1", config_dir=str(model_dir)
-            ):
+            with hydra.initialize_config_dir(version_base="1.1", config_dir=str(model_dir)):
                 cfg = hydra.compose(config_name="config", overrides=hydra_overrides)
                 config = ModelConfig(cfg)
         else:
             config = ModelConfig.from_yaml_file(model_dir / "config.yaml")
 
-        model = Model(model_dir, config, precision=precision)
+        model = Model(model_dir, config, precision=precision, output_dir=output_dir)
 
         if runtime == "eager":
             return model
@@ -223,7 +291,11 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             )
 
     def __init__(
-        self, model_dir: str | Path, config: ModelConfig, precision: _Precision = "fp32"
+        self,
+        model_dir: str | Path,
+        config: ModelConfig,
+        precision: _Precision = "fp32",
+        output_dir: str | Path | None = None,
     ) -> None:
         """Initialize a Model from a directory and a pre-loaded config.
 
@@ -235,8 +307,12 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             config: the model configuration.
             precision: precision to run inference at. One of ``"fp32"``
                 (default), ``"fp16"``, or ``"bf16"``.
+            output_dir: where predictions and exports are written. Defaults to ``model_dir``;
+                give it when the model directory should not be written to, e.g. a model
+                downloaded from the Hugging Face Hub.
         """
         self.model_dir = Path(model_dir).absolute()
+        self.output_dir = self.model_dir if output_dir is None else Path(output_dir).absolute()
         self.config = config
         self.precision = precision
 
@@ -255,33 +331,54 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         """
         return _PRECISION_TO_PL[self.precision]
 
+    def _output_path(self) -> Path:
+        """The output directory, or a clear error if the model has none."""
+        if self.output_dir is None:
+            raise RuntimeError(
+                'this model has no output_dir, so it cannot write files: pass output_dir to '
+                'Model.from_pretrained, or an output_dir to this method'
+            )
+        return self.output_dir
+
     def image_preds_dir(self) -> Path:
         """Return the directory where image/CSV predictions are saved."""
-        return self.model_dir / "image_preds"
+        return self._output_path() / "image_preds"
+
+    def image_preds_dir_for(self, path: str | Path) -> Path:
+        """Return the directory :meth:`predict_on_images` writes to for ``path``.
+
+        Args:
+            path: the image file or directory of images that is predicted on.
+
+        Returns:
+            path of the form ``{output_dir}/image_preds/{name}``, where ``name`` is the
+            directory name or the image filename (after resolving, so ``..`` and ``.`` work).
+        """
+        return self.image_preds_dir() / Path(path).resolve().name
 
     def video_preds_dir(self) -> Path:
         """Return the directory where video predictions are saved."""
-        return self.model_dir / "video_preds"
+        return self._output_path() / "video_preds"
 
     def labeled_videos_dir(self) -> Path:
         """Return the directory where prediction-annotated videos are saved."""
-        return self.model_dir / "video_preds" / "labeled_videos"
+        return self._output_path() / "video_preds" / "labeled_videos"
 
     def cropped_data_dir(self) -> Path:
         """Return the directory where cropzoom-cropped images are saved."""
-        return self.model_dir / "cropped_images"
+        return self._output_path() / "cropped_images"
 
     def cropped_videos_dir(self) -> Path:
         """Return the directory where cropzoom-cropped videos are saved."""
-        return self.model_dir / "cropped_videos"
+        return self._output_path() / "cropped_videos"
 
     def exports_onnx_dir(self) -> Path:
         """Return the directory where ONNX exports are saved."""
-        return self.model_dir / "exports_onnx"
+        return self._output_path() / "exports_onnx"
 
     def exports_trt_dir(self) -> Path:
         """Return the directory where TensorRT engine caches are saved."""
-        return self.model_dir / "exports_trt"
+        return self._output_path() / "exports_trt"
 
     def cropped_csv_file_path(self, csv_file_path: str | Path) -> Path:
         """Return the path where a cropzoom-adjusted CSV file will be saved.
@@ -290,7 +387,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             csv_file_path: path to the original labeled CSV file.
 
         Returns:
-            path of the form ``{model_dir}/image_preds/{csv_name}/cropped_{csv_name}``.
+            path of the form ``{output_dir}/image_preds/{csv_name}/cropped_{csv_name}``.
         """
         csv_file_path = Path(csv_file_path)
         return self.image_preds_dir() / csv_file_path.name / ("cropped_" + csv_file_path.name)
@@ -475,6 +572,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 result = self.model.get_loss_inputs_labeled(batch_dict)  # type: ignore[arg-type]
 
         # --- Extract predictions ---
+        # .float() before .numpy(): numpy has no bfloat16, which autocast can return
         kp_pred = result["keypoints_pred"]
         has_confidence = "confidences" in result
 
@@ -487,23 +585,23 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             # implies a heatmap MHCRNN tracker, whose loss inputs always include confidences.
             conf_sf = result["confidences"][:n]  # type: ignore[typeddict-item]
             conf_mf = result["confidences"][n:]  # type: ignore[typeddict-item]
-            # Merge: pick higher-confidence prediction per keypoint
+            # Merge: pick higher-confidence prediction per keypoint. torch.where rather than
+            # assignment, since these are inference-mode tensors that cannot be updated in place
             mf_better = conf_mf > conf_sf
-            kp_sf[mf_better] = kp_mf[mf_better]
-            conf_merged = conf_sf.clone()
-            conf_merged[mf_better] = conf_mf[mf_better]
-            kp = kp_sf[0].cpu().numpy().astype(np.float32)
-            conf = conf_merged[0].cpu().numpy().astype(np.float32)
+            kp_sf = torch.where(mf_better.unsqueeze(-1), kp_mf, kp_sf)
+            conf_merged = torch.where(mf_better, conf_mf, conf_sf)
+            kp = kp_sf[0].float().cpu().numpy().astype(np.float32)
+            conf = conf_merged[0].float().cpu().numpy().astype(np.float32)
         elif has_confidence:
             # Heatmap model — keypoints already in original frame coords
             # (get_loss_inputs_labeled calls model_to_frame_batch internally)
-            kp = kp_pred[0].cpu().numpy().reshape(-1, 2).astype(np.float32)
-            conf = result["confidences"][0].cpu().numpy().astype(np.float32)
+            kp = kp_pred[0].float().cpu().numpy().reshape(-1, 2).astype(np.float32)
+            conf = result["confidences"][0].float().cpu().numpy().astype(np.float32)
         else:
             # Regression model — get_loss_inputs_labeled does not call
             # model_to_frame_batch, so we apply the remap ourselves.
             kp_pred = model_to_frame_batch(batch_dict, kp_pred, in_place=False)  # type: ignore[arg-type]
-            kp = kp_pred[0].cpu().numpy().reshape(-1, 2).astype(np.float32)
+            kp = kp_pred[0].float().cpu().numpy().reshape(-1, 2).astype(np.float32)
             conf = np.ones(num_kp, dtype=np.float32)
 
         return {"keypoints": kp, "confidence": conf}
@@ -548,10 +646,121 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         # Convert this to absolute, because if relative, downstream will
         # assume its relative to the data_dir.
         csv_file = Path(csv_file).absolute()
-        if data_dir is None:
-            data_dir = self.config.cfg.data.data_dir
+        root_dir = self.config.cfg.data.data_dir if data_dir is None else data_dir
 
-        output_dir = self.image_preds_dir() / csv_file.name
+        return self._predict_on_label_csv(
+            csv_file=csv_file,
+            data_dir=root_dir,
+            output_dir=self.image_preds_dir() / csv_file.name,
+            compute_metrics=compute_metrics,
+            add_train_val_test_set=add_train_val_test_set,
+            bbox_file=bbox_file,
+        )
+
+    def predict_on_images(self, path: str | Path) -> PredictionResult:
+        """Predicts keypoints on PNG/JPEG images, with no labels.
+
+        Single-view models only. Predictions are written to
+        ``image_preds/<name>/predictions.csv``, where ``<name>`` is the name of ``path``: the
+        directory name for a directory, and the filename for a single image. The CSV has one row
+        per image, in sorted filename order, and the image filename as its index.
+
+        For context models, the frames around each image (numbers n-2 to n+2 in the filename)
+        are used when they exist next to it, and the image itself stands in for any that do not,
+        as for labeled frames. This requires a number in every filename.
+
+        Args:
+            path: an image file, or a directory of images (not searched recursively).
+
+        Returns:
+            PredictionResult: the predictions, with no metrics.
+
+        Raises:
+            ValueError: if the model is multiview, ``path`` contains no PNG/JPEG images, or a
+                context model is given filenames without a frame number.
+
+        Examples:
+            >>> result = model.predict_on_images("path/to/images")
+            >>> result.predictions           # pd.DataFrame with MultiIndex columns
+        """
+        if self.config.is_multi_view():
+            raise ValueError('predict_on_images supports single-view models only')
+        path = Path(path)
+        images = list_image_files(path)
+        if len(images) == 0:
+            raise ValueError(
+                f'no images found at {path}; supported formats: {", ".join(IMAGE_SUFFIXES)}'
+            )
+        if self.cfg.model.model_type == 'heatmap_mhcrnn':
+            unnumbered = [p.name for p in images if not any(c.isdigit() for c in p.stem)]
+            if unnumbered:
+                raise ValueError(
+                    f'context models need a frame number in every image filename to find the '
+                    f'neighboring frames; missing in: {", ".join(unnumbered)}'
+                )
+
+        self._load()
+        # the images are named relative to their folder; an empty label CSV needs no keypoints
+        data_dir = images[0].parent.resolve()
+        names = [p.name for p in images]
+        output_dir = self.image_preds_dir_for(path)
+        # the data module splits the frames into train and validation sets and needs at least two,
+        # so a lone image is listed twice and the duplicate dropped from the result
+        is_lone_image = len(names) == 1
+        if is_lone_image:
+            names = names * 2
+        with TemporaryDirectory() as tmp_dir:
+            csv_file = Path(tmp_dir) / 'labels.csv'
+            pd.DataFrame(
+                np.nan, index=pd.Index(names), columns=self._label_columns(),
+            ).to_csv(csv_file)
+            result = self._predict_on_label_csv(
+                csv_file=csv_file,
+                data_dir=data_dir,
+                output_dir=output_dir,
+                compute_metrics=False,
+                # no labels, so no losses to compute; this also spares semi-supervised models
+                # the unlabeled videos that their data module would otherwise require
+                supervised_only=True,
+            )
+        if is_lone_image:
+            predictions = result.predictions.iloc[:1]
+            predictions.to_csv(output_dir / PREDICTIONS_CSV_NAME)
+            result = PredictionResult(predictions=predictions, metrics=None)
+        return result
+
+    def _label_columns(self) -> pd.MultiIndex:
+        """Return the (scorer, bodypart, coord) columns of a single-view label CSV."""
+        keypoint_names = list(self.cfg.data.keypoint_names)
+        return pd.MultiIndex.from_tuples(
+            [('scorer', name, coord) for name in keypoint_names for coord in ('x', 'y')],
+            names=['scorer', 'bodyparts', 'coords'],
+        )
+
+    def _predict_on_label_csv(
+        self,
+        csv_file: Path,
+        data_dir: str | Path,
+        output_dir: Path,
+        compute_metrics: bool = True,
+        add_train_val_test_set: bool = False,
+        bbox_file: str | Path | None = None,
+        supervised_only: bool = False,
+    ) -> PredictionResult:
+        """Run :meth:`predict_on_label_csv` on an absolute ``csv_file``, writing to ``output_dir``.
+
+        Args:
+            csv_file: absolute path to the label CSV.
+            data_dir: root path for relative image paths in the CSV file.
+            output_dir: where predictions (and metrics) are written.
+            compute_metrics: whether to compute pixel error and loss metrics on predictions.
+            add_train_val_test_set: see :meth:`predict_on_label_csv`.
+            bbox_file: see :meth:`predict_on_label_csv`.
+            supervised_only: build the data module as for a model with no unsupervised losses.
+
+        Returns:
+            PredictionResult: predictions and, if requested, metrics.
+        """
         output_dir.mkdir(parents=True, exist_ok=True)
 
         # Point predict_dataset to the csv_file and data_dir.
@@ -564,6 +773,8 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 "bbox_file": str(bbox_file) if bbox_file is not None else None,
             }
         }
+        if supervised_only:
+            cfg_overrides["model"] = {"losses_to_use": []}
 
         # Avoid annotating set=train/val/test for CSV file other than the training CSV file.
         if not add_train_val_test_set:
@@ -575,6 +786,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         # would otherwise raise ConfigAttributeError.
         with open_dict(self.cfg):
             cfg_pred = OmegaConf.merge(self.cfg, cfg_overrides)
+        cfg_pred = cfg_for_prediction(cfg_pred, new_csv=not add_train_val_test_set)
 
         # HACK: For true multi-view model, trick predict_dataset and compute_metrics
         # into thinking this is a single-view model.
@@ -663,6 +875,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         # ConfigAttributeError on configs saved by older LP versions.
         with open_dict(self.cfg):
             cfg_pred = OmegaConf.merge(self.cfg, cfg_overrides)
+        cfg_pred = cfg_for_prediction(cfg_pred, new_csv=not add_train_val_test_set)
 
         data_module_pred = _build_datamodule_pred(cfg_pred)
 
@@ -711,7 +924,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         Args:
             video_file (str | Path): Path to the video file.
             output_dir (str | Path, optional): The directory to save outputs to.
-                Defaults to `{model_dir}/image_preds/{csv_file_name}`.
+                Defaults to `{output_dir}/image_preds/{csv_file_name}`.
                 If set to None, outputs are not saved.
             compute_metrics (bool, optional): Whether to compute pixel error and loss metrics on
                 predictions.
@@ -778,8 +991,11 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             )
 
         if compute_metrics:
-            # FIXME: Data module is only used for computing PCA metrics.
-            data_module = _build_datamodule_pred(self.cfg)
+            # the data module is only used for the PCA metrics; building it needs the training
+            # data on disk, which a model downloaded from the Hub does not come with
+            data_module = (
+                _build_datamodule_pred(self.cfg) if _metrics_need_datamodule(self.cfg) else None
+            )
             metrics = compute_metrics_single(
                 cfg=self.cfg,
                 labels_file=None,
@@ -808,7 +1024,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 session; number of files must match ``view_names`` in the config; order does not
                 matter as files are matched to views by filename.
             output_dir: directory to save outputs to; defaults to
-                ``{model_dir}/video_preds``; set to None to skip saving.
+                ``{output_dir}/video_preds``; set to None to skip saving.
             compute_metrics: whether to compute pixel error and loss metrics on predictions.
             generate_labeled_video: whether to save a labeled video.
             progress_file: path to a file to save progress information for the App.
@@ -915,22 +1131,35 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         return MultiviewPredictionResult(predictions=df_dict, metrics=metrics)
 
 
+def _metrics_need_datamodule(cfg: DictConfig | ListConfig) -> bool:
+    """Whether the metrics on single-view predictions need a data module.
+
+    Only the PCA-based metrics do, and they are computed when the config names the columns to
+    run PCA on (see :func:`lightning_pose.metrics.compute_metrics_single`).
+
+    Args:
+        cfg: model config.
+
+    Returns:
+        True if the config has ``data.columns_for_singleview_pca`` or
+        ``data.mirrored_column_matches``.
+    """
+    return bool(cfg.data.get('columns_for_singleview_pca')) or bool(
+        cfg.data.get('mirrored_column_matches')
+    )
+
+
 def _build_datamodule_pred(cfg: DictConfig | ListConfig) -> BaseDataModule | UnlabeledDataModule:
     """Build a data module configured for prediction (no augmentation).
 
     Args:
-        cfg: model config; augmentation is overridden to ``"default"`` (resize only).
+        cfg: model config; training-only options are switched off by
+            :func:`~lightning_pose.api.model_config.cfg_for_prediction`.
 
     Returns:
         data module ready for use with `predict_dataset`.
     """
-    cfg_pred = copy.deepcopy(cfg)
-    # open_dict: imgaug_hflip (and any future prediction-only flag added here) may be
-    # absent from configs saved by older LP versions; plain assignment would raise
-    # ConfigAttributeError if cfg is struct-mode (e.g. composed via hydra_overrides).
-    with open_dict(cfg_pred.training):
-        cfg_pred.training.imgaug = "default"
-        cfg_pred.training.imgaug_hflip = False
+    cfg_pred = cfg_for_prediction(cfg)
     imgaug_transform_pred = get_imgaug_transform(cfg=cfg_pred, data_dir=cfg_pred.data.data_dir)
     dataset_pred = get_dataset(
         cfg=cfg_pred,

@@ -6,6 +6,9 @@ name -> {p, args, kwargs}); see its docstring for the dict format.
 :func:`expand_imgaug_str_to_dict` expands a shorthand preset string (``"dlc"``, ``"dlc-mv"``,
 etc.) into that same params-dict format.
 
+:func:`get_imgaug_transforms_per_dataset` derives per-dataset variants of a base pipeline for
+multi-dataset corpora (see :class:`~lightning_pose.data.corpus.Corpus`).
+
 **Adding a new preset**: add its string to ``_allowed_imgaug_strs`` and a branch in
 :func:`expand_imgaug_str_to_dict` that builds ``params_dict`` the same way the existing
 ``"dlc"`` branches do -- one ``params_dict[<TransformName>] = {"p": ..., "kwargs": {...}}``
@@ -13,6 +16,7 @@ entry per imgaug transform, using ``if not params.endswith("mv")`` to skip trans
 don't make sense for multiview data (e.g. per-view crop/rotation).
 """
 
+import copy
 from typing import Any
 
 import imgaug.augmenters as iaa
@@ -238,3 +242,65 @@ def expand_imgaug_str_to_dict(params: str) -> dict[str, Any]:
         )
 
     return params_dict
+
+
+def get_imgaug_transforms_per_dataset(
+    params_dict: dict[str, Any],
+    zoom: dict[str, Any],
+    dataset_names: list[str],
+) -> dict[str, iaa.Sequential]:
+    """Build per-dataset variants of a pipeline with dataset-specific zoom-out bounds.
+
+    ``zoom`` maps a dataset name (an entry of ``dataset_names``) to the upper bound of the
+    CropAndPad ``percent`` range for that dataset, or to a ``[lower, upper]`` pair that also sets
+    the zoom-in (crop) bound. Each listed dataset gets a copy of the base pipeline whose
+    CropAndPad upper bound is replaced by its own value; the lower bound, probability, and other
+    CropAndPad kwargs are inherited from the base pipeline's CropAndPad entry when present,
+    otherwise default to ``percent=(-0.15, <bound>)``, ``keep_size=True``, ``p=0.4``. Datasets
+    absent from ``zoom`` use the global pipeline at load time.
+
+    The motivation is scale-gap bridging in multi-dataset corpora: each source dataset should be
+    zoomed out only as far as needed to reach the smallest apparent scale in the corpus, rather
+    than all datasets sharing one (over-)aggressive range.
+
+    Args:
+        params_dict: base pipeline in the format accepted by :func:`imgaug_transform`
+        zoom: mapping described above
+        dataset_names: registry of dataset names
+
+    Returns:
+        mapping from dataset name to its pipeline, for the datasets listed in ``zoom``.
+
+    Raises:
+        ValueError: if ``zoom`` references a name missing from ``dataset_names``, a pair is not
+            ``[lower, upper]``, or an upper bound does not exceed the lower bound.
+    """
+    unknown = set(zoom) - set(dataset_names)
+    if unknown:
+        raise ValueError(
+            f'imgaug_per_dataset_zoom names {sorted(unknown)} not present in '
+            f'data.dataset_names {list(dataset_names)}'
+        )
+    pipelines = {}
+    for name, bound in zoom.items():
+        params_dict_name = copy.deepcopy(params_dict)
+        entry = params_dict_name.get('CropAndPad', {'p': 0.4, 'kwargs': {'keep_size': True}})
+        kwargs = entry.setdefault('kwargs', {})
+        percent = kwargs.get('percent', (-0.15, None))
+        # a scalar is the zoom-out (upper) bound with the base lower bound; a [lower, upper]
+        # pair also sets the zoom-in bound (negative percent = crop = enlarge)
+        if isinstance(bound, (list, tuple)):
+            if len(bound) != 2:
+                raise ValueError(f'imgaug_per_dataset_zoom[{name}] pair must be [lower, upper]')
+            lower, upper = float(bound[0]), float(bound[1])
+        else:
+            lower, upper = float(percent[0]), float(bound)
+        if upper <= lower:
+            raise ValueError(
+                f'imgaug_per_dataset_zoom[{name}]: upper bound {upper} must exceed the '
+                f'lower bound {lower}'
+            )
+        kwargs['percent'] = (lower, upper)
+        params_dict_name['CropAndPad'] = entry
+        pipelines[name] = imgaug_transform(params_dict_name)
+    return pipelines

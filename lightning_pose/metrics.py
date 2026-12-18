@@ -31,7 +31,7 @@ from omegaconf import DictConfig, ListConfig
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.data.datasets import MultiviewHeatmapDataset
 from lightning_pose.data.datatypes import ComputeMetricsSingleResult
-from lightning_pose.utils.io import fix_empty_first_row, get_keypoint_names
+from lightning_pose.io.labels import fix_empty_first_row, get_keypoint_names
 from lightning_pose.utils.pca import KeypointPCA
 
 # to ignore imports for sphix-autoapidoc

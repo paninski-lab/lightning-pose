@@ -4,7 +4,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import lightning.pytorch as pl
 import torch
@@ -17,6 +17,8 @@ from lightning.pytorch.callbacks import (
 )
 from omegaconf import DictConfig, ListConfig
 
+from lightning_pose.models.teacher import Teacher, mix_targets
+
 logger = logging.getLogger(__name__)
 
 # to ignore imports for sphix-autoapidoc
@@ -24,6 +26,7 @@ __all__ = [
     "AnnealWeight",
     "UnfreezeBackbone",
     "PatchMasking",
+    "TeacherTargets",
     "get_callbacks",
 ]
 
@@ -79,8 +82,10 @@ class UnfreezeBackbone(Callback):
     """Callback that ramps up the backbone learning rate from 0 to `upsampling_lr` on
     `unfreeze_epoch` or `unfreeze_step`.
 
-    Starts LR at `initial_ratio * upsampling_lr`. Grows lr by a factor of `warm_up_ratio` per
-    epoch or step. Once LR reaches `upsampling_lr`, keeps it in sync with `upsampling_lr`.
+    Starts LR at `initial_ratio * upsampling_lr`. With the default ``ramp='geometric'``, grows
+    lr by a factor of `warm_up_ratio` per epoch or step; with ``ramp='linear'`` (step mode
+    only), grows it linearly over `ramp_steps` steps. Once LR reaches `upsampling_lr`, keeps it
+    in sync with `upsampling_lr`.
 
     Use instead of pl.callbacks.BackboneFinetuning in order to use multi-GPU (DDP). See
     lightning-ai/pytorch-lightning#20340 for context.
@@ -102,6 +107,8 @@ class UnfreezeBackbone(Callback):
         unfreeze_step: int | None = None,
         initial_ratio: float = 0.1,
         warm_up_ratio: float = 1.5,
+        ramp: Literal['geometric', 'linear'] = 'geometric',
+        ramp_steps: int | None = None,
     ) -> None:
         """Initialize UnfreezeBackbone callback.
 
@@ -111,15 +118,42 @@ class UnfreezeBackbone(Callback):
             unfreeze_epoch: epoch at which to begin unfreezing the backbone.
             unfreeze_step: global step at which to begin unfreezing the backbone.
             initial_ratio: backbone LR starts at ``initial_ratio * upsampling_lr``.
-            warm_up_ratio: backbone LR is multiplied by this factor each epoch/step during warm-up.
+            warm_up_ratio: backbone LR is multiplied by this factor each epoch/step during the
+                geometric ramp (the default 1.5 per step reaches full LR ~6 steps after
+                unfreezing, which can collapse ViT-B runs at that step).
+            ramp: how the backbone LR rises from ``initial_ratio * upsampling_lr`` to
+                ``upsampling_lr``: ``'geometric'`` (multiply by ``warm_up_ratio`` each
+                epoch/step) or ``'linear'`` (evenly over ``ramp_steps`` steps).
+            ramp_steps: length of the linear ramp in steps; required for ``ramp='linear'``
+                (which needs ``unfreeze_step``) and not allowed for ``ramp='geometric'``.
+
+        Raises:
+            ValueError: if not exactly one of ``unfreeze_epoch`` and ``unfreeze_step`` is given,
+                if ``ramp`` is not recognized, or if ``ramp_steps``/``unfreeze_step`` are
+                inconsistent with it.
         """
-        assert (unfreeze_epoch is None) != (
-            unfreeze_step is None
-        ), "Exactly one must be provided."
+        if (unfreeze_epoch is None) == (unfreeze_step is None):
+            given = 'both were' if unfreeze_epoch is not None else 'neither was'
+            raise ValueError(
+                f'exactly one of unfreeze_epoch and unfreeze_step must be given, but {given} '
+                f'(from training.unfreezing_epoch / training.unfreezing_step: use '
+                f'unfreezing_step with step-based training, unfreezing_epoch with epoch-based)'
+            )
         self.unfreeze_epoch = unfreeze_epoch
         self.unfreeze_step = unfreeze_step
         self.initial_ratio = initial_ratio
         self.warm_up_ratio = warm_up_ratio
+        if ramp not in ('geometric', 'linear'):
+            raise ValueError(f"ramp must be 'geometric' or 'linear', got '{ramp}'")
+        if ramp == 'linear':
+            if unfreeze_step is None:
+                raise ValueError("ramp='linear' needs unfreeze_step (a step-based schedule)")
+            if not ramp_steps or ramp_steps <= 0:
+                raise ValueError("ramp='linear' needs a positive ramp_steps")
+        elif ramp_steps is not None:
+            raise ValueError("ramp_steps is only used with ramp='linear'")
+        self.ramp = ramp
+        self.ramp_steps = ramp_steps
         self._warmed_up = False
 
     def on_train_batch_start(
@@ -182,6 +216,14 @@ class UnfreezeBackbone(Callback):
             self._initial_lr = self.initial_ratio * upsampling_lr
             return self._initial_lr
 
+        # Linear ramp (ramp='linear', step mode only): initial_ratio -> 1 over ramp_steps.
+        elif self.ramp == 'linear':
+            assert self.ramp_steps is not None
+            frac = min((current_epoch - unfreeze_epoch) / self.ramp_steps, 1.0)
+            if frac >= 1.0:
+                self._warmed_up = True
+                return upsampling_lr
+            return upsampling_lr * (self.initial_ratio + frac * (1 - self.initial_ratio))
         # Warm up: compute inital_ratio * epoch_ratio ** epochs_since_thaw.
         # Use stored initial_ratio rather than recomputing it since
         # upsampling_lr is subject to change via the scheduler.
@@ -272,6 +314,80 @@ class PatchMasking(Callback):
         pl_module.log(
             "patch_mask_ratio", schedule_info['mask_ratio'],
             on_step=False, on_epoch=True, prog_bar=True,
+        )
+
+
+class TeacherTargets(Callback):
+    """Replace a batch's heatmap targets with a teacher's, where the teacher should supply them.
+
+    Runs on ``on_train_batch_start``: the batch's images go through the teacher, and
+    :func:`~lightning_pose.models.teacher.mix_targets` rewrites ``batch['heatmaps']`` and adds
+    ``batch['heatmaps_weights']``. The student and the heatmap loss only see targets and
+    weights, so they do not know (or care) where those came from: adaptation (labels where
+    present, teacher elsewhere) and distillation (teacher everywhere) differ only in
+    ``use_labels``. Validation batches are untouched, so validation metrics stay on the labels.
+
+    Must come before any callback that alters ``batch['images']`` (e.g. :class:`PatchMasking`),
+    so that the teacher sees the clean images.
+    """
+
+    def __init__(
+        self,
+        teacher: Teacher,
+        keypoint_names: list[str],
+        weight: float = 1.0,
+        use_labels: bool = True,
+        keypoints: list[str] | None = None,
+        peak_weighted: bool = True,
+    ) -> None:
+        """Initialize TeacherTargets.
+
+        Args:
+            teacher: the teacher model.
+            keypoint_names: the student's keypoint names, in channel order.
+            weight: loss weight of teacher-supplied targets relative to labeled ones.
+            use_labels: keep labels where present (adaptation) or take every channel the teacher
+                knows from the teacher (distillation).
+            keypoints: restrict the teacher to these keypoints; ``None`` uses all it shares with
+                the student.
+            peak_weighted: weight teacher targets by their heatmap peak; see ``mix_targets``.
+
+        Raises:
+            ValueError: if ``weight`` is not positive, or the channel match fails.
+        """
+        if weight <= 0:
+            raise ValueError(f'teacher weight must be > 0, got {weight}')
+        self.teacher = teacher
+        self.idx_student, self.idx_teacher = teacher.channel_map(keypoint_names, keypoints)
+        self.weight = weight
+        self.use_labels = use_labels
+        self.peak_weighted = peak_weighted
+
+    def setup(self, trainer: Trainer, pl_module: LightningModule, stage: str) -> None:
+        """Move the teacher to the student's device; each process holds its own copy."""
+        self.teacher.to(pl_module.device)
+
+    def on_train_batch_start(
+        self,
+        trainer: Trainer,
+        pl_module: LightningModule,
+        batch: Any,
+        batch_idx: int,
+    ) -> None:
+        """Rewrite the labeled part of the batch in place."""
+        # semi-supervised batches nest the labeled part
+        labeled = batch['labeled'] if 'labeled' in batch else batch
+        # callback hooks run outside the module's autocast: apply the trainer's precision
+        with trainer.precision_plugin.forward_context():
+            heatmaps_teacher = self.teacher(labeled['images'])
+        labeled['heatmaps'], labeled['heatmaps_weights'] = mix_targets(
+            heatmaps_labels=labeled['heatmaps'],
+            heatmaps_teacher=heatmaps_teacher,
+            idx_student=self.idx_student,
+            idx_teacher=self.idx_teacher,
+            weight=self.weight,
+            use_labels=self.use_labels,
+            peak_weighted=self.peak_weighted,
         )
 
 
@@ -633,6 +749,45 @@ class JSONTrainingProgressTracker(Callback):
         logger.info(f'training finished; final status saved to {self.filepath}')
 
 
+def get_teacher_callback(cfg: DictConfig | ListConfig) -> TeacherTargets:
+    """Build the :class:`TeacherTargets` callback from ``cfg.training.teacher``.
+
+    Args:
+        cfg: hydra config; ``training.teacher`` has ``model_dir`` (a trained model directory)
+            and optionally ``weight`` (default 1), ``use_labels`` (default True),
+            ``keypoints`` (default: all shared with the student) and ``peak_weighted``
+            (default True).
+
+    Returns:
+        the callback, with the teacher loaded on the cpu.
+
+    Raises:
+        ValueError: if the model is not a single-view heatmap model, ``model_dir`` is missing,
+            or the teacher and student heatmaps cannot match.
+    """
+    teacher_cfg = cfg.training.teacher
+    if cfg.model.model_type != 'heatmap':
+        raise ValueError('training.teacher is implemented for single-view heatmap models only')
+    if not teacher_cfg.get('model_dir'):
+        raise ValueError('training.teacher requires model_dir, a trained model directory')
+    teacher = Teacher.from_dir(teacher_cfg.model_dir)
+    callback = TeacherTargets(
+        teacher=teacher,
+        keypoint_names=list(cfg.data.keypoint_names),
+        weight=float(teacher_cfg.get('weight', 1.0)),
+        use_labels=bool(teacher_cfg.get('use_labels', True)),
+        keypoints=(
+            list(teacher_cfg.keypoints) if teacher_cfg.get('keypoints') else None
+        ),
+        peak_weighted=bool(teacher_cfg.get('peak_weighted', True)),
+    )
+    logger.info(
+        f'teacher {teacher_cfg.model_dir}: supplies {len(callback.idx_student)} channels, '
+        f'weight {callback.weight:g}, use_labels={callback.use_labels}'
+    )
+    return callback
+
+
 def get_callbacks(
     cfg: DictConfig | ListConfig,
     early_stopping: bool = False,
@@ -666,6 +821,11 @@ def get_callbacks(
     """
     callbacks = []
 
+    # first: it must see the images before any callback alters them
+    teacher_cfg = cfg.training.get('teacher')
+    if teacher_cfg:
+        callbacks.append(get_teacher_callback(cfg))
+
     if early_stopping:
         early_stopping_cb = EarlyStopping(
             monitor='val_supervised_loss',
@@ -679,12 +839,14 @@ def get_callbacks(
         unfreeze_epoch = cfg.training.get('unfreezing_epoch')
         unfreeze_backbone_callback = UnfreezeBackbone(
             unfreeze_step=unfreeze_step, unfreeze_epoch=unfreeze_epoch,
+            ramp=cfg.training.get('unfreezing_ramp', 'geometric'),
+            ramp_steps=cfg.training.get('unfreezing_ramp_steps'),
         )
         callbacks.append(unfreeze_backbone_callback)
 
     if lr_monitor:
         # this callback should be added after UnfreezeBackbone in order to log its learning rate
-        lr_monitor_cb = LearningRateMonitor(logging_interval='epoch')
+        lr_monitor_cb = LearningRateMonitor(logging_interval='step')
         callbacks.append(lr_monitor_cb)
 
     if checkpointing:

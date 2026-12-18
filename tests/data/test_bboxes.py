@@ -19,6 +19,7 @@ from lightning_pose.data.bboxes import (
     norm_to_frame,
     norm_to_model,
     slice_bbox_rows,
+    usable_keypoints_to_bboxes,
 )
 
 
@@ -830,3 +831,77 @@ class TestKeypointsToBboxes:
         out = keypoints_to_bboxes(kp, crop_ratio=1.0, mask=mask)
         assert out[0, 2:].tolist() == [10, 10]
         assert out[1, 2:].tolist() == [100, 100]
+
+
+class TestUsableKeypointsToBboxes:
+    """Test the function usable_keypoints_to_bboxes."""
+
+    def _kp(self) -> torch.Tensor:
+        """Three keypoints in one frame, repeated for three frames."""
+        return torch.tensor([[[0.0, 0.0], [10.0, 10.0], [100.0, 100.0]]]).repeat(3, 1, 1)
+
+    def test_all_usable_matches_keypoints_to_bboxes(self):
+        kp = self._kp()
+        conf = torch.ones(3, 3)
+        out, is_valid = usable_keypoints_to_bboxes(kp, conf, crop_ratio=2.0)
+        assert out.tolist() == keypoints_to_bboxes(kp, crop_ratio=2.0).tolist()
+        assert is_valid.all()
+
+    def test_low_confidence_anchor_is_ignored(self):
+        kp = self._kp()
+        conf = torch.tensor([[0.9, 0.9, 0.1]]).repeat(3, 1)
+        out, is_valid = usable_keypoints_to_bboxes(
+            kp, conf, crop_ratio=1.0, confidence_thresh=0.5,
+        )
+        assert out[0, 2:].tolist() == [10, 10]
+        assert is_valid.all()
+
+    def test_threshold_zero_ignores_confidence(self):
+        kp = self._kp()
+        conf = torch.zeros(3, 3)
+        out, is_valid = usable_keypoints_to_bboxes(kp, conf, crop_ratio=1.0)
+        assert out[0, 2:].tolist() == [100, 100]
+        assert is_valid.all()
+
+    def test_non_finite_anchor_is_ignored_without_threshold(self):
+        kp = self._kp()
+        kp[0, 2] = torch.nan
+        out, is_valid = usable_keypoints_to_bboxes(kp, torch.ones(3, 3), crop_ratio=1.0)
+        assert out[0, 2:].tolist() == [10, 10]
+        assert out[1, 2:].tolist() == [100, 100]
+        assert is_valid.all()
+
+    def test_frame_with_one_usable_anchor_is_invalid(self):
+        kp = self._kp()
+        conf = torch.ones(3, 3)
+        conf[1, :2] = 0.1
+        _, is_valid = usable_keypoints_to_bboxes(
+            kp, conf, crop_ratio=1.0, confidence_thresh=0.5,
+        )
+        assert is_valid.tolist() == [True, False, True]
+
+    def test_fixed_size_needs_only_one_usable_anchor(self):
+        kp = self._kp()
+        conf = torch.ones(3, 3)
+        conf[1, :2] = 0.1  # frame 1 has one usable anchor, frame 2 has none
+        conf[2, :] = 0.1
+        out, is_valid = usable_keypoints_to_bboxes(
+            kp, conf, crop_height=20, crop_width=20, confidence_thresh=0.5,
+        )
+        assert is_valid.tolist() == [True, True, False]
+        # frame 1 is centered on its only usable anchor at (100, 100)
+        assert out[1].tolist() == [90, 90, 20, 20]
+
+    def test_crop_ratio_still_needs_two_usable_anchors(self):
+        kp = self._kp()
+        conf = torch.ones(3, 3)
+        conf[1, :2] = 0.1
+        _, is_valid = usable_keypoints_to_bboxes(
+            kp, conf, crop_ratio=1.0, confidence_thresh=0.5,
+        )
+        assert is_valid.tolist() == [True, False, True]
+
+    def test_single_anchor_is_valid_when_only_one_is_configured(self):
+        kp = self._kp()[:, :1]
+        _, is_valid = usable_keypoints_to_bboxes(kp, torch.ones(3, 1), crop_ratio=2.0)
+        assert is_valid.all()

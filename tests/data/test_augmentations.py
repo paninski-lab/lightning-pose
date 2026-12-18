@@ -175,3 +175,44 @@ class TestImgaugTransform:
         assert pipe.__str__().find(
             "param=DiscreteUniform(Deterministic(int 0), Deterministic(int 3))"
         ) > -1
+
+
+class TestGetImgaugTransformsPerDataset:
+    """Test the function get_imgaug_transforms_per_dataset."""
+
+    BASE = {'CropAndPad': {'p': 0.4, 'kwargs': {'percent': [-0.15, 0.2]}}}
+
+    def test_get_imgaug_transforms_per_dataset_builds_listed_only(self):
+        from lightning_pose.data.augmentations import get_imgaug_transforms_per_dataset
+
+        pipelines = get_imgaug_transforms_per_dataset(
+            self.BASE, {'a': 0.5, 'b': [-0.3, 0.6]}, ['a', 'b', 'c'],
+        )
+        assert set(pipelines) == {'a', 'b'}
+
+    def test_get_imgaug_transforms_per_dataset_does_not_mutate_base(self):
+        import copy
+
+        from lightning_pose.data.augmentations import get_imgaug_transforms_per_dataset
+
+        base = copy.deepcopy(self.BASE)
+        get_imgaug_transforms_per_dataset(base, {'a': 0.5}, ['a'])
+        assert base == self.BASE
+
+    def test_get_imgaug_transforms_per_dataset_unknown_name(self):
+        from lightning_pose.data.augmentations import get_imgaug_transforms_per_dataset
+
+        with pytest.raises(ValueError, match='not present in'):
+            get_imgaug_transforms_per_dataset(self.BASE, {'z': 0.5}, ['a'])
+
+    def test_get_imgaug_transforms_per_dataset_bad_bounds(self):
+        from lightning_pose.data.augmentations import get_imgaug_transforms_per_dataset
+
+        with pytest.raises(ValueError, match='must exceed'):
+            get_imgaug_transforms_per_dataset(self.BASE, {'a': -0.5}, ['a'])
+
+    def test_get_imgaug_transforms_per_dataset_bad_pair(self):
+        from lightning_pose.data.augmentations import get_imgaug_transforms_per_dataset
+
+        with pytest.raises(ValueError, match=r'\[lower, upper\]'):
+            get_imgaug_transforms_per_dataset(self.BASE, {'a': [0.1, 0.2, 0.3]}, ['a'])

@@ -7,10 +7,12 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
-from omegaconf import OmegaConf
+from omegaconf import OmegaConf, open_dict
 
 from lightning_pose.api import Model
-from lightning_pose.api.model import _build_datamodule_pred
+from lightning_pose.api.model import _build_datamodule_pred, _metrics_need_datamodule
+from lightning_pose.api.model_config import ModelConfig
+from lightning_pose.models import HeatmapTracker, HeatmapTrackerMHCRNN
 from tests.api.model_helpers import _setup_test_model
 from tests.fetch_test_data import fetch_test_data_if_needed
 
@@ -20,7 +22,7 @@ class TestCroppedCsvFilePath:
 
     def test_cropped_csv_file_path_under_image_preds_dir(self, tmp_path):
         model = Model.__new__(Model)
-        model.model_dir = tmp_path
+        model.model_dir = model.output_dir = tmp_path
         result = model.cropped_csv_file_path('/data/project/CollectedData.csv')
         assert result == (
             model.image_preds_dir() / 'CollectedData.csv' / 'cropped_CollectedData.csv'
@@ -28,6 +30,27 @@ class TestCroppedCsvFilePath:
         assert result.parts[-3:] == (
             'image_preds', 'CollectedData.csv', 'cropped_CollectedData.csv',
         )
+
+
+class TestImagePredsDirFor:
+    """Test the Model.image_preds_dir_for method."""
+
+    def test_image_preds_dir_for_uses_directory_and_file_names(self, tmp_path):
+        model = Model.__new__(Model)
+        model.model_dir = model.output_dir = tmp_path
+        assert model.image_preds_dir_for(tmp_path / 'frames') == (
+            model.image_preds_dir() / 'frames'
+        )
+        assert model.image_preds_dir_for(tmp_path / 'frames' / 'a.png') == (
+            model.image_preds_dir() / 'a.png'
+        )
+
+    def test_image_preds_dir_for_resolves_relative_paths(self, tmp_path, monkeypatch):
+        (tmp_path / 'frames' / 'sub').mkdir(parents=True)
+        monkeypatch.chdir(tmp_path / 'frames' / 'sub')
+        model = Model.__new__(Model)
+        model.model_dir = model.output_dir = tmp_path
+        assert model.image_preds_dir_for(Path('..')) == model.image_preds_dir() / 'frames'
 
 
 class TestPredictOnLabelCsv:
@@ -245,11 +268,65 @@ class TestPredictOnVideoFile:
                 )
 
 
+class TestPredictOnImages:
+    """Test the predict_on_images method."""
+
+    def test_predict_on_images_rejects_multiview(self, tmp_path, cfg_multiview):
+        model = Model(tmp_path, ModelConfig(cfg_multiview))
+        with pytest.raises(ValueError, match='single-view'):
+            model.predict_on_images(tmp_path)
+
+    def test_predict_on_images_requires_images(self, tmp_path, cfg):
+        (tmp_path / 'notes.txt').touch()
+        model = Model(tmp_path, ModelConfig(cfg))
+        with pytest.raises(ValueError, match='no images found'):
+            model.predict_on_images(tmp_path)
+        with pytest.raises(ValueError, match='no images found'):
+            model.predict_on_images(tmp_path / 'missing')
+
+    def test_predict_on_images_context_model_needs_frame_numbers(self, tmp_path, cfg):
+        cfg = copy.deepcopy(cfg)
+        cfg.model.model_type = 'heatmap_mhcrnn'
+        for name in ['mouse.png', 'img01.png']:
+            (tmp_path / name).touch()
+        model = Model(tmp_path, ModelConfig(cfg))
+        with pytest.raises(ValueError, match='frame number.*mouse.png'):
+            model.predict_on_images(tmp_path)
+
+    def test_predict_on_images_label_columns(self, tmp_path, cfg):
+        columns = Model(tmp_path, ModelConfig(cfg))._label_columns()
+        names = list(cfg.data.keypoint_names)
+        assert len(columns) == 2 * len(names)
+        assert list(columns[:2]) == [('scorer', names[0], 'x'), ('scorer', names[0], 'y')]
+
+    @pytest.mark.gpu
+    @pytest.mark.parametrize('single_file', [False, True])
+    def test_predict_on_images(self, tmp_path, request, toy_data_dir, single_file):
+        """Images without labels or videos are predicted, one row per image in sorted order."""
+        model = _setup_test_model(tmp_path, request)
+        images = tmp_path / 'images'
+        images.mkdir()
+        for name in ['img10.png', 'img02.png', 'img01.png']:
+            shutil.copy(Path(toy_data_dir) / 'labeled-data' / name, images / name)
+        (images / 'notes.txt').touch()
+        path = images / 'img10.png' if single_file else images
+
+        result = model.predict_on_images(path)
+
+        expected_names = ['img10.png'] if single_file else ['img01.png', 'img02.png', 'img10.png']
+        assert result.predictions.index.tolist() == expected_names
+        assert result.metrics is None
+        assert result.predictions.notna().to_numpy().all()
+        csv_file = model.image_preds_dir() / path.name / 'predictions.csv'
+        saved = pd.read_csv(csv_file, header=[0, 1, 2], index_col=0)
+        assert saved.index.tolist() == expected_names
+        assert [p.name for p in csv_file.parent.iterdir()] == ['predictions.csv']
+
+
 class TestPredictFrame:
     """Test the predict_frame method."""
 
-    pytestmark = pytest.mark.gpu
-
+    @pytest.mark.gpu
     def test_predict_frame_basic(self, tmp_path, request):
         """predict_frame returns keypoints and confidences for a synthetic RGB frame."""
         model = _setup_test_model(tmp_path, request)
@@ -275,6 +352,7 @@ class TestPredictFrame:
         assert np.all(kp[:, 0] <= 256 + 1)
         assert np.all(kp[:, 1] <= 256 + 1)
 
+    @pytest.mark.gpu
     def test_predict_frame_fp16_precision(self, tmp_path, request):
         """predict_frame actually enters torch.autocast(dtype=torch.float16) for fp16.
 
@@ -297,6 +375,7 @@ class TestPredictFrame:
         assert result["confidence"].dtype == np.float32
         assert result["keypoints"].shape[0] > 0
 
+    @pytest.mark.gpu
     def test_predict_frame_fp32_precision_skips_autocast(self, tmp_path, request):
         """predict_frame does NOT enter torch.autocast for the default fp32 precision."""
         model = _setup_test_model(tmp_path, request)  # default precision="fp32"
@@ -307,6 +386,7 @@ class TestPredictFrame:
 
         mock_autocast.assert_not_called()
 
+    @pytest.mark.gpu
     def test_predict_frame_with_bbox(self, tmp_path, request):
         """predict_frame with bbox remaps keypoints to original frame coordinates."""
         model = _setup_test_model(tmp_path, request)
@@ -330,6 +410,7 @@ class TestPredictFrame:
         assert np.all(kp[:, 0] <= 640 + 1)
         assert np.all(kp[:, 1] <= 480 + 1)
 
+    @pytest.mark.gpu
     def test_predict_frame_bbox_clipping(self, tmp_path, request):
         """Bbox extending past the frame edge is clipped silently; keypoints stay valid."""
         model = _setup_test_model(tmp_path, request)
@@ -353,6 +434,56 @@ class TestPredictFrame:
         assert np.all(kp[:, 1] >= 0)
         assert np.all(kp[:, 0] <= 640 + 1)
         assert np.all(kp[:, 1] <= 480 + 1)
+
+    def test_predict_frame_bf16_cpu(self, tmp_path):
+        """predict_frame converts bf16 outputs to numpy, which has no bfloat16."""
+        cfg = OmegaConf.create({'data': {'image_resize_dims': {'height': 128, 'width': 128}}})
+        model = Model(tmp_path, ModelConfig(cfg), precision='bf16')
+        model.model = HeatmapTracker(num_keypoints=2, backbone='resnet18', pretrained=False)
+
+        result = model.predict_frame(np.zeros((128, 128, 3), dtype=np.uint8))
+
+        assert result['keypoints'].shape == (2, 2)
+        assert result['keypoints'].dtype == np.float32
+        assert result['confidence'].dtype == np.float32
+
+    @pytest.mark.parametrize('precision', ['fp32', 'bf16'])
+    def test_predict_frame_context_model(self, tmp_path, precision):
+        """The single- and multi-frame predictions are merged without in-place updates.
+
+        ``predict_frame`` runs under ``torch.inference_mode``, whose tensors cannot be modified
+        in place once it ends, so merging by assignment raises.
+        """
+        cfg = OmegaConf.create({'data': {'image_resize_dims': {'height': 128, 'width': 128}}})
+        model = Model(tmp_path, ModelConfig(cfg), precision=precision)
+        model.model = HeatmapTrackerMHCRNN(num_keypoints=3, backbone='resnet18', pretrained=False)
+        frames = np.random.default_rng(0).integers(0, 255, (5, 128, 128, 3), dtype=np.uint8)
+
+        result = model.predict_frame(frames)
+
+        assert result['keypoints'].shape == (3, 2)
+        assert result['confidence'].shape == (3,)
+        assert result['keypoints'].dtype == result['confidence'].dtype == np.float32
+
+    def test_predict_frame_context_model_picks_more_confident_prediction(self, tmp_path):
+        """Per keypoint, the multi-frame prediction wins only when it is more confident."""
+        cfg = OmegaConf.create({'data': {'image_resize_dims': {'height': 128, 'width': 128}}})
+        model = Model(tmp_path, ModelConfig(cfg))
+        tracker = MagicMock(do_context=True, num_keypoints=3, device=torch.device('cpu'))
+        model.model = tracker
+        with torch.inference_mode():
+            tracker.get_loss_inputs_labeled.return_value = {
+                # rows are the single-frame and multi-frame predictions; keypoint k is at (k, k)
+                'keypoints_pred': torch.tensor(
+                    [[0., 0., 1., 1., 2., 2.], [10., 10., 11., 11., 12., 12.]]
+                ),
+                'confidences': torch.tensor([[0.9, 0.2, 0.5], [0.1, 0.8, 0.5]]),
+            }
+
+        result = model.predict_frame(np.zeros((5, 128, 128, 3), dtype=np.uint8))
+
+        np.testing.assert_array_equal(result['keypoints'], [[0, 0], [11, 11], [2, 2]])
+        np.testing.assert_allclose(result['confidence'], [0.9, 0.8, 0.5])
 
 
 class TestModelErrors:
@@ -431,6 +562,121 @@ class TestModelErrors:
                 multiview_model.predict_on_video_file_multiview(['only_one.mp4'])
 
 
+class TestOutputDir:
+    """Test where a Model writes its outputs."""
+
+    @staticmethod
+    def _model(tmp_path, output_dir=None):
+        return Model(tmp_path / 'model', MagicMock(), output_dir=output_dir)
+
+    def test_defaults_to_model_dir(self, tmp_path):
+        model = self._model(tmp_path)
+        assert model.output_dir == model.model_dir
+        assert model.video_preds_dir() == model.model_dir / 'video_preds'
+
+    def test_given_output_dir_is_used_for_every_output(self, tmp_path):
+        model = self._model(tmp_path, output_dir=tmp_path / 'out')
+        for path in (
+            model.image_preds_dir(), model.video_preds_dir(), model.labeled_videos_dir(),
+            model.cropped_data_dir(), model.cropped_videos_dir(),
+            model.exports_onnx_dir(), model.exports_trt_dir(),
+        ):
+            assert (tmp_path / 'out') in path.parents
+
+
+class TestFromPretrained:
+    """Test Model.from_pretrained."""
+
+    @staticmethod
+    def _patched(tmp_path):
+        """hub.download and Model.from_dir2 replaced, so nothing is downloaded or built."""
+        model = Model(tmp_path / 'cache', MagicMock())
+        return (
+            patch('lightning_pose.models.hub.download', return_value=tmp_path / 'cache'),
+            patch.object(Model, 'from_dir2', return_value=model),
+            model,
+        )
+
+    def test_downloads_by_name_and_passes_output_dir(self, tmp_path):
+        download, from_dir2, _ = self._patched(tmp_path)
+        with download as dl, from_dir2 as build:
+            Model.from_pretrained('mightymouse', output_dir=tmp_path / 'out')
+        dl.assert_called_once_with('mightymouse')
+        assert build.call_args.args[0] == tmp_path / 'cache'
+        assert build.call_args.kwargs['output_dir'] == tmp_path / 'out' / 'mightymouse-v14-base'
+
+    def test_output_dir_uses_canonical_name_for_pinned_and_alias(self, tmp_path):
+        for name in ['mightymouse-v14-small', 'mightymouse-small']:
+            download, from_dir2, _ = self._patched(tmp_path)
+            with download, from_dir2 as build:
+                Model.from_pretrained(name, output_dir=tmp_path / 'out')
+            expected = tmp_path / 'out' / 'mightymouse-v14-small'
+            assert build.call_args.kwargs['output_dir'] == expected
+
+    def test_no_warning_with_output_dir(self, tmp_path, recwarn):
+        download, from_dir2, _ = self._patched(tmp_path)
+        with download, from_dir2:
+            Model.from_pretrained('mightymouse', output_dir=tmp_path / 'out')
+        assert not [w for w in recwarn if issubclass(w.category, UserWarning)]
+
+    def test_warns_without_output_dir(self, tmp_path):
+        download, from_dir2, _ = self._patched(tmp_path)
+        with download, from_dir2, pytest.warns(UserWarning, match='no output_dir given'):
+            model = Model.from_pretrained('mightymouse')
+        assert model.output_dir is None
+
+    def test_unknown_name_raises(self):
+        with pytest.raises(ValueError, match='unknown model'):
+            Model.from_pretrained('not-a-model', output_dir='out')
+
+    def test_writing_without_output_dir_raises(self, tmp_path):
+        download, from_dir2, _ = self._patched(tmp_path)
+        with download, from_dir2, pytest.warns(UserWarning):
+            model = Model.from_pretrained('mightymouse')
+        with pytest.raises(RuntimeError, match='no output_dir'):
+            model.video_preds_dir()
+        with patch.object(model, '_load'), pytest.raises(RuntimeError, match='no output_dir'):
+            model.predict_on_video_file(tmp_path / 'vid.mp4')
+
+    def test_call_level_output_dir_lets_it_write(self, tmp_path):
+        download, from_dir2, _ = self._patched(tmp_path)
+        with download, from_dir2, pytest.warns(UserWarning):
+            model = Model.from_pretrained('mightymouse')
+        with (
+            patch.object(model, '_load'),
+            patch('lightning_pose.api.model.predict_video', return_value=pd.DataFrame()) as pv,
+        ):
+            model.predict_on_video_file(
+                tmp_path / 'vid.mp4', output_dir=tmp_path / 'out', compute_metrics=False,
+            )
+        assert pv.call_args.kwargs['output_pred_file'].parent == tmp_path / 'out'
+
+
+class TestMetricsNeedDatamodule:
+    """Test the _metrics_need_datamodule helper."""
+
+    def test_plain_model_needs_none(self):
+        cfg = OmegaConf.create({'data': {'columns_for_singleview_pca': None}})
+        assert _metrics_need_datamodule(cfg) is False
+
+    def test_missing_keys_need_none(self):
+        assert _metrics_need_datamodule(OmegaConf.create({'data': {}})) is False
+
+    def test_empty_lists_need_none(self):
+        cfg = OmegaConf.create(
+            {'data': {'columns_for_singleview_pca': [], 'mirrored_column_matches': []}}
+        )
+        assert _metrics_need_datamodule(cfg) is False
+
+    def test_singleview_pca_columns_need_one(self):
+        cfg = OmegaConf.create({'data': {'columns_for_singleview_pca': [0, 1]}})
+        assert _metrics_need_datamodule(cfg) is True
+
+    def test_mirrored_columns_need_one(self):
+        cfg = OmegaConf.create({'data': {'mirrored_column_matches': [[0, 1]]}})
+        assert _metrics_need_datamodule(cfg) is True
+
+
 class TestBuildDatamodulePred:
     """Test the _build_datamodule_pred helper."""
 
@@ -450,7 +696,20 @@ class TestBuildDatamodulePred:
         cfg_copy = copy.deepcopy(cfg)
         cfg_copy.training.imgaug_hflip = True
         data_module = _build_datamodule_pred(cfg_copy)
-        assert data_module.dataset.imgaug_hflip is False
+        assert data_module.dataset.imgaug_hflip is False  # type: ignore[attr-defined]
+
+    def test_build_datamodule_pred_training_only_flags_cleared(self, cfg):
+        """sampling_temperature and per-dataset zoom are cleared for prediction."""
+        cfg_copy = copy.deepcopy(cfg)
+        OmegaConf.set_struct(cfg_copy, True)
+        with open_dict(cfg_copy.training):
+            cfg_copy.training.sampling_temperature = 2
+            # without data.dataset_names this raises in get_dataset unless it is cleared
+            cfg_copy.training.imgaug_per_dataset_zoom = {'a': 0.5}
+        data_module = _build_datamodule_pred(cfg_copy)
+        assert data_module.sampling_temperature is None
+        assert data_module.train_sampler is None
+        assert data_module.dataset.corpus is None
 
     def test_build_datamodule_pred_does_not_mutate_cfg(self, cfg):
         """the original config object is not modified."""
@@ -472,4 +731,4 @@ class TestBuildDatamodulePred:
         assert 'imgaug_hflip' not in cfg_copy.training
         OmegaConf.set_struct(cfg_copy, True)
         data_module = _build_datamodule_pred(cfg_copy)
-        assert data_module.dataset.imgaug_hflip is False
+        assert data_module.dataset.imgaug_hflip is False  # type: ignore[attr-defined]

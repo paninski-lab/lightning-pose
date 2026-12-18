@@ -20,6 +20,10 @@ All three dispatch on ``cfg.model.model_type`` to select the right class.
 - ``datamodules.py`` — :class:`~lightning_pose.data.datamodules.BaseDataModule`,
   :class:`~lightning_pose.data.datamodules.UnlabeledDataModule`.
 - ``augmentations.py`` — imgaug transform construction helpers.
+- ``corpus.py`` — :class:`~lightning_pose.data.corpus.Corpus`: source-dataset identity,
+  stratified split, and per-dataset augmentation for multi-dataset training
+  (:func:`get_corpus` builds it from the config; ``None`` for stock training).
+- ``samplers.py`` — the temperature sampler for multi-dataset training.
 - ``datatypes.py`` — TypedDict batch-dict types used throughout the package
   (e.g. ``HeatmapLabeledBatchDict``, ``MultiviewUnlabeledBatchDict``).
 
@@ -47,12 +51,14 @@ _IMAGENET_MEAN = [0.485, 0.456, 0.406]
 _IMAGENET_STD = [0.229, 0.224, 0.225]
 
 from lightning_pose.data.factory import (  # noqa: E402
+    get_corpus,
     get_data_module,
     get_dataset,
     get_imgaug_transform,
 )
 
 __all__ = [
+    'get_corpus',
     'get_data_module',
     'get_dataset',
     'get_imgaug_transform',

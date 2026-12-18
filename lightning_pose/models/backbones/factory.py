@@ -144,11 +144,13 @@ def build_backbone(
 
     Args:
         backbone_arch: backbone identifier (e.g. ``"resnet50"``, ``"vits_dino"``).
-        pretrained: load pretrained weights; used only for convnet backbones.
+        pretrained: load pretrained weights. ViT backbones other than DINOv2/DINOv3 always load
+            them.
         model_type: ``"heatmap"`` or ``"regression"``; controls truncation depth for convnets.
         image_size: height/width in pixels; used only for ViT backbones.
         **kwargs: additional arguments forwarded to the backbone loader
-            (e.g. ``backbone_checkpoint`` for ``vitb_imagenet``).
+            (e.g. ``backbone_checkpoint`` for ``vitb_imagenet``, or ``backbone_config`` for the
+            DINO backbones, see ``VisionEncoderDino``).
 
     Returns:
         tuple of (backbone module, number of output features)
@@ -163,7 +165,12 @@ def build_backbone(
         )
     # pyright cannot narrow a Literal union through .startswith(), so arg-type is suppressed
     if backbone_arch.startswith('vit'):
-        return _build_transformer_backbone(backbone_arch, image_size=image_size, **kwargs)  # type: ignore[arg-type]
+        return _build_transformer_backbone(
+            backbone_arch,  # type: ignore[arg-type]
+            image_size=image_size,
+            pretrained=pretrained,
+            **kwargs,
+        )
     else:
         return _build_convnet_backbone(backbone_arch, pretrained=pretrained, model_type=model_type)  # type: ignore[arg-type]
 
@@ -171,6 +178,7 @@ def build_backbone(
 def _build_transformer_backbone(
     backbone_arch: ALLOWED_TRANSFORMER_BACKBONES,
     image_size: int = 256,
+    pretrained: bool = True,
     **kwargs: Any,
 ) -> tuple[nn.Module, int]:
     """Load a Vision Transformer backbone.
@@ -178,12 +186,16 @@ def _build_transformer_backbone(
     Args:
         backbone_arch: ViT backbone identifier.
         image_size: height/width in pixels of input images (must be square).
-        **kwargs: additional arguments (e.g. ``backbone_checkpoint``).
+        pretrained: for the DINOv2/DINOv3 backbones, False builds the architecture without
+            downloading the pre-trained weights (they come from a checkpoint instead).
+        **kwargs: additional arguments (e.g. ``backbone_checkpoint``, ``backbone_config``).
 
     Returns:
         tuple of (backbone module, number of output features)
     """
     from lightning_pose.models.backbones.vit import VisionEncoder, load_vit_backbone_checkpoint
+
+    backbone_config = kwargs.get('backbone_config')
 
     if backbone_arch == 'vits_dino':
         base = VisionEncoder(model_name='facebook/dino-vits16')
@@ -193,22 +205,30 @@ def _build_transformer_backbone(
         encoder_embed_dim = base.vision_encoder.config.hidden_size
     elif backbone_arch == 'vits_dinov2':
         from lightning_pose.models.backbones.vit_dino import VisionEncoderDino
-        base = VisionEncoderDino(model_name='facebook/dinov2-small', pretrained_patch_size=14)
+        base = VisionEncoderDino(
+            model_name='facebook/dinov2-small', pretrained_patch_size=14,
+            pretrained=pretrained, config=backbone_config,
+        )
         encoder_embed_dim = base.vision_encoder.config.hidden_size
     elif backbone_arch == 'vitb_dinov2':
         from lightning_pose.models.backbones.vit_dino import VisionEncoderDino
-        base = VisionEncoderDino(model_name='facebook/dinov2-base', pretrained_patch_size=14)
+        base = VisionEncoderDino(
+            model_name='facebook/dinov2-base', pretrained_patch_size=14,
+            pretrained=pretrained, config=backbone_config,
+        )
         encoder_embed_dim = base.vision_encoder.config.hidden_size
     elif backbone_arch == 'vits_dinov3':
         from lightning_pose.models.backbones.vit_dino import VisionEncoderDino
         base = VisionEncoderDino(
             model_name='facebook/dinov3-vits16-pretrain-lvd1689m', pretrained_patch_size=16,
+            pretrained=pretrained, config=backbone_config,
         )
         encoder_embed_dim = base.vision_encoder.config.hidden_size
     elif backbone_arch == 'vitb_dinov3':
         from lightning_pose.models.backbones.vit_dino import VisionEncoderDino
         base = VisionEncoderDino(
             model_name='facebook/dinov3-vitb16-pretrain-lvd1689m', pretrained_patch_size=16,
+            pretrained=pretrained, config=backbone_config,
         )
         encoder_embed_dim = base.vision_encoder.config.hidden_size
     elif 'vitb_imagenet' in backbone_arch:
@@ -346,3 +366,24 @@ def grab_layers_sequential(model: nn.Module, last_layer_ind: int) -> nn.Sequenti
     """
     layers = list(model.children())[:last_layer_ind + 1]
     return nn.Sequential(*layers)
+
+
+def get_backbone_config(backbone_arch: ALLOWED_BACKBONES, image_size: int = 256) -> dict | None:
+    """Architecture of a backbone, for shipping with its weights.
+
+    Builds the backbone (so it needs access to the pre-trained repo) and reads its config, as it
+    is after any adjustment. Passing it back as ``backbone_config`` rebuilds the same
+    architecture with no access to that repo, which is how a model whose weights are in a
+    checkpoint is loaded. See :class:`~lightning_pose.models.backbones.vit_dino.VisionEncoderDino`.
+
+    Args:
+        backbone_arch: backbone identifier.
+        image_size: height/width in pixels of input images.
+
+    Returns:
+        the config of a DINOv2/DINOv3 backbone, or None for backbones that do not need one.
+    """
+    if 'dino' not in backbone_arch or not backbone_arch.startswith('vit'):
+        return None
+    backbone, _ = build_backbone(backbone_arch, image_size=image_size)
+    return backbone.get_config()  # type: ignore[operator]

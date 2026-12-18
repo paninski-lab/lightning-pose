@@ -23,7 +23,7 @@ import os
 from typing import Any, Literal
 
 import torch
-from jaxtyping import Float
+from jaxtyping import Bool, Float
 from kornia.losses import js_div_loss_2d, kl_div_loss_2d
 from omegaconf import ListConfig
 from torch.nn import functional as F
@@ -243,10 +243,23 @@ class HeatmapLoss(Loss):
         Returns:
             Tuple of ``(clean_targets, clean_predictions)`` with all-zero target rows removed.
         """
-        squeezed_targets = targets.reshape(targets.shape[0], targets.shape[1], -1)
-        idxs_ignore = torch.all(squeezed_targets == 0.0, dim=-1)
+        valid = self.valid_mask(targets)
+        return targets[valid], predictions[valid]
 
-        return targets[~idxs_ignore], predictions[~idxs_ignore]
+    @staticmethod
+    def valid_mask(
+        targets: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
+    ) -> Bool[torch.Tensor, "batch num_keypoints"]:
+        """Mark the (frame, keypoint) entries whose target heatmap is not all zeros.
+
+        Args:
+            targets: target heatmaps.
+
+        Returns:
+            boolean mask, True where the target carries a label.
+        """
+        squeezed_targets = targets.reshape(targets.shape[0], targets.shape[1], -1)
+        return ~torch.all(squeezed_targets == 0.0, dim=-1)
 
     def compute_loss(self, **kwargs: Any) -> torch.Tensor:
         """Compute element-wise divergence between target and predicted heatmaps.
@@ -262,14 +275,19 @@ class HeatmapLoss(Loss):
         self,
         heatmaps_targ: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
         heatmaps_pred: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
+        heatmaps_weights: Float[torch.Tensor, "batch num_keypoints"] | None = None,
         stage: Literal["train", "val", "test"] | None = None,
         **kwargs: Any,
     ) -> tuple[Float[torch.Tensor, ""], list[dict]]:
         """Compute the heatmap loss.
 
         Args:
-            heatmaps_targ: ground-truth heatmaps.
+            heatmaps_targ: target heatmaps; these may come from labels or from any other source
+                (e.g. a teacher), the loss does not distinguish.
             heatmaps_pred: predicted heatmaps.
+            heatmaps_weights: optional per-(frame, keypoint) weights multiplying the
+                element-wise loss before the mean over entries whose target is not all zeros.
+                ``None`` is equivalent to all ones.
             stage: training stage for logging.
             **kwargs: ignored extra keyword arguments.
 
@@ -284,6 +302,11 @@ class HeatmapLoss(Loss):
         elementwise_loss = self.compute_loss(
             targets=clean_targets, predictions=clean_predictions
         )
+        if heatmaps_weights is not None:
+            # leading dim of the loss indexes the surviving (frame, keypoint) entries
+            weights = heatmaps_weights[self.valid_mask(heatmaps_targ)]
+            weights = weights.reshape(-1, *([1] * (elementwise_loss.ndim - 1)))
+            elementwise_loss = elementwise_loss * weights
         scalar_loss = self.reduce_loss(elementwise_loss, method="mean")
         logs = self.log_loss(loss=scalar_loss, stage=stage)
 
@@ -484,10 +507,10 @@ class PCALoss(Loss):
             if mirrored_column_matches is None:
                 raise ValueError("must provide mirrored_column_matches in data config")
 
-        # the current data_module contains datasets that are loaded using augmentations. the
-        # current solution is to pass the data module to KeypointPCA, which then passes it to
-        # DataExtractor; we will also pass a "no_augmentation" arg to DataExtractor which will
-        # rebuild the data module with only resizing augmentations, then extract the data.
+        # the current data_module may contain datasets that are loaded using augmentations. the
+        # data module is passed to KeypointPCA, which passes it to DataExtractor; with
+        # remove_augmentations=True the extractor reads the data module's own train split from
+        # an augmentation-free copy of the dataset (Dataset.for_eval).
 
         # initialize keypoint pca module
         # this module will fit pca on training data, and will define the error metric

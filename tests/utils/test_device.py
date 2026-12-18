@@ -5,7 +5,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from lightning_pose.utils.device import get_accelerator, require_cuda_for_semi_supervised
+from lightning_pose.utils.device import (
+    get_accelerator,
+    missing_semi_supervised_requirement,
+    require_cuda_for_semi_supervised,
+)
 
 
 class TestGetAccelerator:
@@ -18,6 +22,31 @@ class TestGetAccelerator:
     def test_get_accelerator_returns_cpu_when_cuda_unavailable(self):
         with patch('lightning_pose.utils.device.torch.cuda.is_available', return_value=False):
             assert get_accelerator() == 'cpu'
+
+
+class TestMissingSemiSupervisedRequirement:
+    """Test the function missing_semi_supervised_requirement.
+
+    Mocks at the same boundaries as ``TestRequireCudaForSemiSupervised``.
+    """
+
+    def test_no_cuda(self):
+        with patch('lightning_pose.utils.device.torch.cuda.is_available', return_value=False):
+            assert missing_semi_supervised_requirement() == 'cuda'
+
+    def test_cuda_without_dali(self):
+        with (
+            patch('lightning_pose.utils.device.torch.cuda.is_available', return_value=True),
+            patch.dict(sys.modules, {'lightning_pose.data.video.dali': None}),
+        ):
+            assert missing_semi_supervised_requirement() == 'dali'
+
+    def test_cuda_and_dali(self):
+        with (
+            patch('lightning_pose.utils.device.torch.cuda.is_available', return_value=True),
+            patch.dict(sys.modules, {'lightning_pose.data.video.dali': MagicMock()}),
+        ):
+            assert missing_semi_supervised_requirement() is None
 
 
 class TestRequireCudaForSemiSupervised:
@@ -47,8 +76,10 @@ class TestRequireCudaForSemiSupervised:
             patch('lightning_pose.utils.device.torch.cuda.is_available', return_value=True),
             patch.dict(sys.modules, {'lightning_pose.data.video.dali': None}),
         ):
-            with pytest.raises(RuntimeError, match='requires the nvidia-dali package'):
+            with pytest.raises(RuntimeError, match='requires the nvidia-dali package') as excinfo:
                 require_cuda_for_semi_supervised(['pca_singleview'])
+        # the underlying import error is kept, so a broken dali install can be diagnosed
+        assert isinstance(excinfo.value.__cause__, ImportError)
 
     def test_passes_with_cuda_and_dali(self):
         fake_dali_module = MagicMock()

@@ -3,6 +3,7 @@ semi-supervised training with a clear error instead of a confusing low-level one
 """
 
 import logging
+from typing import Literal
 
 import torch
 from omegaconf import ListConfig
@@ -10,7 +11,11 @@ from omegaconf import ListConfig
 logger = logging.getLogger(__name__)
 
 # to ignore imports for sphinx-autoapidoc
-__all__ = ["get_accelerator", "require_cuda_for_semi_supervised"]
+__all__ = [
+    "get_accelerator",
+    "missing_semi_supervised_requirement",
+    "require_cuda_for_semi_supervised",
+]
 
 
 def get_accelerator() -> str:
@@ -28,6 +33,29 @@ def get_accelerator() -> str:
         return "gpu"
     logger.info("no CUDA device found, using CPU accelerator")
     return "cpu"
+
+
+def _probe_dali() -> ImportError | None:
+    """Return the error raised by importing the DALI pipeline module, or None if it imports."""
+    try:
+        import lightning_pose.data.video.dali  # noqa: F401  probe importability
+    except ImportError as e:
+        return e
+    return None
+
+
+def missing_semi_supervised_requirement() -> Literal["cuda", "dali"] | None:
+    """Return what this machine lacks for semi-supervised training, or None if nothing.
+
+    Returns:
+        ``"cuda"`` if no CUDA device is available, ``"dali"`` if there is one but the
+        ``nvidia.dali`` package isn't importable (e.g. native Windows), else None.
+    """
+    if not torch.cuda.is_available():
+        return "cuda"
+    if _probe_dali() is not None:
+        return "dali"
+    return None
 
 
 def require_cuda_for_semi_supervised(losses_to_use: ListConfig | list | None) -> None:
@@ -60,7 +88,8 @@ def require_cuda_for_semi_supervised(losses_to_use: ListConfig | list | None) ->
 
     losses = list(losses_to_use) if losses_to_use is not None else []
 
-    if not torch.cuda.is_available():
+    missing = missing_semi_supervised_requirement()
+    if missing == "cuda":
         raise RuntimeError(
             f"semi-supervised training requires an NVIDIA GPU with CUDA -- "
             f"model.losses_to_use={losses} need DALI to stream unlabeled video frames, and "
@@ -69,9 +98,7 @@ def require_cuda_for_semi_supervised(losses_to_use: ListConfig | list | None) ->
             "machine with an NVIDIA GPU."
         )
 
-    try:
-        import lightning_pose.data.video.dali  # noqa: F401  probe importability
-    except ImportError as e:
+    if missing == "dali":
         raise RuntimeError(
             f"semi-supervised training requires the nvidia-dali package -- "
             f"model.losses_to_use={losses} need DALI to stream unlabeled video frames, and "
@@ -79,4 +106,4 @@ def require_cuda_for_semi_supervised(losses_to_use: ListConfig | list | None) ->
             "wheels for linux x86_64). Either train a supervised-only model by removing "
             "these from model.losses_to_use, or install it with "
             "`pip install nvidia-dali-cuda110` on a linux x86_64 machine."
-        ) from e
+        ) from _probe_dali()

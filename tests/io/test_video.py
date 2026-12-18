@@ -1,4 +1,4 @@
-"""Tests for lightning_pose.utils.io_video."""
+"""Tests for lightning_pose.io.video."""
 
 import logging
 import os
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from lightning_pose.utils.io_video import (
+from lightning_pose.io.video import (
     bbox_csv_name,
     extract_session_name_from_video,
     extract_view_name_from_video,

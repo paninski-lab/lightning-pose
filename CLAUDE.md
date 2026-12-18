@@ -255,6 +255,46 @@ inside the helper functions, not at module level. `factory.py` is loaded during
 `backbones/__init__.py` initialisation, so a top-level `lightning_pose` import there would
 create a circular import.
 
+### Multi-dataset training and fine-tuning (`docs/source/user_guide_advanced/multi_dataset_training.rst`)
+
+Reference configs (the source of truth for option values; the docs do not repeat them) are in
+`scripts/configs/mighty-mouse/`. All options are off by default, so stock runs are unchanged.
+
+- All multi-dataset state lives in `data/corpus.py::Corpus`, built by `get_corpus` in
+  `data/factory.py` and held as `dataset.corpus` (`None` = stock Lightning Pose; every dataset
+  class has the attribute). The corpus owns the dataset registry, the per-example ids parsed from
+  `labeled-data/<dataset>/<session>/<frame>`, the per-dataset augmentation pipelines
+  (`imgaug_per_dataset_zoom`, built by `data/augmentations.py::get_imgaug_transforms_per_dataset`),
+  the stratified split and the split manifest. Extend multi-dataset behavior there rather than
+  adding attributes to datasets or data modules. `BaseDataModule` only delegates to it
+  (`_split_indices`, `_setup_train_sampler`, `split_manifest`).
+- `data.dataset_names` makes a corpus: every example then carries a `dataset_id`, the split is
+  stratified, and `split_manifest.json` is written. Prediction on a CSV other than the training
+  CSV clears it (`predict_on_label_csv`), since new CSVs need not follow the path layout.
+- `training.sampling_temperature` installs `data/samplers.py::TemperatureSampler`; epochs then
+  vary in length, so `train()` leaves `milestone_steps` unconverted and `base.py` applies them
+  per optimizer step (otherwise they are converted to epoch milestones, the historical
+  behavior). `ModelConfig._validate_sampling_temperature` enforces the requirements.
+- Training-only flags (`imgaug_per_dataset_zoom`, `sampling_temperature`) are in
+  `TRAINING_ONLY_OPTIONS`, like `imgaug_hflip`. All multi-dataset options are single-view only;
+  `get_dataset` raises for multiview.
+- `model.lora` (`models/backbones/lora.py`): `load_model_from_checkpoint` sets adapter tensors
+  aside, rebuilds the adapters from the config and loads them, so a LoRA config must match the
+  checkpoint's rank and targets.
+- `training.teacher` (adaptation and distillation): the teacher is `models/teacher.py::Teacher`,
+  a trained model loaded from its directory (`Teacher.from_dir`), independent of the student, so
+  the two may differ in backbone. It is held only by the `callbacks.py::TeacherTargets` callback,
+  never by the student (absent from `state_dict`, optimizer and DDP; checkpoints, inference and
+  export never see it). On `on_train_batch_start` the callback runs the teacher on the batch's
+  images and `teacher.py::mix_targets` rewrites `batch['heatmaps']` and adds
+  `batch['heatmaps_weights']` (per (frame, keypoint)); `HeatmapTracker` just passes the weights on
+  and `HeatmapLoss` multiplies by them, so neither knows where targets came from. Adaptation vs
+  distillation is only `use_labels`. Student and teacher channels are matched by keypoint name
+  (`Teacher.channel_map`), so a student with extra keypoints needs no student-side change. Keep
+  the callback ahead of any callback that alters `batch['images']`; it applies the trainer's
+  precision via `precision_plugin.forward_context()`. Single-view heatmap models only; not yet
+  checked for multi-GPU.
+
 ### Dataset class hierarchy (`lightning_pose/data/datasets.py`)
 
 Three dataset classes, with a clear inheritance structure; see module docstring.
@@ -267,24 +307,20 @@ Three dataset classes, with a clear inheritance structure; see module docstring.
    coordinate space.
 3. For context mode, generate any random decision once before the per-frame loop and reuse it for
    all frames so the same transform is applied consistently across the sequence.
-4. Set `self.imgaug_hflip = False` (or equivalent sentinel) on `MultiviewHeatmapDataset` so the
-   data module can safely reset it without `AttributeError`.
-5. Update the data module's `_setup` condition (see comment there) if the new augmentation must
-   also be disabled for val/test subsets.
-6. **Also set the flag to `False` in `_build_datamodule_pred`** (`lightning_pose/api/model.py`).
-   That function deep-copies the training config and overrides `cfg_pred.training.imgaug =
-   "default"`, but it does **not** automatically clear other training-only flags. Any augmentation
-   flag that is not cleared here will remain active during prediction, causing randomly-augmented
-   inference on labeled frames and silently wrong evaluation metrics. The fix pattern is:
-   ```python
-   with open_dict(cfg_pred.training):
-       cfg_pred.training.imgaug = "default"
-       cfg_pred.training.<your_flag> = False   # ← must be explicit
-   ```
-   The `open_dict` wrapper is required, not optional: `cfg` may be struct-mode (e.g. composed via
-   `Model.from_dir2`'s `hydra_overrides`), and configs saved by older LP versions won't have your
-   new flag as a key at all, so a plain assignment raises `ConfigAttributeError`. The same applies
-   anywhere else a new/renamed config key is merged or assigned onto a loaded model's `cfg` (see
+4. Include the augmentation in `has_augmentation` and switch it off in `for_eval()` (on
+   `BaseTrackingDataset`, and on `MultiviewHeatmapDataset` if it applies there). The data module
+   only calls these two members, so it never needs to change for a new augmentation.
+5. Do not add sentinel attributes to `MultiviewHeatmapDataset` for augmentations it does not
+   support; reject the config in `get_dataset` instead.
+6. **Also add the flag to `TRAINING_ONLY_OPTIONS`** (`lightning_pose/api/model_config.py`),
+   mapping it to the value that switches it off. `cfg_for_prediction` applies that table, and
+   `_build_datamodule_pred` and `predict_on_label_csv` both go through it. A training-only flag
+   missing from the table remains active during prediction, causing randomly-augmented
+   inference on labeled frames and silently wrong evaluation metrics. Do not clear flags by hand
+   at call sites. `cfg_for_prediction` wraps its assignments in `open_dict`, which is required:
+   `cfg` may be struct-mode (e.g. composed via `Model.from_dir2`'s `hydra_overrides`), and configs
+   saved by older LP versions won't have your new flag as a key at all. The same applies anywhere
+   else a new/renamed config key is merged or assigned onto a loaded model's `cfg` (see
    `predict_on_label_csv` and `predict_on_label_csv_multiview`, which wrap their
    `OmegaConf.merge(self.cfg, cfg_overrides)` calls the same way).
 
@@ -359,6 +395,26 @@ camera-param check above. Consequently `ModelConfig._validate_model` requires
 consecutive DALI windows overlap by 4 frames to share context).
 
 ### Bbox / Cropzoom (`docs/source/user_guide_advanced/cropzoom_pipeline.rst`)
+
+**One rule for keypoints → boxes**: `usable_keypoints_to_bboxes` (`data/bboxes.py`) is the single
+implementation behind both the offline `create_bbox` flow (`utils/cropzoom.py::_compute_bbox_df`)
+and the online `KeypointBboxStage` (`pipelines/stages.py`), so the two cannot drift. A keypoint is
+*usable* if its coordinates are finite and its confidence is at least `confidence_thresh` (default
+0 = every finite keypoint). A frame is *valid* if it has enough usable keypoints: `MIN_ANCHORS`
+(2) for `crop_ratio`, since a span needs two points, and 1 for a fixed `crop_size`, which only
+needs a center (both capped by the number of anchors configured). Invalid frames get a
+placeholder box that the caller replaces with a fallback:
+- video frames (offline `_fill_invalid_bboxes(video_file=...)` and `KeypointBboxStage`): the
+  previous frame's box, or the full frame before the first valid one;
+- labeled frames (`_fill_invalid_bboxes(data_dir=...)`): the full frame of that image, with a
+  warning listing the image paths (full-frame boxes can be far larger than typical crops).
+
+Change the rule only in `usable_keypoints_to_bboxes`. The user-facing wording lives in one place,
+`TOO_FEW_ANCHORS` in `cli/bbox_args.py` (a test checks it against `MIN_ANCHORS`); other
+docstrings point at the function instead of restating the numbers. The `--confidence_thresh` and
+`--detector_confidence_thresh` options are both built by `add_confidence_thresh_arg`, which
+requires a value in [0, 1], so add any shared bbox CLI option to `cli/bbox_args.py` rather than
+to the individual commands.
 
 **CSV format**: columns `x`, `y`, `h`, `w` (top-left corner and size in pixels), one row per
 frame. The index column is ignored on read.
@@ -456,7 +512,7 @@ for backward compatibility.
 **File split**: `model.py` and `model_runtime.py` split by concern, not by decoupling —
 both still operate on the same `Model` instance state.
 
-- `model.py` — `Model` construction (`from_dir`/`from_dir2`/`__init__`), dir-path helpers, and
+- `model.py` — `Model` construction (`from_dir`/`from_pretrained`/`from_dir2`/`__init__`), dir-path helpers, and
   the `predict_*` methods: *what* to run the model on.
 - `model_runtime.py` — `_RuntimeMixin`, mixed into `Model`, owns *how* the model executes: eager
   checkpoint loading (`_load`, `load_model_from_checkpoint`), `compile()`, and ONNX/TensorRT
@@ -493,21 +549,47 @@ not in `api/model.py` or the CLI — `_Precision`, `_Runtime`, `_ExportRuntime`,
 argparse `choices=` tuples via `typing.get_args()` on the imported alias rather than
 hand-duplicating a parallel tuple of strings.
 
-### Path and video-file handling (`lightning_pose/utils/io.py`, `io_video.py`)
+### Path, label and video-file handling (`lightning_pose/io/`)
 
-Shared path/file helpers live in two modules, split by concern. Use them instead of hand-rolling
+Shared path/file helpers live in the `io/` package, split by concern (`paths.py`, `labels.py`, `video.py`). Use them instead of hand-rolling
 `iterdir()`/`glob()`/suffix checks or `os.path` logic at call sites.
 
-**`utils/io.py`** — general paths, label files, checkpoints:
+**`io/paths.py`** — general paths:
 - `return_absolute_data_paths(data_cfg)` resolves `data.data_dir` / `data.video_dir`. It only
   asserts that `data_dir` exists; `video_dir` is returned unvalidated (or `None` if unset),
   because it is only needed for semi-supervised models.
 - `resolve_path(path, root_directory)` resolves a path that is relative to a project root or
   absolute (root first, then cwd) and raises `FileNotFoundError` listing both locations. Use it for
   label CSVs and bbox files. Calibration files are always root-relative, so they do not use it.
-- `parse_label_csv`, `get_keypoint_names`, `ckpt_path_from_base_path`, `get_context_img_paths`.
+- `get_context_img_paths`.
 
-**`utils/io_video.py`** — everything about finding and validating videos. The module docstring
+**`io/labels.py`** — label files: `parse_label_csv`, `get_keypoint_names`, `fix_empty_first_row`.
+
+**`models/checkpoint.py`** — finding, reading and loading model weights (`.ckpt` or the Hub's
+`.safetensors`). Both loaders (`get_model`'s `model.checkpoint` and
+`load_model_from_checkpoint`) go through it: `resolve` is the one rule for "which file", and
+`load_into` the one partial-load policy. It imports no model code, so model modules can import it.
+
+**`models/hub.py`** — the registry of models published on the Hugging Face Hub. `MODELS` holds
+canonical names (`<model>-<version>-<size>`, one repo each under `paninski-lab/`) and `ALIASES`
+the moving names that point at them (`mightymouse`); an alias never points at another alias.
+`litpose predict <name>` resolves it, downloads with `hub.download`, and requires `--output-dir`
+because the cache is never written to. To publish: `checkpoint.export_safetensors(...,
+backbone_config=get_backbone_config(arch))`, upload the directory, add the name here. The
+backbone config matters: DINOv3 is gated on the Hub, and with `backbone_config.json` next to the
+weights the model builds without that download.
+
+**`io/images.py`** — the image counterpart of `io/video.py`: `IMAGE_SUFFIXES` (`.png`, `.jpg`,
+`.jpeg`, case-insensitive) via `is_image_file` / `list_image_files`, the one place directories
+are scanned for images. `Model.predict_on_images` (single-view only) predicts on a file or
+directory of images with no labels by writing a temporary all-NaN label CSV and going through
+`predict_on_label_csv`, so batching, preprocessing and output format are the labeled-CSV ones; it
+writes `image_preds/<dirname | image_filename>/predictions.csv` (`Model.image_preds_dir_for`
+names that directory, for both the method and the CLI's `--skip_existing` check). Context models
+need a frame number in every filename (neighbors are found by it; missing ones fall back to the
+image itself). No labeled images are written for raw images.
+
+**`io/video.py`** — everything about finding and validating videos. The module docstring
 groups the functions; the rules that matter when adding code:
 - **One definition of "a video file"**: `VIDEO_SUFFIXES` (currently `.mp4` only, compared
   case-insensitively) via `is_video_file` / `list_video_files`. Widening supported formats should
@@ -533,8 +615,8 @@ groups the functions; the rules that matter when adding code:
 - **Output filename conventions live in one place**, so writers and `--skip_existing` checks
   cannot drift: per-video outputs are `prediction_csv_name(video)` (`<stem>.csv`),
   `bbox_csv_name(video)` (`<stem>_bbox.csv`, suffix `BBOX_CSV_SUFFIX`) and
-  `labeled_video_name(video)` (`<stem>_labeled.mp4`) in `io_video.py`; per-label-CSV outputs are
-  `PREDICTIONS_CSV_NAME` and `BBOX_CSV_NAME` in `io.py`. Never build these names with f-strings
+  `labeled_video_name(video)` (`<stem>_labeled.mp4`) in `io/video.py`; per-label-CSV outputs are
+  `PREDICTIONS_CSV_NAME` and `BBOX_CSV_NAME` in `io/paths.py`. Never build these names with f-strings
   at a call site.
 - `data/video/utils.py::require_video_files` is the reader-side check that every path is an
   existing file; it is separate because it runs on already-resolved paths inside the readers.

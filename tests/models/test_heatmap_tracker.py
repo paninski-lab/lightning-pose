@@ -4,9 +4,8 @@ import copy
 
 import pytest
 
-pytestmark = pytest.mark.gpu
 
-
+@pytest.mark.gpu
 def test_supervised_heatmap(
     cfg,
     heatmap_data_module,
@@ -28,6 +27,7 @@ def test_supervised_heatmap(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vitb_sam(
     cfg,
     heatmap_data_module,
@@ -50,6 +50,7 @@ def test_supervised_heatmap_vitb_sam(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vits_sam2(
     cfg,
     heatmap_data_module,
@@ -72,6 +73,7 @@ def test_supervised_heatmap_vits_sam2(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vitb_imagenet(
     cfg,
     heatmap_data_module,
@@ -94,6 +96,7 @@ def test_supervised_heatmap_vitb_imagenet(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vits_dino(
     cfg,
     heatmap_data_module,
@@ -116,6 +119,7 @@ def test_supervised_heatmap_vits_dino(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vits_dinov2(
     cfg,
     heatmap_data_module,
@@ -138,6 +142,7 @@ def test_supervised_heatmap_vits_dinov2(
     )
 
 
+@pytest.mark.gpu
 def test_supervised_heatmap_vits_dinov3(
         cfg,
         heatmap_data_module,
@@ -180,6 +185,7 @@ def test_supervised_heatmap_vits_dinov3(
             )
 
 
+@pytest.mark.gpu
 def test_supervised_multiview_heatmap(
     cfg_multiview,
     multiview_heatmap_data_module,
@@ -201,6 +207,7 @@ def test_supervised_multiview_heatmap(
     )
 
 
+@pytest.mark.gpu
 def test_semisupervised_heatmap_temporal_pcasingleview(
     cfg,
     heatmap_data_module_combined,
@@ -222,6 +229,7 @@ def test_semisupervised_heatmap_temporal_pcasingleview(
     )
 
 
+@pytest.mark.gpu
 def test_semisupervised_multiview_heatmap_multiview(
     cfg_multiview,
     multiview_heatmap_data_module_combined,

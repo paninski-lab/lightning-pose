@@ -1,3 +1,4 @@
+import copy
 import json
 import sys
 from pathlib import Path
@@ -7,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
+from transformers import ViTConfig, ViTModel
 
 from lightning_pose.api import Model
 from tests.api.model_helpers import _setup_test_model
@@ -416,7 +418,7 @@ class TestOnnxRuntime:
     def test_export_and_load_agree_on_checkpoint(self, tmp_path, request):
         """Loading finds exactly the file exporting produced.
 
-        Both sides resolve the checkpoint through io_utils.ckpt_path_from_base_path
+        Both sides resolve the checkpoint through checkpoint.resolve
         via _ckpt_stem(); this pins that they cannot drift apart.
         """
         model = _setup_test_model(tmp_path, request)
@@ -670,10 +672,63 @@ def _fake_ort(providers=("CUDAExecutionProvider", "CPUExecutionProvider"),
 def mock_ckpt():
     """Pin checkpoint resolution to a fixed stem without touching the filesystem."""
     with patch(
-        "lightning_pose.api.model_runtime.io_utils.ckpt_path_from_base_path",
+        "lightning_pose.api.model_runtime.ckpt_utils.resolve",
         return_value="/some/dir/epoch=1-step=2-best.ckpt",
     ):
         yield
+
+
+class _TinyViT(torch.nn.Module):
+    """Randomly initialized transformer with the interface export() needs from a model."""
+
+    do_context = False
+    device = torch.device("cpu")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.encoder = ViTModel(
+            ViTConfig(
+                hidden_size=16,
+                num_hidden_layers=1,
+                num_attention_heads=2,
+                intermediate_size=16,
+                image_size=32,
+                patch_size=16,
+            ),
+            add_pooling_layer=False,
+        )
+
+    def forward(self, images: torch.Tensor) -> torch.Tensor:
+        """Return a spatial feature map, as ``VisionEncoder`` does."""
+        tokens = self.encoder(images, interpolate_pos_encoding=True).last_hidden_state[:, 1:]
+        return tokens.reshape(images.shape[0], 4, 4, -1).permute(0, 3, 1, 2)
+
+
+class TestExportDynamicBatch:
+    """Test that an exported graph runs at batch sizes other than the traced one (CPU)."""
+
+    @pytest.mark.parametrize("onnx_precision", ["fp32", "fp16"])
+    def test_export_vit_dynamic_batch(self, tmp_path, mock_ckpt, onnx_precision):
+        ort = pytest.importorskip("onnxruntime")
+        pytest.importorskip("onnxscript")
+        model = _make_mock_model(tmp_path)
+        model.cfg.data.image_resize_dims.height = 64
+        model.cfg.data.image_resize_dims.width = 64
+        net = _TinyViT().eval()
+        model.model = net  # type: ignore[assignment]
+
+        onnx_path = model.export("onnx", onnx_precision=onnx_precision)
+
+        session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+        dtype = np.float16 if onnx_precision == "fp16" else np.float32
+        for batch_size in (1, 2, 5):
+            images = torch.randn(batch_size, 3, 64, 64)
+            output = session.run(None, {"images": images.numpy().astype(dtype)})[0]
+            with torch.inference_mode():
+                expected = net(images).numpy()
+            np.testing.assert_allclose(
+                output, expected, atol=2e-2 if onnx_precision == "fp16" else 1e-4,
+            )
 
 
 class TestExportUnit:
@@ -689,7 +744,7 @@ class TestExportUnit:
         model = _make_mock_model(tmp_path)
         with (
             patch(
-                "lightning_pose.api.model_runtime.io_utils.ckpt_path_from_base_path",
+                "lightning_pose.api.model_runtime.ckpt_utils.resolve",
                 return_value=None,
             ),
             pytest.raises(FileNotFoundError, match="Checkpoint file not found"),
@@ -699,14 +754,17 @@ class TestExportUnit:
     @pytest.mark.parametrize(
         "kwargs,expected_shape",
         [
-            ({}, (1, 3, 128, 128)),
-            ({"multiview": True}, (1, 2, 3, 128, 128)),
-            ({"context": True}, (1, 5, 3, 128, 128)),
+            ({}, (2, 3, 128, 128)),
+            ({"multiview": True}, (2, 2, 3, 128, 128)),
+            ({"context": True}, (2, 5, 3, 128, 128)),
         ],
         ids=["singleview", "multiview", "context"],
     )
     def test_export_dummy_input_shape(self, tmp_path, mock_ckpt, kwargs, expected_shape):
-        """Dummy input shape differs across singleview, multiview and context models."""
+        """Dummy input shape differs across singleview, multiview and context models.
+
+        The batch size must not be 1, which torch's exporter bakes into the graph.
+        """
         model = _make_mock_model(tmp_path, **kwargs)
         with patch("torch.onnx.export") as mock_export:
             model.export("onnx", onnx_precision="fp32")
@@ -740,6 +798,30 @@ class TestExportUnit:
             model.export("onnx", onnx_precision="fp32")
         assert mock_export.call_args.args[0] is model.model
         assert mock_export.call_args.args[1][0].dtype == torch.float32
+
+    @pytest.mark.parametrize("name", ["onnx", "onnxscript"])
+    def test_export_missing_package_raises_install_hint(self, tmp_path, mock_ckpt, name):
+        """A package torch needs to export but can't import is named, with how to install it."""
+        model = _make_mock_model(tmp_path)
+        error = ModuleNotFoundError(f"No module named '{name}'", name=name)
+        with (
+            patch("torch.onnx.export", side_effect=error),
+            pytest.raises(ImportError, match="pip install onnx onnxscript") as excinfo,
+        ):
+            model.export("onnx", onnx_precision="fp32")
+        assert f"requires the {name} package" in str(excinfo.value)
+        assert "#onnx-installation" in str(excinfo.value)
+        assert excinfo.value.__cause__ is error
+
+    def test_export_unrelated_import_error_is_not_rewritten(self, tmp_path, mock_ckpt):
+        """Only the export's own packages get the install hint."""
+        model = _make_mock_model(tmp_path)
+        error = ModuleNotFoundError("No module named 'other'", name="other")
+        with (
+            patch("torch.onnx.export", side_effect=error),
+            pytest.raises(ModuleNotFoundError, match="No module named 'other'"),
+        ):
+            model.export("onnx", onnx_precision="fp32")
 
     def test_export_raises_when_model_fails_to_load(self, tmp_path, mock_ckpt):
         """A model that stays None after _load() raises rather than crashing later."""
@@ -1061,3 +1143,176 @@ class TestTensorRTRuntimeUnit:
             model._attach_tensorrt_runtime("fp32")
         onnx_call = fake_module.InferenceSession.call_args
         assert "fp32" in onnx_call.args[0]
+
+
+def _stand_in_projection(model: torch.nn.Module):
+    """Return the LoRA-wrapped ``q_proj`` that the tests attach to the backbone."""
+    from lightning_pose.models.backbones.lora import LoRALinear
+
+    backbone = model.backbone
+    assert isinstance(backbone, torch.nn.Module)
+    projection = backbone.get_submodule('q_proj')
+    assert isinstance(projection, LoRALinear)
+    return projection
+
+
+class TestLoadModelFromCheckpointLora:
+    """Test the LoRA handling of load_model_from_checkpoint."""
+
+    @staticmethod
+    def _checkpoint(tmp_path: Path, with_lora: bool) -> Path:
+        """Save a tiny heatmap-model checkpoint, with adapters on a stand-in projection."""
+        from lightning_pose.models.backbones.lora import apply_lora
+        from lightning_pose.models.heatmap_tracker import HeatmapTracker
+
+        model = HeatmapTracker(num_keypoints=2, backbone='resnet18', pretrained=False)
+        model.backbone.add_module('q_proj', torch.nn.Linear(4, 4))
+        if with_lora:
+            apply_lora(model.backbone, targets=['q_proj'], rank=2, alpha=4, freeze_rest=False)
+            with torch.no_grad():
+                _stand_in_projection(model).lora_B.fill_(0.5)
+        path = tmp_path / 'model.ckpt'
+        torch.save(
+            {
+                'state_dict': model.state_dict(),
+                'hyper_parameters': dict(model.hparams),
+                'pytorch-lightning_version': '2.0.0',
+            },
+            path,
+        )
+        return path
+
+    @staticmethod
+    def _cfg(cfg, with_lora: bool, rank: int = 2):
+        """Config for the tiny model; adapters are rebuilt on the stand-in projection."""
+        import copy
+
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.backbone = 'resnet18'
+        if with_lora:
+            cfg_tmp.model.lora = {'rank': rank, 'alpha': 2 * rank, 'targets': ['q_proj']}
+        return cfg_tmp
+
+    @staticmethod
+    def _load(cfg_tmp, path: Path):
+        """Load, adding the stand-in projection where the real backbone would have one."""
+        from lightning_pose.api.model_runtime import load_model_from_checkpoint
+        from lightning_pose.models.backbones import lora
+
+        def apply_to_stand_in(module, lora_cfg):
+            module.add_module('q_proj', torch.nn.Linear(4, 4))
+            return lora.apply_lora(
+                module,
+                targets=list(lora_cfg.targets),
+                rank=lora_cfg.rank,
+                alpha=lora_cfg.alpha,
+                freeze_rest=False,
+            )
+
+        with patch.object(lora, 'apply_lora_from_config', apply_to_stand_in):
+            return load_model_from_checkpoint(
+                cfg=cfg_tmp, ckpt_file=str(path), skip_data_module=True,
+            )
+
+    def test_adapters_load_without_unexpected_key_warning(self, cfg, tmp_path, recwarn):
+        path = self._checkpoint(tmp_path, with_lora=True)
+        model = self._load(self._cfg(cfg, with_lora=True), path)
+        assert bool((_stand_in_projection(model).lora_B == 0.5).all())
+        assert not any('lora_' in str(w.message) for w in recwarn)
+
+    def test_adapters_without_config_raise(self, cfg, tmp_path):
+        path = self._checkpoint(tmp_path, with_lora=True)
+        with pytest.raises(RuntimeError, match='no model.lora block'):
+            self._load(self._cfg(cfg, with_lora=False), path)
+
+    def test_adapter_shape_mismatch_raises(self, cfg, tmp_path):
+        path = self._checkpoint(tmp_path, with_lora=True)
+        with pytest.raises(RuntimeError):
+            self._load(self._cfg(cfg, with_lora=True, rank=3), path)
+
+
+class TestLoadModelFromCheckpointSafetensors:
+    """Test that load_model_from_checkpoint reads the Hub format like a .ckpt."""
+
+    def test_predicts_like_ckpt(self, cfg, base_dataset, tmp_path):
+        import pytorch_lightning as pl
+
+        from lightning_pose.api.model_runtime import load_model_from_checkpoint
+        from lightning_pose.data import get_data_module
+        from lightning_pose.losses import get_loss_factories
+        from lightning_pose.models import checkpoint, get_model
+
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.backbone = 'resnet18'
+        cfg_tmp.model.backbone_pretrained = False
+        data_module = get_data_module(cfg_tmp, dataset=base_dataset, video_dir=None)
+        loss_factories = get_loss_factories(cfg_tmp, data_module=data_module)
+        model = get_model(cfg_tmp, data_module=data_module, loss_factories=loss_factories)
+        # make the weights non-trivial so equality is not by accident
+        for p in model.parameters():
+            p.data.add_(0.01 * torch.randn_like(p))
+        ckpt_path = tmp_path / 'model.ckpt'
+        torch.save(
+            {
+                'state_dict': model.state_dict(),
+                'hyper_parameters': dict(model.hparams),
+                'pytorch-lightning_version': pl.__version__,
+            },
+            ckpt_path,
+        )
+        (tmp_path / 'config.yaml').write_text('x: 1\n')
+        hub = checkpoint.export_safetensors(ckpt_path, tmp_path / 'config.yaml', tmp_path / 'hub')
+
+        from_ckpt = load_model_from_checkpoint(
+            cfg_tmp, ckpt_path, eval=True, skip_data_module=True,
+        )
+        from_st = load_model_from_checkpoint(
+            cfg_tmp, checkpoint.resolve(hub), eval=True, skip_data_module=True,
+        )
+        x = torch.randn(1, 3, 128, 128)
+        with torch.no_grad():
+            assert torch.allclose(from_ckpt(x), from_st(x))
+
+    def test_dino_backbone_loads_without_the_hub(self, cfg, base_dataset, tmp_path, mocker):
+        """With backbone_config.json next to the weights, no pre-trained repo is needed."""
+        from lightning_pose.api.model_runtime import load_model_from_checkpoint
+        from lightning_pose.data import get_data_module
+        from lightning_pose.losses import get_loss_factories
+        from lightning_pose.models import checkpoint, get_model
+        from tests.models.backbones.test_vit_dino import tiny_dinov3_config
+
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.backbone = 'vitb_dinov3'
+        cfg_tmp.model.backbone_config = tiny_dinov3_config()
+        cfg_tmp.model.backbone_pretrained = False
+        data_module = get_data_module(cfg_tmp, dataset=base_dataset, video_dir=None)
+        loss_factories = get_loss_factories(cfg_tmp, data_module=data_module)
+        model = get_model(cfg_tmp, data_module=data_module, loss_factories=loss_factories)
+        ckpt_path = tmp_path / 'model.ckpt'
+        torch.save({'state_dict': model.state_dict()}, ckpt_path)
+        (tmp_path / 'config.yaml').write_text('x: 1\n')
+        hub = checkpoint.export_safetensors(
+            ckpt_path, tmp_path / 'config.yaml', tmp_path / 'hub',
+            backbone_config=tiny_dinov3_config(),
+        )
+
+        def fail(*args, **kwargs):
+            raise AssertionError('tried to download from the hub')
+
+        mocker.patch('transformers.AutoModel.from_pretrained', side_effect=fail)
+        mocker.patch('transformers.AutoConfig.from_pretrained', side_effect=fail)
+        cfg_run = copy.deepcopy(cfg_tmp)
+        del cfg_run.model['backbone_config']  # as in the config.yaml that is shipped
+        weights = checkpoint.resolve(hub)
+        assert weights is not None
+        loaded = load_model_from_checkpoint(cfg_run, weights, eval=True, skip_data_module=True)
+
+        x = torch.randn(1, 3, 128, 128)
+        with torch.no_grad():
+            assert torch.allclose(model.eval()(x), loaded(x))

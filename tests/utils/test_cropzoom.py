@@ -3,17 +3,21 @@ import filecmp
 import json
 import shutil
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
+import cv2
 import numpy as np
 import pandas as pd
 import pytest
+from moviepy import ImageSequenceClip, VideoClip, VideoFileClip
 from omegaconf import OmegaConf
 from PIL import Image
 
 from lightning_pose.utils.cropzoom import (
     _compute_bbox_df,
     _crop_image,
+    _crop_video_moviepy,
+    _fill_invalid_bboxes,
     crop_labeled_frames,
     crop_video,
     generate_bbox,
@@ -101,6 +105,171 @@ class TestComputeBboxDf:
         """Raises ValueError when neither crop_ratio nor crop_height/width are given."""
         with pytest.raises(ValueError, match='must be provided'):
             _compute_bbox_df(pred_df, [])
+
+
+class TestComputeBboxDfConfidence:
+    """Test the confidence and non-finite handling of _compute_bbox_df."""
+
+    @pytest.fixture
+    def pred_df(self) -> pd.DataFrame:
+        """Three keypoints; frame 0 is clean, frame 1 has one NaN, frame 2 has low likelihood."""
+        columns = pd.MultiIndex.from_tuples(
+            [('s', kp, c) for kp in ('a', 'b', 'c') for c in ('x', 'y', 'likelihood')],
+            names=['scorer', 'bodyparts', 'coords'],
+        )
+        nan = np.nan
+        data = [
+            [0.0, 0.0, 0.9, 10.0, 10.0, 0.9, 20.0, 20.0, 0.9],
+            [0.0, 0.0, 0.9, 10.0, 10.0, 0.9, nan, nan, 0.9],
+            [0.0, 0.0, 0.9, 10.0, 10.0, 0.9, 500.0, 500.0, 0.1],
+        ]
+        return pd.DataFrame(data, columns=columns, index=pd.Index(['f0', 'f1', 'f2']))
+
+    def test_nan_anchor_is_ignored_at_default_threshold(self, pred_df):
+        """A NaN anchor is dropped even with no threshold, rather than giving a garbage box."""
+        bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.0)
+        # frame 1 uses a and b only: span 10, centre 5
+        assert bbox_df.loc['f1'].tolist() == [0, 0, 10, 10]
+        assert bbox_df.dtypes.eq(np.int64).all()
+
+    def test_low_likelihood_used_at_default_threshold(self, pred_df):
+        """With threshold 0 a low-likelihood anchor still counts."""
+        bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.0)
+        assert bbox_df.loc['f2', 'h'] == 500
+
+    def test_threshold_drops_low_likelihood_anchor(self, pred_df):
+        """With a threshold the low-likelihood anchor no longer sets the box."""
+        bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.0, confidence_thresh=0.5)
+        assert bbox_df.loc['f2'].tolist() == [0, 0, 10, 10]
+
+    def test_too_few_usable_anchors_gives_nan_row(self, pred_df):
+        """A frame left with one usable anchor is NaN for the fallback step."""
+        pred_df.loc['f2', ('s', 'b', 'likelihood')] = 0.1
+        bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.0, confidence_thresh=0.5)
+        assert bbox_df.loc['f2'].isna().all()
+        assert not bbox_df.loc['f0'].isna().any()
+
+    def test_threshold_without_likelihood_raises(self, pred_df):
+        """A positive threshold needs likelihood columns."""
+        no_lik = pred_df.drop(columns='likelihood', level='coords')
+        with pytest.raises(ValueError, match='likelihood'):
+            _compute_bbox_df(no_lik, [], crop_ratio=1.0, confidence_thresh=0.5)
+
+    def test_matches_keypoint_bbox_stage(self, pred_df):
+        """Offline boxes equal those of KeypointBboxStage for frames with usable anchors."""
+        import torch
+
+        from lightning_pose.pipelines.stages import KeypointBboxStage
+
+        thresh = 0.5
+        bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.5, confidence_thresh=thresh)
+        xy = [pred_df.xs(c, axis=1, level='coords').to_numpy() for c in ('x', 'y')]
+        kp = torch.from_numpy(np.stack(xy, axis=2))
+        conf = torch.from_numpy(pred_df.xs('likelihood', axis=1, level='coords').to_numpy())
+        stage = KeypointBboxStage(['a', 'b', 'c'], crop_ratio=1.5, confidence_thresh=thresh)
+        expected = stage(kp, conf, 1000, 1000).numpy()
+        np.testing.assert_array_equal(bbox_df.to_numpy(), expected)
+
+
+class TestGenerateBboxVideoFallback:
+    """Test generate_bbox on a real video against KeypointBboxStage."""
+
+    def test_matches_keypoint_bbox_stage_with_invalid_frames(self, tmp_path):
+        """Fallback boxes match the stage, with invalid frames at the start and middle."""
+        import torch
+
+        from lightning_pose.pipelines.stages import KeypointBboxStage
+
+        height, width, n_frames = 48, 64, 8
+        video = tmp_path / 'v.mp4'
+        writer = cv2.VideoWriter(
+            str(video), cv2.VideoWriter.fourcc(*'mp4v'), 10, (width, height),
+        )
+        for _ in range(n_frames):
+            writer.write(np.zeros((height, width, 3), dtype=np.uint8))
+        writer.release()
+
+        rng = np.random.default_rng(0)
+        xy = rng.uniform(10, 40, size=(n_frames, 2, 2))  # frames, keypoints, xy
+        conf = np.full((n_frames, 2), 0.9)
+        conf[[0, 1, 4], 1] = 0.1  # second anchor unusable in frames 0, 1 and 4
+        columns = pd.MultiIndex.from_tuples(
+            [('s', k, c) for k in ('a', 'b') for c in ('x', 'y', 'likelihood')],
+            names=['scorer', 'bodyparts', 'coords'],
+        )
+        data = np.concatenate([xy, conf[:, :, None]], axis=2).reshape(n_frames, -1)
+        preds_file = tmp_path / 'predictions.csv'
+        pd.DataFrame(data, columns=columns).to_csv(preds_file)
+
+        thresh = 0.5
+        out_file = tmp_path / 'bbox.csv'
+        generate_bbox(
+            input_preds_file=preds_file,
+            detector_cfg=OmegaConf.create({'crop_ratio': 1.5, 'anchor_keypoints': ['a', 'b']}),
+            output_bbox_file=out_file,
+            confidence_thresh=thresh,
+            video_file=video,
+        )
+        got = pd.read_csv(out_file, index_col=0).to_numpy()
+
+        stage = KeypointBboxStage(['a', 'b'], crop_ratio=1.5, confidence_thresh=thresh)
+        expected = stage(
+            torch.from_numpy(xy), torch.from_numpy(conf), height, width,
+        ).numpy()
+        np.testing.assert_array_equal(got, expected)
+        assert got[0].tolist() == [0, 0, height, width]  # leading invalid frame: full frame
+        assert got[4].tolist() == got[3].tolist()  # middle invalid frame: previous box
+
+
+class TestFillInvalidBboxes:
+    """Test the _fill_invalid_bboxes function."""
+
+    @pytest.fixture
+    def bbox_df(self) -> pd.DataFrame:
+        """Four frames; the first and third are invalid."""
+        return pd.DataFrame(
+            [[np.nan] * 4, [1, 2, 10, 10], [np.nan] * 4, [3, 4, 12, 12]],
+            index=pd.Index(['a.png', 'b.png', 'c.png', 'd.png']),
+            columns=pd.Index(['x', 'y', 'h', 'w']),
+        )
+
+    def test_no_invalid_frames_needs_no_source(self):
+        """A complete frame is returned as ints without video_file or data_dir."""
+        df = pd.DataFrame([[1.0, 2.0, 3.0, 4.0]], columns=pd.Index(['x', 'y', 'h', 'w']))
+        out = _fill_invalid_bboxes(df)
+        assert out.dtypes.eq(np.int64).all()
+
+    def test_missing_source_raises(self, bbox_df):
+        """Invalid frames without video_file or data_dir cannot be filled."""
+        with pytest.raises(ValueError, match='video_file or data_dir'):
+            _fill_invalid_bboxes(bbox_df)
+
+    def test_labeled_frames_get_full_frame(self, bbox_df, tmp_path):
+        """Invalid labeled frames get the full-frame box of their own image."""
+        Image.fromarray(np.zeros((30, 40, 3), dtype=np.uint8)).save(tmp_path / 'a.png')
+        Image.fromarray(np.zeros((50, 60, 3), dtype=np.uint8)).save(tmp_path / 'c.png')
+        out = _fill_invalid_bboxes(bbox_df, data_dir=tmp_path)
+        assert out.loc['a.png'].tolist() == [0, 0, 30, 40]
+        assert out.loc['c.png'].tolist() == [0, 0, 50, 60]
+        assert out.loc['b.png'].tolist() == [1, 2, 10, 10]
+
+    def test_labeled_frames_warning_lists_image_paths(self, bbox_df, tmp_path, caplog):
+        """The warning names the images that got a full-frame box."""
+        for name in ('a.png', 'c.png'):
+            Image.fromarray(np.zeros((30, 40, 3), dtype=np.uint8)).save(tmp_path / name)
+        with caplog.at_level('WARNING'):
+            _fill_invalid_bboxes(bbox_df, data_dir=tmp_path)
+        assert 'a.png' in caplog.text and 'c.png' in caplog.text
+        assert 'b.png' not in caplog.text
+
+    def test_video_frames_reuse_previous_box(self, bbox_df, tmp_path):
+        """Invalid video frames reuse the previous box; leading ones get the full frame."""
+        video = tmp_path / 'v.mp4'
+        with patch('lightning_pose.utils.cropzoom._video_frame_size', return_value=(30, 40)):
+            out = _fill_invalid_bboxes(bbox_df, video_file=video)
+        assert out.loc['a.png'].tolist() == [0, 0, 30, 40]
+        assert out.loc['c.png'].tolist() == [1, 2, 10, 10]
+        assert out.dtypes.eq(np.int64).all()
 
 
 # TODO: Move to utils.
@@ -381,38 +550,105 @@ class TestCropVideoBboxValidation:
         }).to_csv(path)
         return path
 
-    def _mock_clip(self, n_frames: int, fps: float = 10.0) -> MagicMock:
-        """Return a mock VideoFileClip with the given frame count."""
-        clip = MagicMock()
-        clip.fps = fps
-        clip.duration = n_frames / fps
-        return clip
-
-    def test_crop_video_raises_when_bbox_has_too_few_rows(self, tmp_path):
-        """Raises ValueError when bbox CSV has fewer rows than video frames."""
-        bbox_file = self._make_bbox_csv(tmp_path / 'vid_bbox.csv', n_rows=30)
-        with patch(
-            'lightning_pose.utils.cropzoom.VideoFileClip', return_value=self._mock_clip(50)
-        ):
-            with pytest.raises(ValueError, match='bbox CSV has 30 rows but video has 50 frames'):
+    @pytest.mark.parametrize('n_rows', [30, 100])
+    def test_crop_video_raises_on_row_count_mismatch(self, tmp_path, n_rows):
+        """Raises ValueError when bbox CSV has fewer or more rows than video frames."""
+        bbox_file = self._make_bbox_csv(tmp_path / 'vid_bbox.csv', n_rows=n_rows)
+        with patch('lightning_pose.utils.cropzoom.count_frames', return_value=50):
+            with pytest.raises(
+                ValueError, match=f'bbox CSV has {n_rows} rows but video has 50 frames',
+            ):
                 crop_video(
                     input_video_file=tmp_path / 'dummy.mp4',
                     input_bbox_file=bbox_file,
                     output_file=tmp_path / 'out.mp4',
                 )
 
-    def test_crop_video_raises_when_bbox_has_too_many_rows(self, tmp_path):
-        """Raises ValueError when bbox CSV has more rows than video frames."""
-        bbox_file = self._make_bbox_csv(tmp_path / 'vid_bbox.csv', n_rows=100)
-        with patch(
-            'lightning_pose.utils.cropzoom.VideoFileClip', return_value=self._mock_clip(50)
+
+class TestCropVideoMoviepy:
+    """Test the function _crop_video_moviepy on real videos."""
+
+    HEIGHT = 32
+    WIDTH = 256
+    CROP_WIDTH = 16
+    # frames and rows are encoded modulo PERIOD, in steps large enough to survive color conversion
+    PERIOD = 24
+    STEP = 10
+
+    def _write_video(self, path: Path, n_frames: int, fps: int) -> None:
+        """Write a video whose pixels encode where (top half) and when (bottom half) they are.
+
+        The top half is a static gradient with value ``x`` in column ``x``; the bottom half of
+        frame ``i`` is uniform with value ``STEP * (i % PERIOD)``.
+        """
+        frames = []
+        for idx in range(n_frames):
+            frame = np.empty((self.HEIGHT, self.WIDTH, 3), dtype=np.uint8)
+            frame[:self.HEIGHT // 2] = np.arange(self.WIDTH, dtype=np.uint8)[None, :, None]
+            frame[self.HEIGHT // 2:] = self.STEP * (idx % self.PERIOD)
+            frames.append(frame)
+        ImageSequenceClip(frames, fps=fps).write_videofile(
+            str(path), codec='libx264', ffmpeg_params=['-crf', '0'], logger=None,
+        )
+
+    def _read_video(self, path: Path) -> list[np.ndarray]:
+        """Decode every frame of a video."""
+        cap = cv2.VideoCapture(str(path))
+        frames = []
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            frames.append(frame)
+        cap.release()
+        return frames
+
+    @pytest.mark.parametrize(
+        ('n_frames', 'fps', 'sign'),
+        [
+            (94, 250, 1),  # 0.376s, which moviepy reads as 0.38s = 95 frames
+            (93, 250, -1),  # 0.372s, which moviepy reads as 0.37s = 92 frames
+            (100, 250, 0),  # 0.4s exactly
+            (50, 30, 0),  # rounding to 0.01s never changes the frame count
+            (60, 25, 0),  # int(t * fps) is one too low at frames 29, 57 and 58
+        ],
+    )
+    def test_output_matches_bbox_rows_and_frames(self, tmp_path, n_frames, fps, sign):
+        """Output has one frame per bbox row, and frame i is video frame i cropped with row i."""
+        video_file = tmp_path / 'vid.mp4'
+        self._write_video(video_file, n_frames, fps)
+        # the cases above exercise moviepy's rounding in both directions
+        clip = VideoFileClip(str(video_file))
+        assert np.sign(round(clip.duration * clip.fps) - n_frames) == sign
+        clip.close()
+        idxs_expected = np.arange(n_frames) % self.PERIOD
+        bbox_df = pd.DataFrame({
+            'x': self.STEP * idxs_expected,
+            'y': 0,
+            'h': self.HEIGHT,
+            'w': self.CROP_WIDTH,
+        })
+
+        output_file = tmp_path / 'out.mp4'
+        # encode losslessly: the default settings blur small frames into their neighbors
+        write_videofile = VideoClip.write_videofile
+        with patch.object(
+            VideoClip,
+            'write_videofile',
+            lambda clip, filename, **kwargs: write_videofile(
+                clip, filename, ffmpeg_params=['-crf', '0'], logger=None, **kwargs,
+            ),
         ):
-            with pytest.raises(ValueError, match='bbox CSV has 100 rows but video has 50 frames'):
-                crop_video(
-                    input_video_file=tmp_path / 'dummy.mp4',
-                    input_bbox_file=bbox_file,
-                    output_file=tmp_path / 'out.mp4',
-                )
+            _crop_video_moviepy(video_file, bbox_df, output_file)
+
+        frames = self._read_video(output_file)
+        assert len(frames) == n_frames
+        # average away from the boundary between the two halves
+        offset = (self.CROP_WIDTH - 1) / 2
+        idxs_bbox = [(f[2:12].mean() - offset) / self.STEP for f in frames]
+        idxs_frame = [f[20:30].mean() / self.STEP for f in frames]
+        np.testing.assert_array_equal(np.round(idxs_bbox), idxs_expected)
+        np.testing.assert_array_equal(np.round(idxs_frame), idxs_expected)
 
 
 class TestSmoothBbox:

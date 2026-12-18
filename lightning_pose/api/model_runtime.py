@@ -18,11 +18,12 @@ from typing import TYPE_CHECKING, Any, get_args
 
 import numpy as np
 import torch
-from omegaconf import DictConfig, ListConfig
+from omegaconf import DictConfig, ListConfig, open_dict
 
+from lightning_pose.api.model_config import cfg_for_prediction
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.models import ALLOWED_MODELS, get_model_class
-from lightning_pose.utils import io as io_utils
+from lightning_pose.models import checkpoint as ckpt_utils
 from lightning_pose.utils.inference_types import _ExportRuntime, _OnnxPrecision
 
 if TYPE_CHECKING:
@@ -44,6 +45,13 @@ _ORT_TYPE_TO_NUMPY: dict[str, Any] = {
     "tensor(float)": np.float32,
     "tensor(float16)": np.float16,
 }
+
+# Batch size of the dummy input traced for export. Must be larger than 1: torch's exporter bakes a
+# size-1 dimension into parts of the graph, even when that dimension is declared dynamic.
+_EXPORT_BATCH_SIZE = 2
+
+# Optional packages that torch.onnx.export may import.
+_ONNX_EXPORT_PACKAGES = ("onnx", "onnxscript")
 
 
 # torch.compile's inductor backend emits Triton kernels, which need Volta or newer.
@@ -78,7 +86,7 @@ def _check_torch_compile_supported() -> None:
 
 def load_model_from_checkpoint(
     cfg: DictConfig | ListConfig,
-    ckpt_file: str | None,
+    ckpt_file: str | Path | None,
     eval: bool = False,
     data_module: BaseDataModule | UnlabeledDataModule | None = None,
     skip_data_module: bool = False,
@@ -87,7 +95,7 @@ def load_model_from_checkpoint(
 
     Args:
         cfg: model config
-        ckpt_file: absolute path to model checkpoint
+        ckpt_file: absolute path to model weights (``.ckpt`` or ``.safetensors``)
         eval: True for eval mode, False for train mode
         data_module: used to initialise unsupervised losses
         skip_data_module: if ``data_module`` is not None this is ignored.
@@ -110,68 +118,102 @@ def load_model_from_checkpoint(
         get_dataset,
         get_imgaug_transform,
     )
+    from lightning_pose.io.paths import return_absolute_data_paths
     from lightning_pose.losses import get_loss_factories
     from lightning_pose.models import check_if_semi_supervised
-    from lightning_pose.utils.io import return_absolute_data_paths
 
     delete_extras = False
     if not data_module and not skip_data_module:
         delete_extras = True
         data_dir, video_dir = return_absolute_data_paths(data_cfg=cfg.data)
-        imgaug_transform = get_imgaug_transform(cfg=cfg, data_dir=data_dir)
-        dataset = get_dataset(cfg=cfg, data_dir=data_dir, imgaug_transform=imgaug_transform)
-        data_module = get_data_module(cfg=cfg, dataset=dataset, video_dir=video_dir)
+        # throwaway data module, only used to initialise losses: no training-only options
+        cfg_data = cfg_for_prediction(cfg)
+        imgaug_transform = get_imgaug_transform(cfg=cfg_data, data_dir=data_dir)
+        dataset = get_dataset(cfg=cfg_data, data_dir=data_dir, imgaug_transform=imgaug_transform)
+        data_module = get_data_module(cfg=cfg_data, dataset=dataset, video_dir=video_dir)
     if not data_module:
         loss_factories = {'supervised': None, 'unsupervised': None}
     else:
         loss_factories = get_loss_factories(cfg=cfg, data_module=data_module)
 
-    semi_supervised = check_if_semi_supervised(cfg.model.losses_to_use)
-    ModelClass = get_model_class(
-        model_type=cfg.model.model_type,
-        semi_supervised=semi_supervised,
-    )
+    ckpt_file = Path(ckpt_file)
+    ckpt = ckpt_utils.read(ckpt_file)
+    state_dict = ckpt['state_dict']
+    keys_remapped = ckpt_utils.remap_legacy_keys(state_dict)
 
-    try:
-        checkpoint = torch.load(ckpt_file, map_location='cpu')
-    except Exception as e:
-        logger.warning(f'failed to load checkpoint with default settings: {e}')
-        logger.warning('attempting to load with weights_only=False...')
-        checkpoint = torch.load(ckpt_file, map_location='cpu', weights_only=False)
-    state_dict = checkpoint.get('state_dict', checkpoint)
-
-    # fix state dict key mismatch for upsampling layers in old checkpoints
-    keys_remapped = False
-    for key in list(state_dict.keys()):
-        if key.startswith('upsampling_layers.'):
-            state_dict['head.' + key] = state_dict.pop(key)
-            keys_remapped = True
-
-    if keys_remapped:
-        checkpoint['state_dict'] = state_dict
-        import tempfile
-        with tempfile.NamedTemporaryFile(suffix='.ckpt', delete=False) as tmp_file:
-            torch.save(checkpoint, tmp_file.name)
-            fixed_ckpt_file = tmp_file.name
-    else:
-        fixed_ckpt_file = ckpt_file
-
-    if semi_supervised:
-        model = ModelClass.load_from_checkpoint(
-            fixed_ckpt_file,
-            loss_factory=loss_factories['supervised'],
-            loss_factory_unsupervised=loss_factories['unsupervised'],
-            strict=False,
-        )
-    else:
-        model = ModelClass.load_from_checkpoint(
-            fixed_ckpt_file,
-            loss_factory=loss_factories['supervised'],
-            strict=False,
+    lora_cfg = cfg.model.get('lora', None)
+    if any(ckpt_utils.is_lora_key(k) for k in state_dict) and not lora_cfg:
+        raise RuntimeError(
+            'checkpoint contains LoRA adapter weights but the config has no model.lora block; '
+            'loading it would silently drop the adapters'
         )
 
-    if keys_remapped:
-        Path(fixed_ckpt_file).unlink()
+    if ckpt_file.suffix == '.safetensors':
+        # no init arguments are stored with the weights: build the model from the config, as
+        # for training (this includes the LoRA adapters), and load every tensor
+        from lightning_pose.models.factory import get_model
+
+        cfg_build = copy.deepcopy(cfg)
+        with open_dict(cfg_build):
+            cfg_build.model.checkpoint = None
+            shipped = ckpt_utils.read_backbone_config(ckpt_file)
+            if shipped is not None:
+                # build the backbone from its shipped architecture: no download of the
+                # (possibly gated) pre-trained weights, which would be overwritten anyway
+                cfg_build.model.backbone_config = shipped
+                cfg_build.model.backbone_pretrained = False
+        model = get_model(cfg_build, data_module=data_module, loss_factories=loss_factories)
+        ckpt_utils.load_into(model, state_dict, source=ckpt_file, strict=True)
+    else:
+        # LoRA adapter tensors are not part of the plain model that load_from_checkpoint
+        # builds; set them aside so Lightning does not warn about every one of them, and
+        # load them below once the adapters exist
+        lora_state = {k: state_dict.pop(k) for k in list(state_dict) if ckpt_utils.is_lora_key(k)}
+
+        if keys_remapped or lora_state:
+            ckpt['state_dict'] = state_dict
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix='.ckpt', delete=False) as tmp_file:
+                torch.save(ckpt, tmp_file.name)
+                fixed_ckpt_file = Path(tmp_file.name)
+        else:
+            fixed_ckpt_file = ckpt_file
+
+        semi_supervised = check_if_semi_supervised(cfg.model.losses_to_use)
+        ModelClass = get_model_class(
+            model_type=cfg.model.model_type,
+            semi_supervised=semi_supervised,
+        )
+        if semi_supervised:
+            model = ModelClass.load_from_checkpoint(
+                fixed_ckpt_file,
+                loss_factory=loss_factories['supervised'],
+                loss_factory_unsupervised=loss_factories['unsupervised'],
+                strict=False,
+            )
+        else:
+            model = ModelClass.load_from_checkpoint(
+                fixed_ckpt_file,
+                loss_factory=loss_factories['supervised'],
+                strict=False,
+            )
+
+        if fixed_ckpt_file != ckpt_file:
+            Path(fixed_ckpt_file).unlink()
+
+        # LoRA checkpoints: rebuild the adapters exactly as the model factory did, then load
+        # their tensors; every adapter parameter must be present in the checkpoint
+        if lora_cfg:
+            from lightning_pose.models.backbones.lora import apply_lora_from_config
+            apply_lora_from_config(model.backbone, lora_cfg)
+            result = model.load_state_dict(lora_state, strict=False)
+            missing = [k for k in result.missing_keys if ckpt_utils.is_lora_key(k)]
+            if missing or result.unexpected_keys:
+                raise RuntimeError(
+                    f'LoRA adapters of the config do not match the checkpoint: '
+                    f'missing {missing[:3]}..., unexpected {result.unexpected_keys[:3]}...; '
+                    f'check that model.lora (rank, targets) is the same as at training time'
+                )
 
     if eval:
         model.eval()
@@ -313,9 +355,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             FileNotFoundError: if no checkpoint file is found in `model_dir`.
         """
         if self.model is None:
-            ckpt_file = io_utils.ckpt_path_from_base_path(
-                base_path=str(self.model_dir), model_name=self.cfg.model.model_name
-            )
+            ckpt_file = ckpt_utils.resolve(self.model_dir, self.cfg.model.model_name)
             if ckpt_file is None:
                 raise FileNotFoundError(
                     "Checkpoint file not found, have you trained for enough epochs?"
@@ -563,9 +603,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         Raises:
             FileNotFoundError: if no checkpoint file is found in ``model_dir``.
         """
-        ckpt_file = io_utils.ckpt_path_from_base_path(
-            base_path=str(self.model_dir), model_name=self.cfg.model.model_name
-        )
+        ckpt_file = ckpt_utils.resolve(self.model_dir, self.cfg.model.model_name)
         if ckpt_file is None:
             raise FileNotFoundError(
                 "Checkpoint file not found, have you trained for enough epochs?"
@@ -612,6 +650,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             FileNotFoundError: if no checkpoint file is found in
                 ``model_dir`` (``runtime="onnx"``), or if the required ONNX
                 export doesn't exist yet (``runtime="tensorrt"``).
+            ImportError: if an optional package the export needs is not installed.
             RuntimeError: if the model fails to load.
 
         Examples:
@@ -651,11 +690,11 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         # do_context=True.
         if self.config.is_multi_view():
             num_views = len(self.cfg.data.view_names)
-            shape = (1, num_views, 3, resize_h, resize_w)
+            shape = (_EXPORT_BATCH_SIZE, num_views, 3, resize_h, resize_w)
         elif self.model.do_context:
-            shape = (1, _CONTEXT_SEQUENCE_LENGTH, 3, resize_h, resize_w)
+            shape = (_EXPORT_BATCH_SIZE, _CONTEXT_SEQUENCE_LENGTH, 3, resize_h, resize_w)
         else:
-            shape = (1, 3, resize_h, resize_w)
+            shape = (_EXPORT_BATCH_SIZE, 3, resize_h, resize_w)
 
         # .half() mutates in place and returns self, so exporting fp16 from a
         # live Model would silently leave self.model in half precision for any
@@ -667,16 +706,28 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             dummy = dummy.half()
 
         module_to_export.eval()
-        torch.onnx.export(
-            module_to_export,
-            (dummy,),
-            str(onnx_path),
-            input_names=["images"],
-            output_names=["heatmaps"],
-            dynamic_axes={"images": {0: "batch"}, "heatmaps": {0: "batch"}},
-            opset_version=17,
-            do_constant_folding=True,
-        )
+        try:
+            torch.onnx.export(
+                module_to_export,
+                (dummy,),
+                str(onnx_path),
+                input_names=["images"],
+                output_names=["heatmaps"],
+                dynamic_axes={"images": {0: "batch"}, "heatmaps": {0: "batch"}},
+                opset_version=17,
+                do_constant_folding=True,
+            )
+        except ImportError as e:
+            # torch imports these only when exporting, and which ones depends on its version
+            if (e.name or "").split(".")[0] not in _ONNX_EXPORT_PACKAGES:
+                raise
+            raise ImportError(
+                f"exporting to ONNX requires the {e.name} package, which is not installed. "
+                f"Install with `pip install {' '.join(_ONNX_EXPORT_PACKAGES)}` (or "
+                "`pip install \"lightning-pose[onnx]\"`). See "
+                "https://lightning-pose.readthedocs.io/en/latest/source/"
+                "user_guide_advanced/increasing_inference_speed.html#onnx-installation"
+            ) from e
 
         if onnx_precision == "fp16":
             del module_to_export

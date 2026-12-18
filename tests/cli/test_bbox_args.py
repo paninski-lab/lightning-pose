@@ -4,7 +4,64 @@ import argparse
 
 import pytest
 
-from lightning_pose.cli.bbox_args import add_bbox_sizing_args, resolve_bbox_sizing
+from lightning_pose.cli.bbox_args import (
+    TOO_FEW_ANCHORS,
+    add_bbox_sizing_args,
+    add_confidence_thresh_arg,
+    confidence_thresh_type,
+    resolve_bbox_sizing,
+)
+from lightning_pose.data.bboxes import MIN_ANCHORS
+
+
+class TestTooFewAnchors:
+    """Test the TOO_FEW_ANCHORS help wording."""
+
+    def test_matches_min_anchors(self):
+        """The restated rule names the same minimum as ``usable_keypoints_to_bboxes``."""
+        assert f'fewer than {MIN_ANCHORS} with --crop_ratio' in TOO_FEW_ANCHORS
+        assert 'none with --crop_size' in TOO_FEW_ANCHORS
+
+
+class TestAddConfidenceThreshArg:
+    """Test the function add_confidence_thresh_arg."""
+
+    def _parser(self, **kwargs) -> argparse.ArgumentParser:
+        parser = argparse.ArgumentParser()
+        add_confidence_thresh_arg(parser, '--thresh', fallback='gets a fallback', **kwargs)
+        return parser
+
+    def test_default_and_value(self):
+        parser = self._parser()
+        assert parser.parse_args([]).thresh == 0.0
+        assert parser.parse_args(['--thresh', '0.3']).thresh == 0.3
+
+    def test_default_none(self):
+        assert self._parser(default=None).parse_args([]).thresh is None
+
+    def test_rejects_out_of_range(self):
+        with pytest.raises(SystemExit):
+            self._parser().parse_args(['--thresh', '2'])
+
+    def test_help_has_shared_rule_fallback_and_note(self):
+        help_text = self._parser(note=', as other does').format_help()
+        flat = ' '.join(help_text.split())
+        assert TOO_FEW_ANCHORS in flat
+        assert 'gets a fallback' in flat
+        assert 'regardless of confidence, as other does.' in flat
+
+
+class TestConfidenceThreshType:
+    """Test the function confidence_thresh_type."""
+
+    @pytest.mark.parametrize('value, expected', [('0', 0.0), ('0.5', 0.5), ('1', 1.0)])
+    def test_accepts_values_in_unit_interval(self, value, expected):
+        assert confidence_thresh_type(value) == expected
+
+    @pytest.mark.parametrize('value', ['50', '-0.1', '1.01', 'abc'])
+    def test_rejects_other_values(self, value):
+        with pytest.raises(argparse.ArgumentTypeError):
+            confidence_thresh_type(value)
 
 
 class TestAddBboxSizingArgs:
