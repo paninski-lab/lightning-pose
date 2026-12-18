@@ -64,7 +64,7 @@ class TestPredictOnVideoFile:
 
     # detector keypoints in model space (32x48 input, i.e. half the 64x96 frame), which map to
     # frame-space (20, 12) and (40, 28): span 20 in x, 16 in y, so with crop_ratio=1 the box is
-    # 20x20 centred on (30, 20), i.e. x=20, y=10 at frame 0 (x then drifts +1 per frame)
+    # 20x20 centered on (30, 20), i.e. x=20, y=10 at frame 0 (x then drifts +1 per frame)
     DETECTOR_KP = torch.tensor([[10.0, 6.0], [20.0, 14.0]])
 
     @pytest.fixture
@@ -73,7 +73,7 @@ class TestPredictOnVideoFile:
         monkeypatch.setattr('lightning_pose.pipelines.cropzoom.get_accelerator', lambda: 'cpu')
         detector_net = FakeNet(self.DETECTOR_KP, drift_x=1.0)
         detector = make_fake_model(detector_net, RESIZE_DETECTOR, 2, tmp_path)
-        # pose model reports the centre of its input crop
+        # pose model reports the center of its input crop
         pose_kp = torch.tensor([[RESIZE_POSE[1] / 2, RESIZE_POSE[0] / 2]])
         pose = make_fake_model(FakeNet(pose_kp), RESIZE_POSE, 1, tmp_path)
         stage = KeypointBboxStage(['kp0', 'kp1'], crop_ratio=1.0)
@@ -98,8 +98,8 @@ class TestPredictOnVideoFile:
         result = pipeline.predict_on_video_file(
             video_file, tmp_path / 'out', reader='opencv', batch_size=8,
         )
-        # the pose model reports its crop centre, which must map back to the bbox centre
-        # (bbox centre: x = 30 + frame idx, y = 20)
+        # the pose model reports its crop center, which must map back to the bbox center
+        # (bbox center: x = 30 + frame idx, y = 20)
         x = result.predictions.xs('x', level='coords', axis=1).to_numpy().ravel()
         y = result.predictions.xs('y', level='coords', axis=1).to_numpy().ravel()
         np.testing.assert_allclose(x, 30 + np.arange(NUM_FRAMES), atol=1e-4)

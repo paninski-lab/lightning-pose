@@ -77,7 +77,7 @@ def get_model_class(
         model class (not an instance).
 
     Raises:
-        NotImplementedError: if ``model_type`` is not recognised.
+        NotImplementedError: if ``model_type`` is not recognized.
 
     """
     if not semi_supervised:
@@ -227,7 +227,7 @@ def get_model(
         RuntimeError: if a ViT backbone is selected with non-square image dimensions, or if
             semi-supervised losses are requested but no CUDA device is available, or the
             ``nvidia-dali`` package isn't installed.
-        NotImplementedError: if ``cfg.model.model_type`` is not a recognised value.
+        NotImplementedError: if ``cfg.model.model_type`` is not a recognized value.
         ValueError: if a configured loss requires a key the model type does not produce.
     """
     optimizer = cfg.training.get('optimizer', 'Adam')
@@ -321,7 +321,7 @@ def get_model(
 
     # LoRA on the backbone: base weights frozen, low-rank adapters trainable. Applied before
     # checkpoint loading; LoRALinear keeps the weight/bias keys, so the trunk loads unchanged
-    # and the (zero-initialised) adapters are the only new tensors.
+    # and the (zero-initialized) adapters are the only new tensors.
     lora_cfg = cfg.model.get('lora', None)
     if lora_cfg:
         from lightning_pose.models.backbones.lora import apply_lora_from_config

@@ -179,7 +179,7 @@ def get_context_from_sequence(
     """Build overlapping context windows from a sequence of frames or feature maps.
 
     The sequence is padded at the start and end by repeating the first/last element so that
-    every original frame has a full ``context_length``-frame window centred on it.
+    every original frame has a full ``context_length``-frame window centered on it.
 
     Args:
         img_seq: sequence tensor of shape ``(seq_len, ...)``.
@@ -187,7 +187,7 @@ def get_context_from_sequence(
 
     Returns:
         Tensor of shape ``(seq_len, context_length, ...)`` where each row is the context window
-        centred on the corresponding input frame.
+        centered on the corresponding input frame.
     """
     # our goal is to extract 5-frame sequences from this sequence
     img_shape = img_seq.shape[1:]  # e.g., (3, H, W)

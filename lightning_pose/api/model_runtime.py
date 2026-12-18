@@ -97,7 +97,7 @@ def load_model_from_checkpoint(
         cfg: model config
         ckpt_file: absolute path to model weights (``.ckpt`` or ``.safetensors``)
         eval: True for eval mode, False for train mode
-        data_module: used to initialise unsupervised losses
+        data_module: used to initialize unsupervised losses
         skip_data_module: if ``data_module`` is not None this is ignored.
             If False and ``data_module=None``, a data module is created from the config file and
             unsupervised losses are accessible in the model.
@@ -126,7 +126,7 @@ def load_model_from_checkpoint(
     if not data_module and not skip_data_module:
         delete_extras = True
         data_dir, video_dir = return_absolute_data_paths(data_cfg=cfg.data)
-        # throwaway data module, only used to initialise losses: no training-only options
+        # throwaway data module, only used to initialize losses: no training-only options
         cfg_data = cfg_for_prediction(cfg)
         imgaug_transform = get_imgaug_transform(cfg=cfg_data, data_dir=data_dir)
         dataset = get_dataset(cfg=cfg_data, data_dir=data_dir, imgaug_transform=imgaug_transform)

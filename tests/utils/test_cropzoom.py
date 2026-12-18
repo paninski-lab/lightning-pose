@@ -128,7 +128,7 @@ class TestComputeBboxDfConfidence:
     def test_nan_anchor_is_ignored_at_default_threshold(self, pred_df):
         """A NaN anchor is dropped even with no threshold, rather than giving a garbage box."""
         bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.0)
-        # frame 1 uses a and b only: span 10, centre 5
+        # frame 1 uses a and b only: span 10, center 5
         assert bbox_df.loc['f1'].tolist() == [0, 0, 10, 10]
         assert bbox_df.dtypes.eq(np.int64).all()
 

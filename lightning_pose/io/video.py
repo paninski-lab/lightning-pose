@@ -410,7 +410,7 @@ def normalize_video_paths(
     video_paths: list[str] | list[list[str]] | str,
     view_names: list[str] | None = None,
 ) -> list[str] | list[list[str]]:
-    """Validate and normalise video paths, returning a flat or nested list of mp4 paths.
+    """Validate and normalize video paths, returning a flat or nested list of mp4 paths.
 
     Accepts a single file path, a list of file paths, or a directory and returns a flat list of
     video paths for single-view models, or a nested list ``(views × sessions)`` for multi-view
@@ -419,7 +419,7 @@ def normalize_video_paths(
     Args:
         video_paths: single video file path, list of video file paths (flat, or nested per view
             for multiview), or a directory.
-        view_names: if provided, organise the paths by view name for a multi-view model.
+        view_names: if provided, organize the paths by view name for a multi-view model.
 
     Returns:
         For single-view: ``list[str]`` of mp4 file paths.

@@ -209,7 +209,7 @@ class PredictionHandler:
         return predictions
 
     def make_dlc_pandas_index(self, keypoint_names: list | None = None) -> pd.MultiIndex:
-        """Build a DLC-style pandas MultiIndex for labelling prediction DataFrames.
+        """Build a DLC-style pandas MultiIndex for labeling prediction DataFrames.
 
         Args:
             keypoint_names: optional override for the list of keypoint names; defaults to
@@ -634,10 +634,10 @@ def make_dlc_pandas_index(
 
 
 def _make_cmap(number_colors: int, cmap: str) -> np.ndarray:
-    """Sample ``number_colors`` evenly spaced RGB colours from a matplotlib colormap.
+    """Sample ``number_colors`` evenly spaced RGB colors from a matplotlib colormap.
 
     Args:
-        number_colors: number of discrete colours to sample.
+        number_colors: number of discrete colors to sample.
         cmap: matplotlib colormap name (e.g., ``"cool"``).
 
     Returns:
@@ -817,7 +817,7 @@ def generate_labeled_video(
             ``(scorer, bodypart, coord)`` where coord is x, y, or likelihood.
         output_mp4_file: path where the labeled video will be saved.
         confidence_thresh_for_vid: keypoints with confidence below this value are not plotted.
-        colormap: matplotlib colormap name used to colour each keypoint.
+        colormap: matplotlib colormap name used to color each keypoint.
         bbox_df: optional per-frame bboxes (columns x, y, h, w; one row per frame, in the
             coordinates of ``video_file``); when given, the bbox is drawn on each frame in
             bright green.

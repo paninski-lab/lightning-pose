@@ -25,7 +25,7 @@ by :func:`get_loss_classes`; the names below are the strings used in config file
 
 - ``pca_multiview``, ``pca_singleview`` — both served by
   :class:`~lightning_pose.losses.losses.PCALoss`; enforce pose-space structure via PCA.
-- ``temporal`` — penalises abrupt frame-to-frame keypoint movement
+- ``temporal`` — penalizes abrupt frame-to-frame keypoint movement
   (:class:`~lightning_pose.losses.losses.TemporalLoss`).
 - ``temporal_heatmap_mse``, ``temporal_heatmap_kl`` — both served by
   :class:`~lightning_pose.losses.losses.TemporalHeatmapLoss`; heatmap-level temporal

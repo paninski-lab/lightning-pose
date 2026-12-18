@@ -1594,13 +1594,13 @@ class TestImgaugHflip:
 
     def test_hflip_context_all_frames_flipped(self, lateralized_csv, tmp_path):
         """In context mode, all frames receive the same horizontal flip."""
-        # create enough context frames: img01.png needs neighbours
+        # create enough context frames: img01.png needs neighbors
         for i in range(10):
             arr = np.zeros((128, 128, 3), dtype=np.uint8)
             arr[:, :64, 0] = 200  # left half red → right half after flip
             Image.fromarray(arr).save(tmp_path / f'img{i:02d}.png')
 
-        # rewrite csv to use img05.png as center (has neighbours on both sides)
+        # rewrite csv to use img05.png as center (has neighbors on both sides)
         bp = (
             'nose,nose,ear_left,ear_left,ear_right,ear_right,'
             'paw_left,paw_left,paw_right,paw_right'

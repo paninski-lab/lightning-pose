@@ -29,7 +29,7 @@ All three dispatch on ``cfg.model.model_type`` to select the right class.
 
 *Coordinate and label utilities* — used inside datasets and model forward passes:
 
-- ``bboxes.py`` — coordinate transforms between frame, normalised-bbox, and model
+- ``bboxes.py`` — coordinate transforms between frame, normalized-bbox, and model
   pixel spaces; see that module's docstring for the three-space mental model.
 - ``heatmaps.py`` — :func:`~lightning_pose.data.heatmaps.generate_heatmaps` and
   :func:`~lightning_pose.data.heatmaps.evaluate_heatmaps_at_location`.

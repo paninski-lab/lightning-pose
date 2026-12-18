@@ -41,7 +41,7 @@ class TestKeypointBboxStageCall:
     """Test KeypointBboxStage.__call__."""
 
     def test_matches_offline_computation(self):
-        # span 10 in x and 4 in y -> size 10, centred on mean (5, 2) -> top-left (0, -3)
+        # span 10 in x and 4 in y -> size 10, centered on mean (5, 2) -> top-left (0, -3)
         kp = _kp([[0, 0], [10, 4]])
         stage = KeypointBboxStage(['a', 'b'], crop_ratio=1.0)
         out = stage(kp, torch.ones(1, 2), 100, 200)
@@ -83,7 +83,7 @@ class TestKeypointBboxStageCall:
         assert stage.num_fallback == 0
         assert out.tolist() == [[0.0, 0.0, 10.0, 10.0]]
 
-    def test_low_confidence_anchor_is_dropped_from_centre_and_size(self):
+    def test_low_confidence_anchor_is_dropped_from_center_and_size(self):
         # 'c' (far away, low confidence) must not affect the box built from 'a' and 'b'
         kp = _kp([[0, 0], [10, 10], [1000, 1000]])
         conf = torch.tensor([[0.9, 0.9, 0.1]])

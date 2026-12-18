@@ -202,7 +202,7 @@ def get_dataset(
         dataset instance appropriate for the configured model type.
 
     Raises:
-        NotImplementedError: if ``cfg.model.model_type`` is not a recognised value, if
+        NotImplementedError: if ``cfg.model.model_type`` is not a recognized value, if
             a multi-view regression model is requested, or if a multi-view model is combined
             with the multi-dataset options (``imgaug_per_dataset_zoom``, ``dataset_names``).
     """
@@ -302,7 +302,7 @@ def get_data_module(
     Batch sizes are divided by ``cfg.training.num_gpus`` so the effective per-step batch
     size stays constant regardless of GPU count. Context models receive special treatment:
     four frames are added back after dividing to preserve the two-frame context on each
-    side of the centre frame.
+    side of the center frame.
 
     Args:
         cfg: Hydra config. Relevant fields: ``cfg.training.num_gpus``,

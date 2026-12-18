@@ -3,7 +3,7 @@
 Three coordinate spaces are used throughout this module:
 
 - **frame**: absolute pixel position in the original full-resolution camera frame.
-- **norm**: [0, 1] coordinates normalised relative to the bounding box
+- **norm**: [0, 1] coordinates normalized relative to the bounding box
   (top-left corner of bbox = (0, 0), bottom-right = (1, 1)).  This is the
   intermediate space between frame and model.
 - **model**: pixel position in the model's resized input image (after cropping
@@ -473,7 +473,7 @@ def keypoints_to_bboxes(
     """Compute per-frame bounding boxes from keypoint positions.
 
     Exactly one of ``crop_ratio`` or the pair ``(crop_height, crop_width)`` must be provided.
-    The box is centred on the per-frame mean of the keypoints; its size is the keypoint span
+    The box is centered on the per-frame mean of the keypoints; its size is the keypoint span
     scaled by ``crop_ratio`` (rounded up to an even number of pixels, as many video players
     dislike odd dimensions), or the fixed size. All operations stay on the device of
     ``keypoints``. Keypoints that take part in the computation are assumed finite: non-finite
@@ -486,7 +486,7 @@ def keypoints_to_bboxes(
         crop_width: fixed bbox width in pixels; must be provided together with ``crop_height``.
         mask: optional boolean tensor, True for the keypoints that take part in the computation
             of each frame; masked-out keypoints (which may be non-finite) are ignored for both
-            the centre and the size. Every frame must have at least one True entry. None uses
+            the center and the size. Every frame must have at least one True entry. None uses
             all keypoints.
 
     Returns:
@@ -542,7 +542,7 @@ def usable_keypoints_to_bboxes(
     """Compute per-frame bboxes from the usable anchor keypoints only.
 
     A keypoint is usable in a frame if its coordinates are finite and its confidence is at
-    least ``confidence_thresh``. Unusable keypoints are ignored for both the centre and the
+    least ``confidence_thresh``. Unusable keypoints are ignored for both the center and the
     size of the box. With ``crop_ratio``, a frame with fewer than ``MIN_ANCHORS`` usable
     keypoints (capped by the number of keypoints given) is invalid; with a fixed size, a frame
     with no usable keypoint is invalid, since the box only needs a center. An invalid frame's

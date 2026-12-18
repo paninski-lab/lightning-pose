@@ -3,7 +3,7 @@
 Each targeted ``nn.Linear`` is replaced in place by :class:`LoRALinear`, a subclass that
 keeps the original ``weight``/``bias`` (frozen, same state-dict keys — so checkpoints of the
 unadapted model load unchanged) and adds a trainable low-rank update ``B @ A`` scaled by
-``alpha / rank``. ``B`` is zero-initialised, so the wrapped model is exactly the original
+``alpha / rank``. ``B`` is zero-initialized, so the wrapped model is exactly the original
 until training moves ``B``. No external dependency.
 """
 

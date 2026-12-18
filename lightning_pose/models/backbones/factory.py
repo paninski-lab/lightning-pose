@@ -18,7 +18,7 @@ prefix — ViT variants go to ``_build_transformer_backbone``, convnets to
 **Lazy imports**: all ``lightning_pose`` backbone wrapper classes
 (``VisionEncoder``, ``VisionEncoderDino``, etc.) are imported *inside* the helper
 functions rather than at module level. This module is loaded during
-``lightning_pose.models.backbones.__init__`` initialisation, so a top-level import
+``lightning_pose.models.backbones.__init__`` initialization, so a top-level import
 from anywhere else in ``lightning_pose`` would create a circular import.
 
 **Adding a new backbone**:

@@ -47,10 +47,10 @@ def _compute_bbox_df(
     of a square bounding box. Exactly one of ``crop_ratio`` or the pair
     ``(crop_height, crop_width)`` must be provided.
 
-    When ``crop_ratio`` is used, the box is centred on the per-frame mean of the anchor
+    When ``crop_ratio`` is used, the box is centered on the per-frame mean of the anchor
     keypoints and sized by scaling the keypoint span by ``crop_ratio``.
 
-    When ``crop_height``/``crop_width`` are used, the box is a fixed size centred on the
+    When ``crop_height``/``crop_width`` are used, the box is a fixed size centered on the
     per-frame mean of the anchor keypoints.
 
     Anchor keypoints with non-finite coordinates or confidence below ``confidence_thresh`` are
@@ -62,7 +62,7 @@ def _compute_bbox_df(
         pred_df: DataFrame of predictions with a MultiIndex column of ``(scorer, bodypart, coord)``
             or equivalent; must contain x and y coordinate columns, and likelihood columns if
             ``confidence_thresh`` is positive.
-        anchor_keypoints: list of keypoint names used to determine the bounding box centre and
+        anchor_keypoints: list of keypoint names used to determine the bounding box center and
             size; pass an empty list to use all keypoints.
         crop_ratio: scale factor applied to the keypoint span to determine bbox size.
         crop_height: fixed bbox height in pixels; must be provided together with ``crop_width``.

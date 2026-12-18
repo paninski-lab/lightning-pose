@@ -20,11 +20,11 @@ __all__: list[str] = []
 class KeypointBboxStage:
     """Turns detector keypoints into per-frame bounding boxes, in original-frame coordinates.
 
-    The box is centred on the mean of the usable anchor keypoints and sized exactly as in the
+    The box is centered on the mean of the usable anchor keypoints and sized exactly as in the
     offline ``litpose create_bbox`` flow (``crop_ratio`` or fixed ``crop_height``/``crop_width``).
 
     An anchor keypoint is usable in a frame if its coordinates are finite and its confidence is
-    at least ``confidence_thresh``; unusable anchors are dropped, and the centre and size are
+    at least ``confidence_thresh``; unusable anchors are dropped, and the center and size are
     computed from the rest. With the default threshold of 0 every finite anchor is used,
     however low its detector confidence, which reproduces ``create_bbox``. A frame with too
     few usable anchors (see :func:`lightning_pose.data.bboxes.usable_keypoints_to_bboxes`)

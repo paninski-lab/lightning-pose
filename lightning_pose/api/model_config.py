@@ -376,7 +376,7 @@ class ModelConfig:
         """Validate the ``model`` config section.
 
         Checks:
-        - ``model_type`` is a recognised value.
+        - ``model_type`` is a recognized value.
         - Multi-view models use ``heatmap_multiview_transformer``.
         - When ``losses.supervised_reprojection_heatmap_mse`` or
           ``losses.supervised_pairwise_projections`` is active, see
@@ -413,7 +413,7 @@ class ModelConfig:
         Checks:
         - For each loss listed in ``model.losses_to_use``, if a ``log_weight`` is
           configured it must be a numeric value (int or float); a string or other type
-          would silently produce wrong training behaviour.
+          would silently produce wrong training behavior.
 
         Raises:
             AssertionError: if any check fails.

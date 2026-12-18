@@ -252,7 +252,7 @@ and `ALLOWED_BACKBONES` union update automatically.
 
 **Lazy imports in `factory.py`**: all `lightning_pose` backbone wrapper classes are imported
 inside the helper functions, not at module level. `factory.py` is loaded during
-`backbones/__init__.py` initialisation, so a top-level `lightning_pose` import there would
+`backbones/__init__.py` initialization, so a top-level `lightning_pose` import there would
 create a circular import.
 
 ### Multi-dataset training and fine-tuning (`docs/source/user_guide_advanced/multi_dataset_training.rst`)
