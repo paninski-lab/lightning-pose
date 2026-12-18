@@ -10,7 +10,11 @@ from pprint import pformat
 from typing import TYPE_CHECKING, Any, get_args
 
 from lightning_pose.cli import types
-from lightning_pose.cli.bbox_args import add_bbox_sizing_args, resolve_bbox_sizing
+from lightning_pose.cli.bbox_args import (
+    add_bbox_sizing_args,
+    add_confidence_thresh_arg,
+    resolve_bbox_sizing,
+)
 from lightning_pose.utils.inference_types import _OnnxPrecision, _Precision, _Reader, _Runtime
 
 logger = logging.getLogger(__name__)
@@ -226,16 +230,12 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
         ),
     )
     add_bbox_sizing_args(cropzoom_args)
-    cropzoom_args.add_argument(
+    add_confidence_thresh_arg(
+        cropzoom_args,
         "--detector_confidence_thresh",
-        type=float,
+        fallback="reuses the previous frame's box",
         default=None,
-        help=(
-            "anchor keypoints whose detector confidence is below this value are dropped when "
-            "computing the box; a frame left with fewer than 2 anchors reuses the previous "
-            "frame's box. Default: 0, which uses every anchor keypoint regardless of "
-            "confidence, as `litpose create_bbox` does."
-        ),
+        note=", as `litpose create_bbox` does",
     )
 
     post_prediction_args = predict_parser.add_argument_group("post-prediction")

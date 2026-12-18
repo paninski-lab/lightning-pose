@@ -38,6 +38,9 @@ Bbox construction:
 
 - :func:`keypoints_to_bboxes`      — keypoints -> per-frame bboxes, on whatever device the
   keypoints live on (used by the offline ``create_bbox`` flow and the in-memory pipelines)
+- :func:`usable_keypoints_to_bboxes` — the same, but drops non-finite and low-confidence
+  keypoints first and reports which frames have too few left; the one rule shared by
+  ``litpose create_bbox`` and ``litpose predict --detector``
 """
 
 import pandas as pd
@@ -54,6 +57,10 @@ from lightning_pose.data.datatypes import (
 
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
+
+# a ratio-sized box needs at least this many usable anchor keypoints (a single point has no
+# span); capped by the number of anchors configured. A fixed-size box only needs one (a center).
+MIN_ANCHORS = 2
 
 
 def frame_to_norm(
@@ -522,3 +529,61 @@ def keypoints_to_bboxes(
     # float -> int64 truncates toward zero, matching the original numpy implementation
     bbox_toplefts = (centroids - torch.div(bbox_sizes, 2, rounding_mode='floor')).to(torch.int64)
     return torch.cat([bbox_toplefts, bbox_sizes], dim=1)
+
+
+def usable_keypoints_to_bboxes(
+    keypoints: Float[torch.Tensor, 'frames num_keypoints xy'],
+    confidence: Float[torch.Tensor, 'frames num_keypoints'],
+    crop_ratio: float | None = None,
+    crop_height: int | None = None,
+    crop_width: int | None = None,
+    confidence_thresh: float = 0.0,
+) -> tuple[Int[torch.Tensor, 'frames xyhw'], Bool[torch.Tensor, 'frames']]:
+    """Compute per-frame bboxes from the usable anchor keypoints only.
+
+    A keypoint is usable in a frame if its coordinates are finite and its confidence is at
+    least ``confidence_thresh``. Unusable keypoints are ignored for both the centre and the
+    size of the box. With ``crop_ratio``, a frame with fewer than ``MIN_ANCHORS`` usable
+    keypoints (capped by the number of keypoints given) is invalid; with a fixed size, a frame
+    with no usable keypoint is invalid, since the box only needs a center. An invalid frame's
+    box is meaningless and the caller must replace it with a fallback. This is the single rule
+    behind both the offline ``create_bbox`` flow and
+    :class:`lightning_pose.pipelines.stages.KeypointBboxStage`, so the two cannot drift.
+
+    No boolean indexing is used, so the computation stays on the device of ``keypoints``
+    without synchronizing.
+
+    Args:
+        keypoints: anchor keypoints in (x, y) order; may contain non-finite values.
+        confidence: detector confidence per keypoint.
+        crop_ratio: scale factor applied to the keypoint span to determine bbox size.
+        crop_height: fixed bbox height in pixels; must be provided together with ``crop_width``.
+        crop_width: fixed bbox width in pixels; must be provided together with ``crop_height``.
+        confidence_thresh: keypoints with confidence below this value are unusable; the default
+            of 0 keeps every finite keypoint.
+
+    Returns:
+        Tuple of the int64 boxes of shape (frames, 4) in ``[x, y, h, w]`` order, and a boolean
+        tensor that is True for frames with enough usable keypoints. Boxes of invalid frames
+        are placeholders.
+
+    Raises:
+        ValueError: if both ``crop_ratio`` and ``crop_height``/``crop_width`` are provided, or
+            if neither is provided.
+    """
+    is_usable = torch.isfinite(keypoints).all(dim=2)  # (frames, keypoints)
+    if confidence_thresh > 0:
+        is_usable = is_usable & (confidence >= confidence_thresh)
+    # a fixed-size box only needs a center, so one anchor is enough
+    min_anchors = MIN_ANCHORS if crop_ratio is not None else 1
+    is_valid = is_usable.sum(dim=1) >= min(min_anchors, keypoints.shape[1])  # (frames,)
+
+    # invalid frames get dummy zero keypoints and an all-True mask so every frame has a box
+    bboxes = keypoints_to_bboxes(
+        torch.where(is_valid[:, None, None], keypoints, torch.zeros_like(keypoints)),
+        crop_ratio=crop_ratio,
+        crop_height=crop_height,
+        crop_width=crop_width,
+        mask=is_usable | ~is_valid[:, None],
+    )
+    return bboxes, is_valid

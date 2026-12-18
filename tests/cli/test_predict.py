@@ -223,6 +223,13 @@ class TestCropzoomParser:
         assert args.anchor_keypoints == ''
         assert args.detector_confidence_thresh is None
 
+    def test_detector_confidence_thresh_out_of_range_exits(self, parser, tmp_path):
+        with pytest.raises(SystemExit):
+            parser.parse_args([
+                'predict', str(self._model_dir(tmp_path)), 'video.mp4',
+                '--detector_confidence_thresh', '50',
+            ])
+
     def test_detector_arg(self, parser, tmp_path):
         model_dir = self._model_dir(tmp_path)
         detector_dir = self._model_dir(tmp_path, 'detector')
