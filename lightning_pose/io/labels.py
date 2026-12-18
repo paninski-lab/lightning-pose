@@ -195,7 +195,9 @@ def fix_empty_first_row(df: pd.DataFrame) -> pd.DataFrame:
             columns=df.columns,
             dtype="float64",
         )
-        fixed_df = pd.concat([prepend_df, df])
+        # when the file has a single row, pandas leaves ``df`` empty with object columns, which
+        # would make the concatenation object-typed; label values are always numeric
+        fixed_df = pd.concat([prepend_df, df]).astype('float64')
         assert fixed_df.index.name is None
         return fixed_df
 
