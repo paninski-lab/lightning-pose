@@ -17,6 +17,8 @@ from lightning.pytorch.callbacks import (
 )
 from omegaconf import DictConfig, ListConfig
 
+from lightning_pose.models.teacher import Teacher, mix_targets
+
 logger = logging.getLogger(__name__)
 
 # to ignore imports for sphix-autoapidoc
@@ -24,6 +26,7 @@ __all__ = [
     "AnnealWeight",
     "UnfreezeBackbone",
     "PatchMasking",
+    "TeacherTargets",
     "get_callbacks",
 ]
 
@@ -311,6 +314,80 @@ class PatchMasking(Callback):
         pl_module.log(
             "patch_mask_ratio", schedule_info['mask_ratio'],
             on_step=False, on_epoch=True, prog_bar=True,
+        )
+
+
+class TeacherTargets(Callback):
+    """Replace a batch's heatmap targets with a teacher's, where the teacher should supply them.
+
+    Runs on ``on_train_batch_start``: the batch's images go through the teacher, and
+    :func:`~lightning_pose.models.teacher.mix_targets` rewrites ``batch['heatmaps']`` and adds
+    ``batch['heatmaps_weights']``. The student and the heatmap loss only see targets and
+    weights, so they do not know (or care) where those came from: adaptation (labels where
+    present, teacher elsewhere) and distillation (teacher everywhere) differ only in
+    ``use_labels``. Validation batches are untouched, so validation metrics stay on the labels.
+
+    Must come before any callback that alters ``batch['images']`` (e.g. :class:`PatchMasking`),
+    so that the teacher sees the clean images.
+    """
+
+    def __init__(
+        self,
+        teacher: Teacher,
+        keypoint_names: list[str],
+        weight: float = 1.0,
+        use_labels: bool = True,
+        keypoints: list[str] | None = None,
+        peak_weighted: bool = True,
+    ) -> None:
+        """Initialize TeacherTargets.
+
+        Args:
+            teacher: the teacher model.
+            keypoint_names: the student's keypoint names, in channel order.
+            weight: loss weight of teacher-supplied targets relative to labeled ones.
+            use_labels: keep labels where present (adaptation) or take every channel the teacher
+                knows from the teacher (distillation).
+            keypoints: restrict the teacher to these keypoints; ``None`` uses all it shares with
+                the student.
+            peak_weighted: weight teacher targets by their heatmap peak; see ``mix_targets``.
+
+        Raises:
+            ValueError: if ``weight`` is not positive, or the channel match fails.
+        """
+        if weight <= 0:
+            raise ValueError(f'teacher weight must be > 0, got {weight}')
+        self.teacher = teacher
+        self.idx_student, self.idx_teacher = teacher.channel_map(keypoint_names, keypoints)
+        self.weight = weight
+        self.use_labels = use_labels
+        self.peak_weighted = peak_weighted
+
+    def setup(self, trainer: Trainer, pl_module: LightningModule, stage: str) -> None:
+        """Move the teacher to the student's device; each process holds its own copy."""
+        self.teacher.to(pl_module.device)
+
+    def on_train_batch_start(
+        self,
+        trainer: Trainer,
+        pl_module: LightningModule,
+        batch: Any,
+        batch_idx: int,
+    ) -> None:
+        """Rewrite the labeled part of the batch in place."""
+        # semi-supervised batches nest the labeled part
+        labeled = batch['labeled'] if 'labeled' in batch else batch
+        # callback hooks run outside the module's autocast: apply the trainer's precision
+        with trainer.precision_plugin.forward_context():
+            heatmaps_teacher = self.teacher(labeled['images'])
+        labeled['heatmaps'], labeled['heatmaps_weights'] = mix_targets(
+            heatmaps_labels=labeled['heatmaps'],
+            heatmaps_teacher=heatmaps_teacher,
+            idx_student=self.idx_student,
+            idx_teacher=self.idx_teacher,
+            weight=self.weight,
+            use_labels=self.use_labels,
+            peak_weighted=self.peak_weighted,
         )
 
 
@@ -672,6 +749,45 @@ class JSONTrainingProgressTracker(Callback):
         logger.info(f'training finished; final status saved to {self.filepath}')
 
 
+def get_teacher_callback(cfg: DictConfig | ListConfig) -> TeacherTargets:
+    """Build the :class:`TeacherTargets` callback from ``cfg.training.teacher``.
+
+    Args:
+        cfg: hydra config; ``training.teacher`` has ``model_dir`` (a trained model directory)
+            and optionally ``weight`` (default 1), ``use_labels`` (default True),
+            ``keypoints`` (default: all shared with the student) and ``peak_weighted``
+            (default True).
+
+    Returns:
+        the callback, with the teacher loaded on the cpu.
+
+    Raises:
+        ValueError: if the model is not a single-view heatmap model, ``model_dir`` is missing,
+            or the teacher and student heatmaps cannot match.
+    """
+    teacher_cfg = cfg.training.teacher
+    if cfg.model.model_type != 'heatmap':
+        raise ValueError('training.teacher is implemented for single-view heatmap models only')
+    if not teacher_cfg.get('model_dir'):
+        raise ValueError('training.teacher requires model_dir, a trained model directory')
+    teacher = Teacher.from_dir(teacher_cfg.model_dir)
+    callback = TeacherTargets(
+        teacher=teacher,
+        keypoint_names=list(cfg.data.keypoint_names),
+        weight=float(teacher_cfg.get('weight', 1.0)),
+        use_labels=bool(teacher_cfg.get('use_labels', True)),
+        keypoints=(
+            list(teacher_cfg.keypoints) if teacher_cfg.get('keypoints') else None
+        ),
+        peak_weighted=bool(teacher_cfg.get('peak_weighted', True)),
+    )
+    logger.info(
+        f'teacher {teacher_cfg.model_dir}: supplies {len(callback.idx_student)} channels, '
+        f'weight {callback.weight:g}, use_labels={callback.use_labels}'
+    )
+    return callback
+
+
 def get_callbacks(
     cfg: DictConfig | ListConfig,
     early_stopping: bool = False,
@@ -704,6 +820,11 @@ def get_callbacks(
         List of callback objects ready to pass to a ``pl.Trainer``.
     """
     callbacks = []
+
+    # first: it must see the images before any callback alters them
+    teacher_cfg = cfg.training.get('teacher')
+    if teacher_cfg:
+        callbacks.append(get_teacher_callback(cfg))
 
     if early_stopping:
         early_stopping_cb = EarlyStopping(

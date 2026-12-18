@@ -37,13 +37,13 @@ class RegressionTrackerUnlabeledOutputsDict(TypedDict):
     keypoints_pred: Float[torch.Tensor, "seq_len num_targets"]
 
 
-class _AnchorTeacherOutputField(TypedDict, total=False):
-    """Optional key: the frozen anchor teacher's heatmaps (model.anchor); absent without one."""
+class _HeatmapWeightsOutputField(TypedDict, total=False):
+    """Optional key: per-(frame, keypoint) loss weights carried by the batch; absent without."""
 
-    heatmaps_teacher: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]
+    heatmaps_weights: Float[torch.Tensor, "batch num_keypoints"]
 
 
-class HeatmapTrackerLabeledOutputsDict(_AnchorTeacherOutputField):
+class HeatmapTrackerLabeledOutputsDict(_HeatmapWeightsOutputField):
     """Return type of ``HeatmapTracker.get_loss_inputs_labeled()`` and
     ``HeatmapTrackerMHCRNN.get_loss_inputs_labeled()``."""
     heatmaps_targ: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]

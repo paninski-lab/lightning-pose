@@ -36,8 +36,8 @@ unsupervised losses on unlabeled video frames.
   (:class:`~lightning_pose.models.heads.HeatmapHead`,
   :class:`~lightning_pose.models.heads.HeatmapMHCRNNHead`,
   :class:`~lightning_pose.models.heads.LinearRegressionHead`).
-- ``teacher.py`` — :class:`~lightning_pose.models.teacher.AnchorTeacher`, the frozen copy of the
-  starting model used by anchored fine-tuning (``model.anchor``).
+- ``teacher.py`` — :class:`~lightning_pose.models.teacher.Teacher`, a trained model that supplies
+  heatmap targets to a student (adaptation and distillation; ``training.teacher``).
 """
 
 from lightning_pose.models.base import check_if_semi_supervised

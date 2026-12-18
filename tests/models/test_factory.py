@@ -3,11 +3,11 @@
 import copy
 import json
 import logging
-from typing import Any
 
 import pytest
 import torch
 
+from lightning_pose.callbacks import get_callbacks
 from lightning_pose.data import get_data_module
 from lightning_pose.losses import get_loss_factories
 from lightning_pose.losses.factory import LossFactory
@@ -20,7 +20,6 @@ from lightning_pose.models.factory import (
     get_model_class,
 )
 from lightning_pose.models.heads import HeatmapHead, HeatmapNonlinearHead
-from lightning_pose.models.teacher import AnchorTeacher
 
 
 class TestGetModel:
@@ -114,18 +113,16 @@ class TestGetModel:
                 assert torch.allclose(loaded.state_dict()[k], v), f'backbone mismatch at {k}'
 
 
-class TestGetModelAnchor:
-    """Test how get_model attaches the anchor teacher (model.anchor)."""
+class TestGetModelCheckpoint:
+    """Test how get_model loads model.checkpoint."""
 
     @staticmethod
-    def _cfg(cfg, **anchor):
+    def _cfg(cfg):
         cfg_tmp = copy.deepcopy(cfg)
         cfg_tmp.model.losses_to_use = []
         cfg_tmp.model.model_type = 'heatmap'
         cfg_tmp.model.backbone = 'resnet18'
         cfg_tmp.model.backbone_pretrained = False
-        if anchor:
-            cfg_tmp.model.anchor = anchor
         return cfg_tmp
 
     @staticmethod
@@ -134,64 +131,8 @@ class TestGetModelAnchor:
         loss_factories = get_loss_factories(cfg_tmp, data_module=data_module)
         return get_model(cfg_tmp, data_module=data_module, loss_factories=loss_factories)
 
-    def test_get_model_without_anchor_has_no_teacher(self, cfg, base_dataset):
-        model = self._build(self._cfg(cfg), base_dataset)
-        assert AnchorTeacher.of(model) is None
-
-    def test_get_model_anchor_requires_checkpoint(self, cfg, base_dataset):
-        with pytest.raises(ValueError, match='requires model.checkpoint'):
-            self._build(self._cfg(cfg, weight=1.0), base_dataset)
-
-    def test_get_model_anchor_attaches_frozen_copy(self, cfg, base_dataset, tmp_path):
-        cfg_tmp = self._cfg(cfg)
-        ckpt_path = str(tmp_path / 'model.ckpt')
-        torch.save({'state_dict': self._build(cfg_tmp, base_dataset).state_dict()}, ckpt_path)
-
-        cfg_tmp = self._cfg(cfg, weight=1.0)
-        cfg_tmp.model.checkpoint = ckpt_path
-        model = self._build(cfg_tmp, base_dataset)
-        teacher = AnchorTeacher.of(model)
-        assert teacher is not None
-        # the teacher has the loaded weights, is frozen, and is not part of the student
-        assert teacher.module is not model
-        assert all(not p.requires_grad for p in teacher.module.parameters())
-        assert not any(name.startswith('_anchor') for name in model.state_dict())
-        assert any(p.requires_grad for p in model.parameters())
-        for (k1, v1), (k2, v2) in zip(
-            model.state_dict().items(), teacher.module.state_dict().items(), strict=True,
-        ):
-            assert k1 == k2
-            assert torch.allclose(v1, v2)
-
-    def test_get_model_anchor_raises_on_head_mismatch(self, cfg, base_dataset, tmp_path):
-        """A checkpoint whose head does not match must not fall back to backbone-only."""
-        cfg_tmp = self._cfg(cfg)
-        state_dict = self._build(cfg_tmp, base_dataset).state_dict()
-        head_key = next(k for k in state_dict if 'backbone' not in k)
-        state_dict[head_key] = torch.zeros(1)
-        ckpt_path = str(tmp_path / 'model.ckpt')
-        torch.save({'state_dict': state_dict}, ckpt_path)
-
-        cfg_tmp = self._cfg(cfg, weight=1.0)
-        cfg_tmp.model.checkpoint = ckpt_path
-        with pytest.raises(RuntimeError, match='model.anchor requires the full checkpoint'):
-            self._build(cfg_tmp, base_dataset)
-
-    def test_get_model_anchor_raises_on_missing_head_keys(self, cfg, base_dataset, tmp_path):
-        """strict=False skips absent keys silently; with an anchor that must be an error."""
-        state_dict = self._build(self._cfg(cfg), base_dataset).state_dict()
-        head_key = next(k for k in state_dict if 'backbone' not in k)
-        del state_dict[head_key]
-        ckpt_path = str(tmp_path / 'model.ckpt')
-        torch.save({'state_dict': state_dict}, ckpt_path)
-
-        cfg_tmp = self._cfg(cfg, weight=1.0)
-        cfg_tmp.model.checkpoint = ckpt_path
-        with pytest.raises(RuntimeError, match='weights are not in it'):
-            self._build(cfg_tmp, base_dataset)
-
     def test_get_model_warns_on_partial_checkpoint(self, cfg, base_dataset, tmp_path, caplog):
-        """Without an anchor, absent keys are tolerated but must be reported."""
+        """Absent keys are tolerated but must be reported."""
         state_dict = self._build(self._cfg(cfg), base_dataset).state_dict()
         head_key = next(k for k in state_dict if 'backbone' not in k)
         del state_dict[head_key]
@@ -205,47 +146,56 @@ class TestGetModelAnchor:
         assert 'only partly matches' in caplog.text
         assert head_key in caplog.text
 
-    def test_anchor_loss_reaches_student_through_training_step(
-        self, cfg, heatmap_dataset, tmp_path,
+
+class TestGetModelLora:
+    """Test model.lora on its own: a frozen backbone with adapters and a trained head."""
+
+    def test_lora_trains_adapters_and_head_only_without_a_teacher(
+        self, cfg, heatmap_data_module, tmp_path,
     ):
-        """End to end: teacher heatmaps flow into the anchor loss and only train the student."""
-        cfg_tmp = self._cfg(cfg)
-        ckpt_path = str(tmp_path / 'model.ckpt')
-        torch.save({'state_dict': self._build(cfg_tmp, heatmap_dataset).state_dict()}, ckpt_path)
+        from lightning import Trainer
 
-        cfg_tmp = self._cfg(cfg, weight=1.0)
-        cfg_tmp.model.checkpoint = ckpt_path
-        data_module = get_data_module(cfg_tmp, dataset=heatmap_dataset, video_dir=None)
-        loss_factories = get_loss_factories(cfg_tmp, data_module=data_module)
-        model = get_model(cfg_tmp, data_module=data_module, loss_factories=loss_factories)
-        teacher = AnchorTeacher.of(model)
-        assert teacher is not None
-        model.eval()
+        from lightning_pose.models.backbones.lora import lora_parameters
+        from tests.models.backbones.test_vit_dino import tiny_dinov3_config
 
-        batch: Any = next(iter(data_module.train_dataloader()))
-        # keypoint 0 has no label in this batch, so it is the channel the anchor acts on
-        batch['heatmaps'][:, 0] = 0.0
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.backbone = 'vits_dinov3'
+        cfg_tmp.model.backbone_pretrained = False
+        cfg_tmp.model.backbone_config = tiny_dinov3_config()
+        cfg_tmp.model.lora = {'rank': 2, 'alpha': 4, 'lr': 1e-2}
+        cfg_tmp.training.unfreezing_epoch = None
+        cfg_tmp.training.unfreezing_step = 1
+        assert 'teacher' not in cfg_tmp.training
+        loss_factories = get_loss_factories(cfg_tmp, data_module=heatmap_data_module)
+        model = get_model(cfg_tmp, data_module=heatmap_data_module, loss_factories=loss_factories)
 
-        def anchor_loss():
-            outputs: Any = model.get_loss_inputs_labeled(batch)
-            assert 'heatmaps_teacher' in outputs
-            assert model.loss_factory is not None
-            _, logs = model.loss_factory(stage='train', **outputs)
-            return next(d['value'] for d in logs if d['name'] == 'train_anchor_heatmap_loss')
+        lora_ids = {id(p) for p in lora_parameters(model.backbone)}
+        assert lora_ids
+        base = {n: p.detach().clone() for n, p in model.backbone.named_parameters()
+                if id(p) not in lora_ids}
+        head = {n: p.detach().clone() for n, p in model.head.named_parameters()}
+        adapters = {n: p.detach().clone() for n, p in model.backbone.named_parameters()
+                    if id(p) in lora_ids}
 
-        # the student starts as an exact copy of the teacher: nothing to anchor
-        assert anchor_loss().item() == pytest.approx(0.0, abs=1e-8)
+        callbacks = get_callbacks(cfg_tmp, checkpointing=False, lr_monitor=False)
+        trainer = Trainer(
+            accelerator='cpu', max_steps=3, limit_train_batches=3, limit_val_batches=0,
+            callbacks=callbacks, logger=False, enable_checkpointing=False,
+            enable_progress_bar=False, default_root_dir=tmp_path,
+        )
+        trainer.fit(model, datamodule=heatmap_data_module)
 
-        # drift the student's head: the anchor loss must now see it and push back
-        with torch.no_grad():
-            for p in model.head.parameters():
-                p.add_(0.5 * torch.randn_like(p))
-        loss = anchor_loss()
-        assert loss.item() > 0
-        model.zero_grad()
-        loss.backward()
-        assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.head.parameters())
-        assert all(p.grad is None for p in teacher.module.parameters())
+        # the frozen backbone is exactly unchanged; adapters and head have moved
+        for n, p in model.backbone.named_parameters():
+            if id(p) not in lora_ids:
+                assert torch.equal(p, base[n]), n
+        assert any(not torch.equal(p, head[n]) for n, p in model.head.named_parameters())
+        assert any(
+            not torch.equal(p, adapters[n]) for n, p in model.backbone.named_parameters()
+            if id(p) in lora_ids
+        )
 
 
 class TestHeatmapTrackerHead:
@@ -320,12 +270,12 @@ class TestTrackerOutputKeys:
     def test_tracker_output_keys_heatmap_labeled(self):
         """HeatmapTracker.get_loss_inputs_labeled() produces heatmap and keypoint keys.
 
-        ``heatmaps_teacher`` is optional: present only with an anchor teacher (model.anchor).
+        ``heatmaps_weights`` is optional: present when the batch carries per-entry weights.
         """
         keys = _tracker_output_keys(HeatmapTracker, 'get_loss_inputs_labeled')
         assert keys == {
             'heatmaps_targ', 'heatmaps_pred', 'keypoints_targ', 'keypoints_pred', 'confidences',
-            'heatmaps_teacher',
+            'heatmaps_weights',
         }
 
 

@@ -91,10 +91,11 @@ To adapt a trained model to a new dataset:
 1. Convert the new dataset to a label CSV and set ``data.data_dir`` and ``data.csv_file``. The
    dataset may label only some of the base model's keypoints; the rest are left empty.
 2. Set ``data.keypoint_names`` (and ``data.num_keypoints``) to the **base model's** keypoint
-   list, in the same order. The output channels are matched to the base model by position.
+   list, in the same order, so the head's weights load.
 3. Set ``model.checkpoint`` to the base model's checkpoint, and keep ``model.backbone`` and
    ``model.head`` the same as the base model's so its weights load.
-4. Add the ``model.lora`` and ``model.anchor`` blocks below, then run ``litpose train``.
+4. Add the ``model.lora`` and ``training.teacher`` blocks below, with ``training.teacher.model_dir``
+   set to the base model's directory, then run ``litpose train``.
 
 .. note::
 
@@ -102,20 +103,23 @@ To adapt a trained model to a new dataset:
    head-fixed mouse model, the 42 in the corpus keypoint list). Adapting to **new keypoints**
    outside that list is not supported yet. The head's output channels are tied to the base
    model's keypoint list, so a different list does not load the head: Lightning Pose falls
-   back to loading only the backbone weights, the head starts untrained, and the anchor
-   teacher no longer matches. If you would like to adapt to new keypoints, please
+   back to loading only the backbone weights and the head starts untrained. If you would like to adapt to new keypoints, please
    `open an issue <https://github.com/paninski-lab/lightning-pose/issues>`_ in the Lightning
    Pose repository describing your dataset. It is on our list, and requests help us prioritize.
 
-``model.checkpoint`` does two jobs: it supplies the starting weights, and with ``model.anchor``
-it is also loaded as a frozen copy (the teacher). It therefore has to match the model being
-trained exactly in architecture and keypoints.
+``model.checkpoint`` supplies the student's starting weights, so it has to match the model being
+trained in architecture and keypoints. The teacher is separate: ``training.teacher.model_dir``
+is loaded on its own, so the two need not be the same model (see `Distillation`_).
 
 With ``model.lora`` the pretrained backbone weights are frozen and three groups are trained:
 
 * the LoRA adapters, from the first step, at ``model.lora.lr``;
 * the head, from the first step, at ``training.optimizer_params.learning_rate``;
 * nothing else: ``training.unfreezing_step`` has no effect on the frozen backbone.
+
+``model.lora`` is independent of ``training.teacher`` and of ``model.checkpoint``: on its own it
+trains a model whose pretrained backbone (e.g. DINOv3) stays frozen, learning only the adapters
+and a head that starts from scratch.
 
 The two learning rates are independent. The example config uses 5e-4 for the head and 2e-4 for
 the adapters.
@@ -134,21 +138,39 @@ the adapters.
        linear layers (zero-initialised, so training starts from the loaded model). The
        adapters are trained from the first step at ``lr`` (default: the global rate). Saved
        checkpoints contain the adapters and reload with the same block.
-   * - ``model.anchor``
+   * - ``training.teacher``
      - ``null``
-     - ``{weight: 1.0, keypoints: null}``: keep the keypoints the new dataset
-       does not label close to the original model. Adds an MSE between the heatmaps of the
-       model being trained and those of a frozen copy of ``model.checkpoint``, on channels
-       without a label in the frame, restricted to ``keypoints`` if given. Each term is weighted
-       by the frozen model's heatmap peak, so channels it cannot see contribute little. Labeled
-       frames; single-view heatmap models. ``weight`` is relative to the supervised heatmap
-       loss. ``keypoints`` should list the keypoints the base model was trained on: channels
-       outside it are never anchored, and anchoring one the base model never learned would pin
-       it to noise. Leave it unset only if the base model was trained on every channel. Channels
-       the new dataset labels in a frame keep their ordinary supervised loss and are not
-       anchored there. The anchor is always applied to channels with no label and weighted by the
-       peak (as in older configs with ``anchor.mode: unlabeled`` and ``anchor.conf_power: 1``,
-       which are no longer options).
+     - ``{model_dir, weight: 1.0, use_labels: true, keypoints: null, peak_weighted: true}``:
+       supervise the student with a trained model's heatmaps where the labels do not. Each
+       training batch also goes through the teacher (a model directory with ``config.yaml``
+       and weights, loaded on its own and frozen), and the heatmap targets are rewritten
+       before the student sees them: a channel the teacher has (matched to the student's
+       by keypoint name) and the frame does not label takes the teacher's heatmap; every other
+       entry keeps its label. The student and the heatmap loss are unchanged. Channels the
+       frame labels keep their ordinary supervised loss. ``weight`` is relative to labeled
+       entries; ``keypoints`` restricts the teacher to the named keypoints (default: every one
+       the two models share); with ``peak_weighted`` each teacher target is scaled by its
+       heatmap peak (mean 1), so channels the teacher cannot see contribute little.
+       ``use_labels: false`` takes every channel the teacher has from the teacher, ignoring the
+       labels. Validation always uses the labels. Single-view heatmap models; the teacher and
+       student must use the same image size and downsample factor.
+
+Distillation
+============
+
+``training.teacher`` with ``use_labels: false`` trains a student on a teacher's heatmaps instead
+of on labels, for example a ViT-S on the heatmaps of a ViT-B trained on the same corpus. Give
+the student its own backbone and a fresh head (no ``model.checkpoint``), the same dataset and
+keypoints as the teacher, and point ``training.teacher.model_dir`` at the teacher:
+
+.. code-block:: yaml
+
+   training:
+     teacher:
+       model_dir: /path/to/vitb-model
+       use_labels: false
+
+``use_labels: true`` instead is adaptation, as in the fine-tuning example above.
 
 Evaluating on held-out test sets
 ================================
@@ -186,8 +208,10 @@ Complete, working configs for the head-fixed mouse model (ViT-B DINOv3 at 384 px
 
 * ``config_mighty-mouse.yaml``: train the base model on a corpus merged from 14 datasets
   (stratified split, temperature sampling, per-dataset zoom, nonlinear head, unfreeze warm-up).
+* ``config_mighty-mouse_distill.yaml``: train a ViT-S student on the heatmaps of that base model
+  (``training.teacher`` with ``use_labels: false``); see `Distillation`_.
 * ``config_mighty-mouse_finetune.yaml``: fine-tune that model on a new dataset with LoRA and the
-  anchor loss.
+  base model as a teacher.
 
 The fine-tuning example is set up for the ibl dataset. With ``train_prob: 0.95``,
 ``val_prob: 0.05`` and ``rng_seed_data_pt: 0`` its 5,962 labeled frames split into 5,664 for
