@@ -247,6 +247,61 @@ class TestPredictOnVideoFile:
                 )
 
 
+class TestPredictOnImages:
+    """Test the predict_on_images method."""
+
+    def test_predict_on_images_rejects_multiview(self, tmp_path, cfg_multiview):
+        model = Model(tmp_path, ModelConfig(cfg_multiview))
+        with pytest.raises(ValueError, match='single-view'):
+            model.predict_on_images(tmp_path)
+
+    def test_predict_on_images_requires_images(self, tmp_path, cfg):
+        (tmp_path / 'notes.txt').touch()
+        model = Model(tmp_path, ModelConfig(cfg))
+        with pytest.raises(ValueError, match='no images found'):
+            model.predict_on_images(tmp_path)
+        with pytest.raises(ValueError, match='no images found'):
+            model.predict_on_images(tmp_path / 'missing')
+
+    def test_predict_on_images_context_model_needs_frame_numbers(self, tmp_path, cfg):
+        cfg = copy.deepcopy(cfg)
+        cfg.model.model_type = 'heatmap_mhcrnn'
+        for name in ['mouse.png', 'img01.png']:
+            (tmp_path / name).touch()
+        model = Model(tmp_path, ModelConfig(cfg))
+        with pytest.raises(ValueError, match='frame number.*mouse.png'):
+            model.predict_on_images(tmp_path)
+
+    def test_predict_on_images_label_columns(self, tmp_path, cfg):
+        columns = Model(tmp_path, ModelConfig(cfg))._label_columns()
+        names = list(cfg.data.keypoint_names)
+        assert len(columns) == 2 * len(names)
+        assert list(columns[:2]) == [('scorer', names[0], 'x'), ('scorer', names[0], 'y')]
+
+    @pytest.mark.gpu
+    @pytest.mark.parametrize('single_file', [False, True])
+    def test_predict_on_images(self, tmp_path, request, toy_data_dir, single_file):
+        """Images without labels or videos are predicted, one row per image in sorted order."""
+        model = _setup_test_model(tmp_path, request)
+        images = tmp_path / 'images'
+        images.mkdir()
+        for name in ['img10.png', 'img02.png', 'img01.png']:
+            shutil.copy(Path(toy_data_dir) / 'labeled-data' / name, images / name)
+        (images / 'notes.txt').touch()
+        path = images / 'img10.png' if single_file else images
+
+        result = model.predict_on_images(path)
+
+        expected_names = ['img10.png'] if single_file else ['img01.png', 'img02.png', 'img10.png']
+        assert result.predictions.index.tolist() == expected_names
+        assert result.metrics is None
+        assert result.predictions.notna().to_numpy().all()
+        csv_file = model.image_preds_dir() / path.name / 'predictions.csv'
+        saved = pd.read_csv(csv_file, header=[0, 1, 2], index_col=0)
+        assert saved.index.tolist() == expected_names
+        assert [p.name for p in csv_file.parent.iterdir()] == ['predictions.csv']
+
+
 class TestPredictFrame:
     """Test the predict_frame method."""
 
