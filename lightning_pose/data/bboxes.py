@@ -58,8 +58,8 @@ from lightning_pose.data.datatypes import (
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
 
-# a box needs at least this many usable anchor keypoints (a single point has no span); capped by
-# the number of anchors configured
+# a ratio-sized box needs at least this many usable anchor keypoints (a single point has no
+# span); capped by the number of anchors configured. A fixed-size box only needs one (a center).
 MIN_ANCHORS = 2
 
 
@@ -543,10 +543,12 @@ def usable_keypoints_to_bboxes(
 
     A keypoint is usable in a frame if its coordinates are finite and its confidence is at
     least ``confidence_thresh``. Unusable keypoints are ignored for both the centre and the
-    size of the box. A frame with fewer than ``MIN_ANCHORS`` usable keypoints (capped by the
-    number of keypoints given) is invalid: its box is meaningless and the caller must replace
-    it with a fallback. This is the single rule behind both the offline ``create_bbox`` flow
-    and :class:`lightning_pose.pipelines.stages.KeypointBboxStage`, so the two cannot drift.
+    size of the box. With ``crop_ratio``, a frame with fewer than ``MIN_ANCHORS`` usable
+    keypoints (capped by the number of keypoints given) is invalid; with a fixed size, a frame
+    with no usable keypoint is invalid, since the box only needs a center. An invalid frame's
+    box is meaningless and the caller must replace it with a fallback. This is the single rule
+    behind both the offline ``create_bbox`` flow and
+    :class:`lightning_pose.pipelines.stages.KeypointBboxStage`, so the two cannot drift.
 
     No boolean indexing is used, so the computation stays on the device of ``keypoints``
     without synchronizing.
@@ -572,7 +574,9 @@ def usable_keypoints_to_bboxes(
     is_usable = torch.isfinite(keypoints).all(dim=2)  # (frames, keypoints)
     if confidence_thresh > 0:
         is_usable = is_usable & (confidence >= confidence_thresh)
-    is_valid = is_usable.sum(dim=1) >= min(MIN_ANCHORS, keypoints.shape[1])  # (frames,)
+    # a fixed-size box only needs a center, so one anchor is enough
+    min_anchors = MIN_ANCHORS if crop_ratio is not None else 1
+    is_valid = is_usable.sum(dim=1) >= min(min_anchors, keypoints.shape[1])  # (frames,)
 
     # invalid frames get dummy zero keypoints and an all-True mask so every frame has a box
     bboxes = keypoints_to_bboxes(

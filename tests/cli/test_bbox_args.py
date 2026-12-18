@@ -4,7 +4,24 @@ import argparse
 
 import pytest
 
-from lightning_pose.cli.bbox_args import add_bbox_sizing_args, resolve_bbox_sizing
+from lightning_pose.cli.bbox_args import (
+    add_bbox_sizing_args,
+    confidence_thresh_type,
+    resolve_bbox_sizing,
+)
+
+
+class TestConfidenceThreshType:
+    """Test the function confidence_thresh_type."""
+
+    @pytest.mark.parametrize('value, expected', [('0', 0.0), ('0.5', 0.5), ('1', 1.0)])
+    def test_accepts_values_in_unit_interval(self, value, expected):
+        assert confidence_thresh_type(value) == expected
+
+    @pytest.mark.parametrize('value', ['50', '-0.1', '1.01', 'abc'])
+    def test_rejects_other_values(self, value):
+        with pytest.raises(argparse.ArgumentTypeError):
+            confidence_thresh_type(value)
 
 
 class TestAddBboxSizingArgs:

@@ -43,6 +43,15 @@ class TestCreateBboxParser:
         )
         assert args.confidence_thresh == 0.5
 
+    @pytest.mark.parametrize('value', ['50', '-1'])
+    def test_confidence_thresh_out_of_range_exits(self, parser, tmp_path, value):
+        model_dir = tmp_path / 'model'
+        model_dir.mkdir()
+        with pytest.raises(SystemExit):
+            parser.parse_args(
+                ['create_bbox', str(model_dir), 'video.mp4', '--confidence_thresh', value]
+            )
+
     def test_missing_model_dir_exits(self, parser, tmp_path):
         with pytest.raises(SystemExit):
             parser.parse_args(

@@ -880,6 +880,27 @@ class TestUsableKeypointsToBboxes:
         )
         assert is_valid.tolist() == [True, False, True]
 
+    def test_fixed_size_needs_only_one_usable_anchor(self):
+        kp = self._kp()
+        conf = torch.ones(3, 3)
+        conf[1, :2] = 0.1  # frame 1 has one usable anchor, frame 2 has none
+        conf[2, :] = 0.1
+        out, is_valid = usable_keypoints_to_bboxes(
+            kp, conf, crop_height=20, crop_width=20, confidence_thresh=0.5,
+        )
+        assert is_valid.tolist() == [True, True, False]
+        # frame 1 is centered on its only usable anchor at (100, 100)
+        assert out[1].tolist() == [90, 90, 20, 20]
+
+    def test_crop_ratio_still_needs_two_usable_anchors(self):
+        kp = self._kp()
+        conf = torch.ones(3, 3)
+        conf[1, :2] = 0.1
+        _, is_valid = usable_keypoints_to_bboxes(
+            kp, conf, crop_ratio=1.0, confidence_thresh=0.5,
+        )
+        assert is_valid.tolist() == [True, False, True]
+
     def test_single_anchor_is_valid_when_only_one_is_configured(self):
         kp = self._kp()[:, :1]
         _, is_valid = usable_keypoints_to_bboxes(kp, torch.ones(3, 1), crop_ratio=2.0)

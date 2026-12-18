@@ -171,6 +171,56 @@ class TestComputeBboxDfConfidence:
         np.testing.assert_array_equal(bbox_df.to_numpy(), expected)
 
 
+class TestGenerateBboxVideoFallback:
+    """Test generate_bbox on a real video against KeypointBboxStage."""
+
+    def test_matches_keypoint_bbox_stage_with_invalid_frames(self, tmp_path):
+        """Fallback boxes match the stage, with invalid frames at the start and middle."""
+        import torch
+
+        from lightning_pose.pipelines.stages import KeypointBboxStage
+
+        height, width, n_frames = 48, 64, 8
+        video = tmp_path / 'v.mp4'
+        writer = cv2.VideoWriter(
+            str(video), cv2.VideoWriter_fourcc(*'mp4v'), 10, (width, height),
+        )
+        for _ in range(n_frames):
+            writer.write(np.zeros((height, width, 3), dtype=np.uint8))
+        writer.release()
+
+        rng = np.random.default_rng(0)
+        xy = rng.uniform(10, 40, size=(n_frames, 2, 2))  # frames, keypoints, xy
+        conf = np.full((n_frames, 2), 0.9)
+        conf[[0, 1, 4], 1] = 0.1  # second anchor unusable in frames 0, 1 and 4
+        columns = pd.MultiIndex.from_tuples(
+            [('s', k, c) for k in ('a', 'b') for c in ('x', 'y', 'likelihood')],
+            names=['scorer', 'bodyparts', 'coords'],
+        )
+        data = np.concatenate([xy, conf[:, :, None]], axis=2).reshape(n_frames, -1)
+        preds_file = tmp_path / 'predictions.csv'
+        pd.DataFrame(data, columns=columns).to_csv(preds_file)
+
+        thresh = 0.5
+        out_file = tmp_path / 'bbox.csv'
+        generate_bbox(
+            input_preds_file=preds_file,
+            detector_cfg=OmegaConf.create({'crop_ratio': 1.5, 'anchor_keypoints': ['a', 'b']}),
+            output_bbox_file=out_file,
+            confidence_thresh=thresh,
+            video_file=video,
+        )
+        got = pd.read_csv(out_file, index_col=0).to_numpy()
+
+        stage = KeypointBboxStage(['a', 'b'], crop_ratio=1.5, confidence_thresh=thresh)
+        expected = stage(
+            torch.from_numpy(xy), torch.from_numpy(conf), height, width,
+        ).numpy()
+        np.testing.assert_array_equal(got, expected)
+        assert got[0].tolist() == [0, 0, height, width]  # leading invalid frame: full frame
+        assert got[4].tolist() == got[3].tolist()  # middle invalid frame: previous box
+
+
 class TestFillInvalidBboxes:
     """Test the _fill_invalid_bboxes function."""
 
@@ -202,6 +252,15 @@ class TestFillInvalidBboxes:
         assert out.loc['a.png'].tolist() == [0, 0, 30, 40]
         assert out.loc['c.png'].tolist() == [0, 0, 50, 60]
         assert out.loc['b.png'].tolist() == [1, 2, 10, 10]
+
+    def test_labeled_frames_warning_lists_image_paths(self, bbox_df, tmp_path, caplog):
+        """The warning names the images that got a full-frame box."""
+        for name in ('a.png', 'c.png'):
+            Image.fromarray(np.zeros((30, 40, 3), dtype=np.uint8)).save(tmp_path / name)
+        with caplog.at_level('WARNING'):
+            _fill_invalid_bboxes(bbox_df, data_dir=tmp_path)
+        assert 'a.png' in caplog.text and 'c.png' in caplog.text
+        assert 'b.png' not in caplog.text
 
     def test_video_frames_reuse_previous_box(self, bbox_df, tmp_path):
         """Invalid video frames reuse the previous box; leading ones get the full frame."""

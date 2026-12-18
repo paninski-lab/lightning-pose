@@ -173,13 +173,17 @@ def _fill_invalid_bboxes(
             f"using the previous frame's box (full frame if there is none)"
         )
     elif data_dir is not None:
-        for idx in bbox_df.index[is_invalid]:
+        idx_invalid = list(bbox_df.index[is_invalid])
+        for idx in idx_invalid:
             with Image.open(data_dir / str(idx)) as img:
                 width, height = img.size
             bbox_df.loc[idx] = [0, 0, height, width]
+        # full-frame boxes can be far larger than typical crops, so name the affected images
+        paths_str = "\n".join(f"  {idx}" for idx in idx_invalid)
         logger.warning(
             f"{num_invalid}/{len(bbox_df)} labeled frames have too few usable anchor keypoints; "
-            f"using the full frame"
+            f"using the full frame, which may be much larger than typical crops. Check or "
+            f"drop these frames:\n{paths_str}"
         )
     else:
         raise ValueError(
@@ -387,10 +391,10 @@ def generate_bbox(
     """Compute bounding boxes from model predictions and save to a CSV file.
 
     Anchor keypoints with non-finite coordinates or likelihood below ``confidence_thresh`` are
-    ignored. Frames left with fewer than two usable anchors get a fallback box, which depends
-    on the kind of input: the previous frame's box for a video (``video_file``), the full
-    frame for labeled frames (``data_dir``). One of the two is only needed if such frames
-    occur.
+    ignored. Frames left with too few usable anchors (fewer than two for ``crop_ratio``, none
+    for a fixed size) get a fallback box, which depends on the kind of input: the previous
+    frame's box for a video (``video_file``), the full frame for labeled frames (``data_dir``).
+    One of the two is only needed if such frames occur.
 
     Args:
         input_preds_file: path to the predictions CSV produced by ``litpose predict``.

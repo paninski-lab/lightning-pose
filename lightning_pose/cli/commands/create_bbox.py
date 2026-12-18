@@ -10,7 +10,11 @@ from typing import TYPE_CHECKING, Any
 from omegaconf import OmegaConf
 
 from lightning_pose.cli import types
-from lightning_pose.cli.bbox_args import add_bbox_sizing_args, resolve_bbox_sizing
+from lightning_pose.cli.bbox_args import (
+    add_bbox_sizing_args,
+    confidence_thresh_type,
+    resolve_bbox_sizing,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +62,9 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
             By default every finite anchor keypoint is used, however low its confidence.  With
             ``--confidence_thresh``, anchors below the threshold are ignored, exactly as with
             ``litpose predict --detector_confidence_thresh``, so training crops match the crops
-            used at inference.  A frame left with fewer than 2 usable anchors gets the previous
-            frame's box (videos) or the full frame (labeled frames).
+            used at inference.  A frame left with too few usable anchors (fewer than 2 with
+            --crop_ratio, none with --crop_size) gets the previous frame's box (videos) or the
+            full frame (labeled frames).
 
             For an end-to-end usage example, see the user guide:
             {_doc_link}.
@@ -88,12 +93,14 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
     add_bbox_sizing_args(parser)
     parser.add_argument(
         '--confidence_thresh',
-        type=float,
+        type=confidence_thresh_type,
         default=0.0,
         help=(
             'ignore anchor keypoints whose detector confidence is below this value when'
-            ' computing the box; a frame left with fewer than 2 anchors gets the previous'
-            " frame's box (videos) or the full frame (labeled frames). Default: 0, which uses"
+            ' computing the box; a frame left with too few anchors (fewer than 2 with'
+            ' --crop_ratio, none with --crop_size) gets the previous'
+            " frame's box (videos) or the full frame (labeled frames). Must be in [0, 1]."
+            " Default: 0, which uses"
             ' every anchor keypoint regardless of confidence.'
         ),
     )

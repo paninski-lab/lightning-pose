@@ -17,6 +17,27 @@ class BboxSizing(TypedDict, total=False):
     crop_width: int
 
 
+def confidence_thresh_type(value: str) -> float:
+    """Parse a detector confidence threshold for argparse, requiring a value in [0, 1].
+
+    Args:
+        value: command-line string.
+
+    Returns:
+        The threshold as a float.
+
+    Raises:
+        argparse.ArgumentTypeError: if ``value`` is not a number in [0, 1].
+    """
+    try:
+        thresh = float(value)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError(f'invalid float value: {value!r}') from err
+    if not 0.0 <= thresh <= 1.0:
+        raise argparse.ArgumentTypeError(f'confidence threshold must be in [0, 1], got {value}')
+    return thresh
+
+
 def add_bbox_sizing_args(parser: argparse.ArgumentParser | Any) -> None:
     """Add ``--crop_ratio``, ``--crop_size`` and ``--anchor_keypoints`` to a parser or group.
 

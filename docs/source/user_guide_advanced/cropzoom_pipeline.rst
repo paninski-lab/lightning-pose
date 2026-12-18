@@ -114,7 +114,8 @@ value; the box is then centred on and sized from the remaining ones:
 
     litpose create_bbox $MODEL_DIR/$DETECTOR_MODEL data/videos/test_vid.mp4 --confidence_thresh 0.5
 
-A frame left with fewer than 2 usable anchor keypoints gets a fallback box: the previous
+A frame left with too few usable anchor keypoints (fewer than 2 with ``--crop_ratio``, none
+with ``--crop_size``, since a fixed-size box only needs a center) gets a fallback box: the previous
 frame's box for videos (the full frame if there is no previous box), and the full frame for
 labeled frames, since these are not consecutive. A warning reports how many frames this
 affected. Keypoints with non-finite positions are always ignored.
@@ -240,8 +241,9 @@ Prediction on videos
         To treat low-confidence keypoints as missing (for example, a beak that is hidden when
         the bird faces away from the camera), set ``--detector_confidence_thresh``. Anchor
         keypoints below the threshold are then dropped, and the box is centred on and sized
-        from the remaining ones. A frame left with fewer than 2 usable anchor keypoints
-        reuses the previous frame's box (the full frame, if there is no previous box).
+        from the remaining ones. A frame left with too few usable anchor keypoints (fewer than 2 with
+        ``--crop_ratio``, none with ``--crop_size``) reuses the previous frame's box (the full
+        frame, if there is no previous box).
       - Full-resolution frames are held in memory while they are cropped, and both models
         are loaded at once. If inference runs out of GPU memory, lower ``--batch_size``
         (default 16 for this command).

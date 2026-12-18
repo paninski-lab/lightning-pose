@@ -100,8 +100,9 @@ class CropZoomPipeline(Pipeline):
             crop_height: fixed box height; given together with ``crop_width``.
             crop_width: fixed box width; given together with ``crop_height``.
             confidence_thresh: anchor keypoints with detector confidence below this are dropped
-                from the box computation; frames left with fewer than 2 anchors reuse the
-                previous box. The default of 0 keeps every anchor, as ``create_bbox`` does.
+                from the box computation; frames left with too few anchors (fewer than 2
+                for ``crop_ratio``, none for a fixed size) reuse the previous box. The
+                default of 0 keeps every anchor, as ``create_bbox`` does.
             precision: inference precision applied to both models.
 
         Returns:
