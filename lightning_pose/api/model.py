@@ -585,11 +585,11 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             # implies a heatmap MHCRNN tracker, whose loss inputs always include confidences.
             conf_sf = result["confidences"][:n]  # type: ignore[typeddict-item]
             conf_mf = result["confidences"][n:]  # type: ignore[typeddict-item]
-            # Merge: pick higher-confidence prediction per keypoint
+            # Merge: pick higher-confidence prediction per keypoint. torch.where rather than
+            # assignment, since these are inference-mode tensors that cannot be updated in place
             mf_better = conf_mf > conf_sf
-            kp_sf[mf_better] = kp_mf[mf_better]
-            conf_merged = conf_sf.clone()
-            conf_merged[mf_better] = conf_mf[mf_better]
+            kp_sf = torch.where(mf_better.unsqueeze(-1), kp_mf, kp_sf)
+            conf_merged = torch.where(mf_better, conf_mf, conf_sf)
             kp = kp_sf[0].float().cpu().numpy().astype(np.float32)
             conf = conf_merged[0].float().cpu().numpy().astype(np.float32)
         elif has_confidence:
