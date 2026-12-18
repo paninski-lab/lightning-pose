@@ -183,7 +183,7 @@ class TestGenerateBboxVideoFallback:
         height, width, n_frames = 48, 64, 8
         video = tmp_path / 'v.mp4'
         writer = cv2.VideoWriter(
-            str(video), cv2.VideoWriter_fourcc(*'mp4v'), 10, (width, height),
+            str(video), cv2.VideoWriter.fourcc(*'mp4v'), 10, (width, height),
         )
         for _ in range(n_frames):
             writer.write(np.zeros((height, width, 3), dtype=np.uint8))
