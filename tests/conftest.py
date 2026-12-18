@@ -32,7 +32,7 @@ from lightning_pose.data.datasets import (
     HeatmapDataset,
     MultiviewHeatmapDataset,
 )
-from lightning_pose.io.video import get_videos_in_dir
+from lightning_pose.io.videos import get_videos_in_dir
 from lightning_pose.losses import get_loss_factories
 from lightning_pose.models import get_model
 from lightning_pose.utils.device import get_accelerator

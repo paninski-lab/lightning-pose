@@ -405,7 +405,7 @@ def _predict_cropzoom(args: argparse.Namespace) -> None:
         ValueError: if the bbox sizing options are invalid.
     """
     # delay these imports because they're slow
-    from lightning_pose.io.video import is_video_file, list_video_files, prediction_csv_name
+    from lightning_pose.io.videos import is_video_file, list_video_files, prediction_csv_name
     from lightning_pose.pipelines import CropZoomPipeline
 
     sizing, anchor_keypoints = resolve_bbox_sizing(
@@ -475,7 +475,7 @@ def _predict_multi_type(
     # delay these imports because they're slow
     from lightning_pose.io.images import is_image_file, list_image_files
     from lightning_pose.io.paths import BBOX_CSV_NAME, PREDICTIONS_CSV_NAME
-    from lightning_pose.io.video import (
+    from lightning_pose.io.videos import (
         bbox_csv_name,
         is_video_file,
         list_video_files,
@@ -582,7 +582,7 @@ def _predict_multi_type_multi_view(
             video. When provided, each view is cropped to its bboxes before inference.
     """
     # delay this import because it's slow
-    from lightning_pose.io.video import (
+    from lightning_pose.io.videos import (
         bbox_csv_name,
         extract_session_name_from_video,
         group_videos_by_session,

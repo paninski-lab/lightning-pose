@@ -11,7 +11,7 @@ from omegaconf import DictConfig, ListConfig, OmegaConf, open_dict
 
 from lightning_pose.data.datasets import has_calibration_files
 from lightning_pose.io.paths import return_absolute_path
-from lightning_pose.io.video import (
+from lightning_pose.io.videos import (
     group_videos_by_session,
     list_video_files,
     normalize_video_paths,

@@ -106,7 +106,7 @@ def handle(args: argparse.Namespace) -> None:
     import lightning_pose.utils.cropzoom as cz  # noqa: F811
     from lightning_pose.api import Model  # noqa: F811
     from lightning_pose.io.paths import BBOX_CSV_NAME
-    from lightning_pose.io.video import bbox_csv_name, is_video_file, list_video_files
+    from lightning_pose.io.videos import bbox_csv_name, is_video_file, list_video_files
 
     model_dir = args.model_dir
     model = Model.from_dir(model_dir)

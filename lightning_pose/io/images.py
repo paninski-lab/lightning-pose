@@ -1,6 +1,6 @@
 """Image file discovery.
 
-The image counterpart of :mod:`lightning_pose.io.video`: :func:`is_image_file` and
+The image counterpart of :mod:`lightning_pose.io.videos`: :func:`is_image_file` and
 :func:`list_image_files` are the shared definition of "an image file" and the one place
 directories are scanned for images; accepted formats are :data:`IMAGE_SUFFIXES`.
 """

@@ -9,5 +9,5 @@ lightning\_pose.io
 .. automodapi:: lightning_pose.io.paths
    :no-inheritance-diagram:
 
-.. automodapi:: lightning_pose.io.video
+.. automodapi:: lightning_pose.io.videos
    :no-inheritance-diagram:

@@ -27,7 +27,7 @@ from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.data.datatypes import MultiviewPredictionResult, PredictionResult
 from lightning_pose.io.images import IMAGE_SUFFIXES, list_image_files
 from lightning_pose.io.paths import PREDICTIONS_CSV_NAME
-from lightning_pose.io.video import (
+from lightning_pose.io.videos import (
     labeled_video_name,
     match_videos_to_views,
     prediction_csv_name,

@@ -552,7 +552,7 @@ hand-duplicating a parallel tuple of strings.
 
 ### Path, label and video-file handling (`lightning_pose/io/`)
 
-Shared path/file helpers live in the `io/` package, split by concern (`paths.py`, `labels.py`, `video.py`). Use them instead of hand-rolling
+Shared path/file helpers live in the `io/` package, split by concern (`paths.py`, `labels.py`, `videos.py`). Use them instead of hand-rolling
 `iterdir()`/`glob()`/suffix checks or `os.path` logic at call sites.
 
 **`io/paths.py`** — general paths:
@@ -580,7 +580,7 @@ backbone_config=get_backbone_config(arch))`, upload the directory, add the name 
 backbone config matters: DINOv3 is gated on the Hub, and with `backbone_config.json` next to the
 weights the model builds without that download.
 
-**`io/images.py`** — the image counterpart of `io/video.py`: `IMAGE_SUFFIXES` (`.png`, `.jpg`,
+**`io/images.py`** — the image counterpart of `io/videos.py`: `IMAGE_SUFFIXES` (`.png`, `.jpg`,
 `.jpeg`, case-insensitive) via `is_image_file` / `list_image_files`, the one place directories
 are scanned for images. `Model.predict_on_images` (single-view only) predicts on a file or
 directory of images with no labels by writing a temporary all-NaN label CSV and going through
@@ -590,7 +590,7 @@ names that directory, for both the method and the CLI's `--skip_existing` check)
 need a frame number in every filename (neighbors are found by it; missing ones fall back to the
 image itself). No labeled images are written for raw images.
 
-**`io/video.py`** — everything about finding and validating videos. The module docstring
+**`io/videos.py`** — everything about finding and validating videos. The module docstring
 groups the functions; the rules that matter when adding code:
 - **One definition of "a video file"**: `VIDEO_SUFFIXES` (currently `.mp4` only, compared
   case-insensitively) via `is_video_file` / `list_video_files`. Widening supported formats should
@@ -616,7 +616,7 @@ groups the functions; the rules that matter when adding code:
 - **Output filename conventions live in one place**, so writers and `--skip_existing` checks
   cannot drift: per-video outputs are `prediction_csv_name(video)` (`<stem>.csv`),
   `bbox_csv_name(video)` (`<stem>_bbox.csv`, suffix `BBOX_CSV_SUFFIX`) and
-  `labeled_video_name(video)` (`<stem>_labeled.mp4`) in `io/video.py`; per-label-CSV outputs are
+  `labeled_video_name(video)` (`<stem>_labeled.mp4`) in `io/videos.py`; per-label-CSV outputs are
   `PREDICTIONS_CSV_NAME` and `BBOX_CSV_NAME` in `io/paths.py`. Never build these names with f-strings
   at a call site.
 - `data/video/utils.py::require_video_files` is the reader-side check that every path is an

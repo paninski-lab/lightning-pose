@@ -1,6 +1,6 @@
 """Path handling: resolving data and label paths, and the names of output files.
 
-Video-specific helpers live in :mod:`lightning_pose.io.video`.
+Video-specific helpers live in :mod:`lightning_pose.io.videos`.
 """
 
 from __future__ import annotations  # python 3.8 compatibility for sphinx
@@ -89,8 +89,8 @@ def return_absolute_data_paths(
         Tuple[str, str | None]: absolute paths to data and video folders. The video path is
         ``None`` if ``data.video_dir`` is unset; otherwise it is resolved but not validated,
         since it does not need to exist for purely supervised models; use
-        :func:`~lightning_pose.io.video.has_videos` or
-        :func:`~lightning_pose.io.video.require_videos` to check it.
+        :func:`~lightning_pose.io.videos.has_videos` or
+        :func:`~lightning_pose.io.videos.require_videos` to check it.
 
     """
     data_dir = return_absolute_path(data_cfg.data_dir, n_dirs_back=n_dirs_back)

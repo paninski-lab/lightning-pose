@@ -25,7 +25,7 @@ from omegaconf import DictConfig, OmegaConf
 from PIL import Image
 
 from lightning_pose.io.labels import parse_label_csv
-from lightning_pose.io.video import has_videos as _has_videos
+from lightning_pose.io.videos import has_videos as _has_videos
 from lightning_pose.utils.device import missing_semi_supervised_requirement
 
 logger = logging.getLogger(__name__)

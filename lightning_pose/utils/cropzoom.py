@@ -19,7 +19,7 @@ from lightning_pose.data.bboxes import usable_keypoints_to_bboxes
 from lightning_pose.data.utils import count_frames
 from lightning_pose.io.labels import fix_empty_first_row
 from lightning_pose.io.paths import get_context_img_paths
-from lightning_pose.io.video import BBOX_CSV_SUFFIX
+from lightning_pose.io.videos import BBOX_CSV_SUFFIX
 
 logger = logging.getLogger(__name__)
 
