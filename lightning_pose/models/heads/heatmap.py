@@ -84,8 +84,8 @@ def initialize_upsampling_layers(layers: nn.Sequential) -> None:
 
 
 def upsample(
-    inputs: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-) -> Float[torch.Tensor, "batch num_keypoints two_x_heatmap_height two_x_heatmap_width"]:
+    inputs: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+) -> Float[torch.Tensor, 'batch num_keypoints two_x_heatmap_height two_x_heatmap_width']:
     """Upsample batch of heatmaps by a factor of two using interpolation (no learned weights).
 
     This is a copy of kornia's pyrup function but with better defaults.
@@ -94,17 +94,17 @@ def upsample(
     _, _, height, width = inputs.shape
     # align_corners=False is important!! otherwise the offsets below don't hold
     inputs_up = nn.functional.interpolate(
-        inputs, size=(height * 2, width * 2), mode="bicubic", align_corners=False,
+        inputs, size=(height * 2, width * 2), mode='bicubic', align_corners=False,
     )
-    inputs_up = filter2d(inputs_up, kernel, border_type="constant")
+    inputs_up = filter2d(inputs_up, kernel, border_type='constant')
     return inputs_up
 
 
 def run_subpixelmaxima(
-    heatmaps: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
+    heatmaps: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
     downsample_factor: int,
     temperature: torch.Tensor,
-) -> tuple[Float[torch.Tensor, "batch num_targets"], Float[torch.Tensor, "batch num_keypoints"]]:
+) -> tuple[Float[torch.Tensor, 'batch num_targets'], Float[torch.Tensor, 'batch num_keypoints']]:
     """Use soft argmax on heatmaps.
 
     Args:
@@ -206,8 +206,8 @@ class HeatmapHead(nn.Module):
 
     def forward(
         self,
-        features: Float[torch.Tensor, "batch features features_height features_width"],
-    ) -> Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]:
+        features: Float[torch.Tensor, 'batch features features_height features_width'],
+    ) -> Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width']:
         """Upsample representations and normalize to get final heatmaps."""
         heatmaps = self.upsampling_layers(features)
         if self.final_softmax:
@@ -217,7 +217,7 @@ class HeatmapHead(nn.Module):
 
     def run_subpixelmaxima(
         self,
-        heatmaps: Float[torch.Tensor, "batch num_keypoints height width"],
+        heatmaps: Float[torch.Tensor, 'batch num_keypoints height width'],
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Apply soft argmax to heatmaps to obtain subpixel keypoint predictions.
 

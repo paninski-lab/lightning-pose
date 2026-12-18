@@ -60,10 +60,10 @@ def test_clean_any_nans():
     from lightning_pose.data.utils import clean_any_nans
 
     a = torch.randn(10, 7)
-    a[0, 1] = float("nan")
-    a[0, 3] = float("nan")
-    a[3, 4] = float("nan")
-    a[5, 6] = float("nan")
+    a[0, 1] = float('nan')
+    a[0, 3] = float('nan')
+    a[3, 4] = float('nan')
+    a[5, 6] = float('nan')
 
     # remove samples (defined as columns) that have nan values
     b = clean_any_nans(a, dim=0)

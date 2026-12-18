@@ -36,6 +36,6 @@ from lightning_pose.losses.factory import get_loss_classes, get_loss_factories
 
 # to ignore imports for sphinx-autoapidoc
 __all__ = [
-    "get_loss_classes",
-    "get_loss_factories",
+    'get_loss_classes',
+    'get_loss_factories',
 ]

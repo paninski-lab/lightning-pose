@@ -18,7 +18,7 @@ class VisionEncoderSam(nn.Module):
 
     def __init__(
         self,
-        model_name: str = "facebook/sam-vit-base",
+        model_name: str = 'facebook/sam-vit-base',
         finetune_img_size: int = 1024,
         img_size: int = 1024,
     ) -> None:
@@ -71,7 +71,7 @@ class VisionEncoderSam(nn.Module):
 
         # Disable relative positional encoding in SAM
         for layer in self.vision_encoder.layers:
-            if hasattr(layer.attn, "use_rel_pos"):
+            if hasattr(layer.attn, 'use_rel_pos'):
                 layer.attn.use_rel_pos = False  # type: ignore[arg-type]
 
     def _bypass_size_check(self) -> None:
@@ -84,8 +84,8 @@ class VisionEncoderSam(nn.Module):
             # Only check channel dimension
             if num_channels != self.vision_encoder.patch_embed.num_channels:
                 raise ValueError(
-                    "Make sure that the channel dimension of the pixel values match with the one "
-                    "set in the configuration."
+                    'Make sure that the channel dimension of the pixel values match with the one '
+                    'set in the configuration.'
                 )
 
             # Skip size check entirely - just do the convolution

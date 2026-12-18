@@ -42,8 +42,8 @@ _CONTEXT_SEQUENCE_LENGTH = 5
 # buffers at whatever precision the exported file actually expects, rather than
 # assuming fp32 -- an fp16 export takes fp16 input.
 _ORT_TYPE_TO_NUMPY: dict[str, Any] = {
-    "tensor(float)": np.float32,
-    "tensor(float16)": np.float16,
+    'tensor(float)': np.float32,
+    'tensor(float16)': np.float16,
 }
 
 # Batch size of the dummy input traced for export. Must be larger than 1: torch's exporter bakes a
@@ -51,7 +51,7 @@ _ORT_TYPE_TO_NUMPY: dict[str, Any] = {
 _EXPORT_BATCH_SIZE = 2
 
 # Optional packages that torch.onnx.export may import.
-_ONNX_EXPORT_PACKAGES = ("onnx", "onnxscript")
+_ONNX_EXPORT_PACKAGES = ('onnx', 'onnxscript')
 
 
 # torch.compile's inductor backend emits Triton kernels, which need Volta or newer.
@@ -76,11 +76,11 @@ def _check_torch_compile_supported() -> None:
     if capability >= _TORCH_COMPILE_MIN_CUDA_CAPABILITY:
         return
     raise RuntimeError(
-        f"torch.compile() requires a GPU of CUDA compute capability "
-        f"{_TORCH_COMPILE_MIN_CUDA_CAPABILITY[0]}.{_TORCH_COMPILE_MIN_CUDA_CAPABILITY[1]} "
-        f"or higher, but {torch.cuda.get_device_name()} has capability "
-        f"{capability[0]}.{capability[1]}. Run without compilation (omit --compile, or "
-        f"do not call Model.compile()) to use this GPU."
+        f'torch.compile() requires a GPU of CUDA compute capability '
+        f'{_TORCH_COMPILE_MIN_CUDA_CAPABILITY[0]}.{_TORCH_COMPILE_MIN_CUDA_CAPABILITY[1]} '
+        f'or higher, but {torch.cuda.get_device_name()} has capability '
+        f'{capability[0]}.{capability[1]}. Run without compilation (omit --compile, or '
+        f'do not call Model.compile()) to use this GPU.'
     )
 
 
@@ -270,7 +270,7 @@ def _build_onnx_forward(session: Any) -> Any:
     input_np_dtype = _ORT_TYPE_TO_NUMPY[input_meta.type]
     input_torch_dtype = torch.from_numpy(np.empty(0, dtype=input_np_dtype)).dtype
     cuda_available = (
-        "CUDAExecutionProvider" in providers or "TensorrtExecutionProvider" in providers
+        'CUDAExecutionProvider' in providers or 'TensorrtExecutionProvider' in providers
     )
 
     def onnx_forward(images: torch.Tensor) -> torch.Tensor:
@@ -280,14 +280,14 @@ def _build_onnx_forward(session: Any) -> Any:
             device_id = images.device.index or 0
             io_binding.bind_input(
                 name=input_name,
-                device_type="cuda",
+                device_type='cuda',
                 device_id=device_id,
                 element_type=input_np_dtype,
                 shape=tuple(images.shape),
                 buffer_ptr=images.data_ptr(),
             )
             io_binding.bind_output(
-                name=output_name, device_type="cuda", device_id=device_id
+                name=output_name, device_type='cuda', device_id=device_id
             )
             session.run_with_iobinding(io_binding)
             output = io_binding.copy_outputs_to_cpu()[0]
@@ -330,7 +330,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             >>> model.compile()
             >>> result = model.predict_on_video_file("path/to/video.mp4")
         """
-        if self._runtime != "eager":
+        if self._runtime != 'eager':
             raise RuntimeError(
                 f"compile() is only supported for runtime='eager', but this model was "
                 f"loaded with runtime='{self._runtime}'. torch.compile() has no effect "
@@ -358,7 +358,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             ckpt_file = ckpt_utils.resolve(self.model_dir, self.cfg.model.model_name)
             if ckpt_file is None:
                 raise FileNotFoundError(
-                    "Checkpoint file not found, have you trained for enough epochs?"
+                    'Checkpoint file not found, have you trained for enough epochs?'
                 )
             self.model = load_model_from_checkpoint(
                 cfg=self.cfg,
@@ -381,22 +381,22 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         stem = self._ckpt_stem()
         export_dir = self.exports_onnx_dir()
         pattern = (
-            f"{stem}_{onnx_precision}.onnx"
+            f'{stem}_{onnx_precision}.onnx'
             if onnx_precision is not None
-            else f"{stem}_*.onnx"
+            else f'{stem}_*.onnx'
         )
         candidates = sorted(export_dir.glob(pattern))
         if len(candidates) == 0:
             raise FileNotFoundError(
                 f"No ONNX export found for checkpoint '{stem}'"
-                + (f" with onnx_precision='{onnx_precision}'" if onnx_precision else "")
+                + (f" with onnx_precision='{onnx_precision}'" if onnx_precision else '')
                 + f" in {export_dir}. Run model.export('onnx') first."
             )
         if len(candidates) > 1:
             found = [c.name for c in candidates]
             raise ValueError(
-                f"Multiple ONNX exports found: {found}. "
-                "Pass onnx_precision= to disambiguate."
+                f'Multiple ONNX exports found: {found}. '
+                'Pass onnx_precision= to disambiguate.'
             )
         return candidates[0]
 
@@ -445,8 +445,8 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         session = ort.InferenceSession(
             str(onnx_path),
             providers=[
-                ("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested"}),
-                "CPUExecutionProvider",
+                ('CUDAExecutionProvider', {'arena_extend_strategy': 'kSameAsRequested'}),
+                'CPUExecutionProvider',
             ],
         )
 
@@ -456,18 +456,18 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         # on CPU instead, which "works" but is drastically slower with no
         # indication why. Fail loudly here instead.
         providers = session.get_providers()
-        if torch.cuda.is_available() and "CUDAExecutionProvider" not in providers:
+        if torch.cuda.is_available() and 'CUDAExecutionProvider' not in providers:
             raise RuntimeError(
-                "ONNX Runtime failed to load CUDAExecutionProvider even though a CUDA "
-                "device is available -- inference would silently run on CPU instead, "
-                "which works but is drastically slower with no indication why. This is "
-                "usually a CUDA major version mismatch between onnxruntime-gpu and your "
-                "installed PyTorch: onnxruntime-gpu wheels are built against a specific "
-                "CUDA version and do not adapt to the one you have. Check yours with "
-                "`python -c \"import torch; print(torch.version.cuda)\"` and reinstall "
-                "the matching build -- see "
-                "https://lightning-pose.readthedocs.io/en/latest/source/"
-                "user_guide_advanced/increasing_inference_speed.html#onnx-installation"
+                'ONNX Runtime failed to load CUDAExecutionProvider even though a CUDA '
+                'device is available -- inference would silently run on CPU instead, '
+                'which works but is drastically slower with no indication why. This is '
+                'usually a CUDA major version mismatch between onnxruntime-gpu and your '
+                'installed PyTorch: onnxruntime-gpu wheels are built against a specific '
+                'CUDA version and do not adapt to the one you have. Check yours with '
+                '`python -c "import torch; print(torch.version.cuda)"` and reinstall '
+                'the matching build -- see '
+                'https://lightning-pose.readthedocs.io/en/latest/source/'
+                'user_guide_advanced/increasing_inference_speed.html#onnx-installation'
             )
 
         self.model.forward = _build_onnx_forward(session)  # type: ignore[method-assign]
@@ -476,8 +476,8 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         # any inference path once forward() is replaced above (only from
         # get_parameters(), which is training-only). Without this, the eager
         # weights and the ONNX Runtime session are both resident on GPU at once.
-        self.model.backbone.to("cpu")
-        self._runtime = "onnx"
+        self.model.backbone.to('cpu')
+        self._runtime = 'onnx'
         logger.info(f'loaded ONNX runtime session from {onnx_path}')
 
     def _find_trt_cache(self, onnx_precision: _OnnxPrecision | None) -> Path:
@@ -491,19 +491,19 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         """
         stem = self._ckpt_stem()
         trt_dir = self.exports_trt_dir()
-        pattern = f"{stem}_{onnx_precision}" if onnx_precision is not None else f"{stem}_*"
+        pattern = f'{stem}_{onnx_precision}' if onnx_precision is not None else f'{stem}_*'
         candidates = sorted(p for p in trt_dir.glob(pattern) if p.is_dir())
         if len(candidates) == 0:
             raise FileNotFoundError(
                 f"No TensorRT export found for checkpoint '{stem}'"
-                + (f" with onnx_precision='{onnx_precision}'" if onnx_precision else "")
+                + (f" with onnx_precision='{onnx_precision}'" if onnx_precision else '')
                 + f" in {trt_dir}. Run model.export('tensorrt', ...) first."
             )
         if len(candidates) > 1:
             found = [c.name for c in candidates]
             raise ValueError(
-                f"Multiple TensorRT exports found: {found}. "
-                "Pass onnx_precision= to disambiguate."
+                f'Multiple TensorRT exports found: {found}. '
+                'Pass onnx_precision= to disambiguate.'
             )
         return candidates[0]
 
@@ -531,12 +531,12 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             )
 
         cache_dir = self._find_trt_cache(onnx_precision)
-        metadata_path = cache_dir / "trt_metadata.json"
+        metadata_path = cache_dir / 'trt_metadata.json'
         resolved_onnx_precision = onnx_precision
         if metadata_path.exists():
             metadata = json.loads(metadata_path.read_text())
             current_gpu = torch.cuda.get_device_name(0)
-            recorded_gpu = metadata.get("gpu_name")
+            recorded_gpu = metadata.get('gpu_name')
             if recorded_gpu is not None and recorded_gpu != current_gpu:
                 warnings.warn(
                     f"TensorRT engine at {cache_dir} was built on "
@@ -546,7 +546,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
                     stacklevel=2,
                 )
             if resolved_onnx_precision is None:
-                resolved_onnx_precision = metadata.get("onnx_precision")
+                resolved_onnx_precision = metadata.get('onnx_precision')
 
         onnx_path = self._find_onnx_export(resolved_onnx_precision)
 
@@ -561,27 +561,27 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             ) from e
 
         trt_options = {
-            "trt_engine_cache_enable": True,
-            "trt_engine_cache_path": str(cache_dir),
-            "trt_fp16_enable": resolved_onnx_precision == "fp16",
+            'trt_engine_cache_enable': True,
+            'trt_engine_cache_path': str(cache_dir),
+            'trt_fp16_enable': resolved_onnx_precision == 'fp16',
         }
         session = ort.InferenceSession(
             str(onnx_path),
             providers=[
-                ("TensorrtExecutionProvider", trt_options),
-                ("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested"}),
+                ('TensorrtExecutionProvider', trt_options),
+                ('CUDAExecutionProvider', {'arena_extend_strategy': 'kSameAsRequested'}),
             ],
         )
-        if "TensorrtExecutionProvider" not in session.get_providers():
+        if 'TensorrtExecutionProvider' not in session.get_providers():
             raise RuntimeError(
-                "ONNX Runtime failed to load TensorrtExecutionProvider -- "
-                "inference would silently run on CUDAExecutionProvider instead, "
-                "without the TensorRT speedup you asked for. This is usually a "
-                "missing/mismatched TensorRT install or a missing "
-                "LD_LIBRARY_PATH entry. See "
-                "https://lightning-pose.readthedocs.io/en/latest/source/"
-                "user_guide_advanced/increasing_inference_speed.html"
-                "#tensorrt-installation"
+                'ONNX Runtime failed to load TensorrtExecutionProvider -- '
+                'inference would silently run on CUDAExecutionProvider instead, '
+                'without the TensorRT speedup you asked for. This is usually a '
+                'missing/mismatched TensorRT install or a missing '
+                'LD_LIBRARY_PATH entry. See '
+                'https://lightning-pose.readthedocs.io/en/latest/source/'
+                'user_guide_advanced/increasing_inference_speed.html'
+                '#tensorrt-installation'
             )
 
         self._load()
@@ -589,8 +589,8 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             raise RuntimeError('model failed to load; self.model is None after _load()')
         self.model.forward = _build_onnx_forward(session)  # type: ignore[method-assign]
         # See the matching comment in _attach_onnx_runtime() -- same fix, same reason.
-        self.model.backbone.to("cpu")
-        self._runtime = "tensorrt"
+        self.model.backbone.to('cpu')
+        self._runtime = 'tensorrt'
         logger.info(f'loaded TensorRT engine session from {cache_dir}')
 
     def _ckpt_stem(self) -> str:
@@ -606,14 +606,14 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         ckpt_file = ckpt_utils.resolve(self.model_dir, self.cfg.model.model_name)
         if ckpt_file is None:
             raise FileNotFoundError(
-                "Checkpoint file not found, have you trained for enough epochs?"
+                'Checkpoint file not found, have you trained for enough epochs?'
             )
         return Path(ckpt_file).stem
 
     def export(
         self,
         runtime: _ExportRuntime,
-        onnx_precision: _OnnxPrecision = "fp16",
+        onnx_precision: _OnnxPrecision = 'fp16',
         max_batch_size: int = 8,
         opt_batch_size: int | None = None,
     ) -> Path:
@@ -659,23 +659,23 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             >>> model.export("tensorrt", onnx_precision="fp16", max_batch_size=16)
         """
         if runtime not in get_args(_ExportRuntime):
-            supported = ", ".join(repr(r) for r in get_args(_ExportRuntime))
+            supported = ', '.join(repr(r) for r in get_args(_ExportRuntime))
             raise ValueError(
                 f"Unsupported export runtime: '{runtime}'. Use one of {supported}."
             )
         if onnx_precision not in get_args(_OnnxPrecision):
-            supported = ", ".join(repr(p) for p in get_args(_OnnxPrecision))
+            supported = ', '.join(repr(p) for p in get_args(_OnnxPrecision))
             raise ValueError(
                 f"Unsupported onnx_precision: '{onnx_precision}'. Use one of {supported}."
             )
-        if runtime == "tensorrt":
+        if runtime == 'tensorrt':
             return self._export_tensorrt(onnx_precision, max_batch_size, opt_batch_size)
         # Weights are lazy-loaded; tracing needs a real forward pass.
         self._load()
         if self.model is None:
             raise RuntimeError('model failed to load; self.model is None after _load()')
 
-        onnx_path = self.exports_onnx_dir() / f"{self._ckpt_stem()}_{onnx_precision}.onnx"
+        onnx_path = self.exports_onnx_dir() / f'{self._ckpt_stem()}_{onnx_precision}.onnx'
         onnx_path.parent.mkdir(parents=True, exist_ok=True)
 
         resize_h = self.cfg.data.image_resize_dims.height
@@ -701,7 +701,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         # subsequent eager call. Trace a copy instead.
         module_to_export = self.model
         dummy = torch.randn(*shape, device=self.model.device)
-        if onnx_precision == "fp16":
+        if onnx_precision == 'fp16':
             module_to_export = copy.deepcopy(self.model).half()
             dummy = dummy.half()
 
@@ -711,15 +711,15 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
                 module_to_export,
                 (dummy,),
                 str(onnx_path),
-                input_names=["images"],
-                output_names=["heatmaps"],
-                dynamic_axes={"images": {0: "batch"}, "heatmaps": {0: "batch"}},
+                input_names=['images'],
+                output_names=['heatmaps'],
+                dynamic_axes={'images': {0: 'batch'}, 'heatmaps': {0: 'batch'}},
                 opset_version=17,
                 do_constant_folding=True,
             )
         except ImportError as e:
             # torch imports these only when exporting, and which ones depends on its version
-            if (e.name or "").split(".")[0] not in _ONNX_EXPORT_PACKAGES:
+            if (e.name or '').split('.')[0] not in _ONNX_EXPORT_PACKAGES:
                 raise
             raise ImportError(
                 f"exporting to ONNX requires the {e.name} package, which is not installed. "
@@ -729,7 +729,7 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
                 "user_guide_advanced/increasing_inference_speed.html#onnx-installation"
             ) from e
 
-        if onnx_precision == "fp16":
+        if onnx_precision == 'fp16':
             del module_to_export
             torch.cuda.empty_cache()
 
@@ -771,46 +771,46 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
             import onnxruntime as ort  # type: ignore[import-not-found]
         except ImportError as e:
             raise ImportError(
-                "onnxruntime is required to build a TensorRT engine but is not "
-                "installed. See https://lightning-pose.readthedocs.io/en/latest/"
-                "source/user_guide_advanced/increasing_inference_speed.html"
-                "#onnx-installation for installation instructions."
+                'onnxruntime is required to build a TensorRT engine but is not '
+                'installed. See https://lightning-pose.readthedocs.io/en/latest/'
+                'source/user_guide_advanced/increasing_inference_speed.html'
+                '#onnx-installation for installation instructions.'
             ) from e
 
         opt_batch_size = opt_batch_size or max_batch_size
         stem = self._ckpt_stem()
-        cache_dir = self.exports_trt_dir() / f"{stem}_{onnx_precision}"
+        cache_dir = self.exports_trt_dir() / f'{stem}_{onnx_precision}'
         cache_dir.mkdir(parents=True, exist_ok=True)
 
         # Read the input shape straight off the ONNX graph rather than
         # recomputing it from self.cfg -- see docstring above.
         probe_session = ort.InferenceSession(
-            str(onnx_path), providers=["CPUExecutionProvider"]
+            str(onnx_path), providers=['CPUExecutionProvider']
         )
         input_meta = probe_session.get_inputs()[0]
         input_name = input_meta.name
-        shape_suffix = "x".join(str(d) for d in input_meta.shape[1:])
+        shape_suffix = 'x'.join(str(d) for d in input_meta.shape[1:])
         del probe_session
 
         trt_options = {
-            "trt_engine_cache_enable": True,
-            "trt_engine_cache_path": str(cache_dir),
-            "trt_fp16_enable": onnx_precision == "fp16",
-            "trt_profile_min_shapes": f"{input_name}:1x{shape_suffix}",
-            "trt_profile_opt_shapes": f"{input_name}:{opt_batch_size}x{shape_suffix}",
-            "trt_profile_max_shapes": f"{input_name}:{max_batch_size}x{shape_suffix}",
+            'trt_engine_cache_enable': True,
+            'trt_engine_cache_path': str(cache_dir),
+            'trt_fp16_enable': onnx_precision == 'fp16',
+            'trt_profile_min_shapes': f'{input_name}:1x{shape_suffix}',
+            'trt_profile_opt_shapes': f'{input_name}:{opt_batch_size}x{shape_suffix}',
+            'trt_profile_max_shapes': f'{input_name}:{max_batch_size}x{shape_suffix}',
         }
         session = ort.InferenceSession(
             str(onnx_path),
-            providers=[("TensorrtExecutionProvider", trt_options), "CUDAExecutionProvider"],
+            providers=[('TensorrtExecutionProvider', trt_options), 'CUDAExecutionProvider'],
         )
-        if "TensorrtExecutionProvider" not in session.get_providers():
+        if 'TensorrtExecutionProvider' not in session.get_providers():
             raise RuntimeError(
-                "TensorRT engine build failed to use TensorrtExecutionProvider. "
-                "This usually means a missing/mismatched TensorRT install. See "
-                "https://lightning-pose.readthedocs.io/en/latest/source/"
-                "user_guide_advanced/increasing_inference_speed.html"
-                "#tensorrt-installation"
+                'TensorRT engine build failed to use TensorrtExecutionProvider. '
+                'This usually means a missing/mismatched TensorRT install. See '
+                'https://lightning-pose.readthedocs.io/en/latest/source/'
+                'user_guide_advanced/increasing_inference_speed.html'
+                '#tensorrt-installation'
             )
         del session
 
@@ -837,14 +837,14 @@ class _RuntimeMixin(Model if TYPE_CHECKING else object): # pyright: ignore[repor
         import datetime
 
         metadata = {
-            "gpu_name": (
+            'gpu_name': (
                 torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
             ),
-            "tensorrt_version": _tensorrt_version(),
-            "onnxruntime_version": _onnxruntime_version(),
-            "onnx_precision": onnx_precision,
-            "max_batch_size": max_batch_size,
-            "opt_batch_size": opt_batch_size,
-            "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            'tensorrt_version': _tensorrt_version(),
+            'onnxruntime_version': _onnxruntime_version(),
+            'onnx_precision': onnx_precision,
+            'max_batch_size': max_batch_size,
+            'opt_batch_size': opt_batch_size,
+            'built_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
         }
-        (cache_dir / "trt_metadata.json").write_text(json.dumps(metadata, indent=2))
+        (cache_dir / 'trt_metadata.json').write_text(json.dumps(metadata, indent=2))

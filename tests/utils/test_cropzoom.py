@@ -291,10 +291,10 @@ def compare_directories(dir1: Path, dir2: Path) -> int | dict:
     """
     num_matches = 0
     empty_results = {
-        "mismatch": [],
-        "errors": [],
-        "left_only": [],
-        "right_only": [],
+        'mismatch': [],
+        'errors': [],
+        'left_only': [],
+        'right_only': [],
     }
     results = copy.deepcopy(empty_results)
 
@@ -316,7 +316,7 @@ def compare_directories(dir1: Path, dir2: Path) -> int | dict:
         if match:
             num_matches += 1
         else:
-            results["mismatch"].append(common_file)
+            results['mismatch'].append(common_file)
 
     # Recursively compare subdirectories
     for sub_dir in dircmp_result.common_dirs:
@@ -324,15 +324,15 @@ def compare_directories(dir1: Path, dir2: Path) -> int | dict:
         if isinstance(sub_results, int):
             num_matches += sub_results
         else:
-            results["mismatch"].extend(sub_results["mismatch"])
-            results["errors"].extend(sub_results["errors"])
-            results["left_only"].extend(sub_results["left_only"])
-            results["right_only"].extend(sub_results["right_only"])
+            results['mismatch'].extend(sub_results['mismatch'])
+            results['errors'].extend(sub_results['errors'])
+            results['left_only'].extend(sub_results['left_only'])
+            results['right_only'].extend(sub_results['right_only'])
 
     # Add files unique to each directory and any errors
-    results["errors"].extend(dircmp_result.common_funny)
-    results["left_only"].extend(dircmp_result.left_only)
-    results["right_only"].extend(dircmp_result.right_only)
+    results['errors'].extend(dircmp_result.common_funny)
+    results['left_only'].extend(dircmp_result.left_only)
+    results['right_only'].extend(dircmp_result.right_only)
 
     if results == empty_results:
         return num_matches

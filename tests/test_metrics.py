@@ -69,49 +69,49 @@ def test_compute_metrics_single_with_visible_column(tmp_path):
     """
     n_frames = 4
     n_keypoints = 3
-    keypoints = [f"kp{i}" for i in range(n_keypoints)]
-    frames = [f"labeled-data/session/frame{i:04d}.png" for i in range(n_frames)]
-    scorer = "scorer_test"
+    keypoints = [f'kp{i}' for i in range(n_keypoints)]
+    frames = [f'labeled-data/session/frame{i:04d}.png' for i in range(n_frames)]
+    scorer = 'scorer_test'
 
     # Labels CSV: x, y, visible per keypoint
     label_tuples = [
         (scorer, kp, coord)
         for kp in keypoints
-        for coord in ("x", "y", "visible")
+        for coord in ('x', 'y', 'visible')
     ]
     rng = np.random.default_rng(0)
     label_data = {
-        t: (rng.random(n_frames) * 100 if t[2] in ("x", "y") else np.full(n_frames, 2.0))
+        t: (rng.random(n_frames) * 100 if t[2] in ('x', 'y') else np.full(n_frames, 2.0))
         for t in label_tuples
     }
     labels_df = pd.DataFrame(label_data, index=pd.Index(frames))
     labels_df.columns = pd.MultiIndex.from_tuples(
-        label_tuples, names=["scorer", "bodyparts", "coords"]
+        label_tuples, names=['scorer', 'bodyparts', 'coords']
     )
-    labels_csv = tmp_path / "labels.csv"
+    labels_csv = tmp_path / 'labels.csv'
     labels_df.to_csv(labels_csv)
 
     # Predictions CSV: x, y, likelihood per keypoint + 'set' column (triggers is_video=False)
     pred_tuples = [
         (scorer, kp, coord)
         for kp in keypoints
-        for coord in ("x", "y", "likelihood")
-    ] + [("set", "set", "set")]
+        for coord in ('x', 'y', 'likelihood')
+    ] + [('set', 'set', 'set')]
     pred_data = {
-        t: (rng.random(n_frames) * 100 if t[2] in ("x", "y")
-            else (np.full(n_frames, 0.9) if t[2] == "likelihood"
-                  else np.full(n_frames, "train")))
+        t: (rng.random(n_frames) * 100 if t[2] in ('x', 'y')
+            else (np.full(n_frames, 0.9) if t[2] == 'likelihood'
+                  else np.full(n_frames, 'train')))
         for t in pred_tuples
     }
     preds_df = pd.DataFrame(pred_data, index=pd.Index(frames))
     preds_df.columns = pd.MultiIndex.from_tuples(
-        pred_tuples, names=["scorer", "bodyparts", "coords"]
+        pred_tuples, names=['scorer', 'bodyparts', 'coords']
     )
-    preds_csv = tmp_path / "predictions.csv"
+    preds_csv = tmp_path / 'predictions.csv'
     preds_df.to_csv(preds_csv)
 
     cfg = OmegaConf.create({
-        "data": {"columns_for_singleview_pca": [], "mirrored_column_matches": []}
+        'data': {'columns_for_singleview_pca': [], 'mirrored_column_matches': []}
     })
 
     result = compute_metrics_single(cfg=cfg, labels_file=labels_csv, preds_file=preds_csv)
@@ -126,7 +126,7 @@ def test_pca_singleview_reprojection_error(cfg, base_data_module):
 
     # initialize an instance
     kp_pca = KeypointPCA(
-        loss_type="pca_singleview",
+        loss_type='pca_singleview',
         data_module=base_data_module,
         components_to_keep=3,
         empirical_epsilon_percentile=0.99,
@@ -150,7 +150,7 @@ def test_pca_multiview_reprojection_error(cfg, base_data_module):
 
     # initialize an instance
     kp_pca = KeypointPCA(
-        loss_type="pca_multiview",
+        loss_type='pca_multiview',
         data_module=base_data_module,
         components_to_keep=3,
         empirical_epsilon_percentile=0.99,

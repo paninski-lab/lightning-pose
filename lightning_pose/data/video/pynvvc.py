@@ -108,13 +108,13 @@ def is_pynvvc_available(video_path: str, gpu_id: int = 0) -> bool:
         # installs.
         import PyNvVideoCodec as nvc  # pyright: ignore[reportMissingImports]
     except Exception:
-        logger.debug("PyNvVideoCodec is not installed", exc_info=True)
+        logger.debug('PyNvVideoCodec is not installed', exc_info=True)
         return False
 
     try:
         decoder = nvc.SimpleDecoder(video_path, gpu_id=gpu_id, use_device_memory=True)
     except Exception:
-        logger.debug("pynvvc decoder construction failed", exc_info=True)
+        logger.debug('pynvvc decoder construction failed', exc_info=True)
         return False
 
     try:

@@ -37,20 +37,20 @@ import time
 import traceback
 from pathlib import Path
 
-VARIANT_CHOICES = ["eager_fp32", "eager_fp16", "compile_fp16", "onnx_fp16", "tensorrt_fp16"]
-DECODER_CHOICES = ["dali", "pynvvc", "opencv"]
+VARIANT_CHOICES = ['eager_fp32', 'eager_fp16', 'compile_fp16', 'onnx_fp16', 'tensorrt_fp16']
+DECODER_CHOICES = ['dali', 'pynvvc', 'opencv']
 
 CSV_FIELDS = [
-    "gpu_label",
-    "model_label",
-    "variant",
-    "decoder",
-    "multiview",
-    "run_idx",
-    "is_warmup",
-    "num_frames",
-    "elapsed_s",
-    "fps",
+    'gpu_label',
+    'model_label',
+    'variant',
+    'decoder',
+    'multiview',
+    'run_idx',
+    'is_warmup',
+    'num_frames',
+    'elapsed_s',
+    'fps',
 ]
 
 
@@ -59,12 +59,12 @@ def parse_args(argv=None):
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument(
-        "--model_dir",
+        '--model_dir',
         required=True,
-        help="Path to a trained Lightning Pose model directory.",
+        help='Path to a trained Lightning Pose model directory.',
     )
     p.add_argument(
-        "--model_label",
+        '--model_label',
         required=True,
         help=(
             "Short label for this model panel, e.g. 'resnet50'. Used as a "
@@ -72,7 +72,7 @@ def parse_args(argv=None):
         ),
     )
     p.add_argument(
-        "--dataset_dir",
+        '--dataset_dir',
         default=None,
         help=(
             "Optional dataset dir override (data.data_dir / data.video_dir hydra "
@@ -80,51 +80,51 @@ def parse_args(argv=None):
         ),
     )
     p.add_argument(
-        "--video_paths",
+        '--video_paths',
         required=True,
         help=(
-            "Comma-separated video file path(s) to run prediction on. One path "
-            "for single-view models; one path per view, in config order, for "
-            "multiview models."
+            'Comma-separated video file path(s) to run prediction on. One path '
+            'for single-view models; one path per view, in config order, for '
+            'multiview models.'
         ),
     )
-    p.add_argument("--variant", required=True, choices=VARIANT_CHOICES)
+    p.add_argument('--variant', required=True, choices=VARIANT_CHOICES)
     p.add_argument(
-        "--decoder",
+        '--decoder',
         required=True,
         choices=DECODER_CHOICES,
         help=(
-            "Video reader/decoder backend passed as the `reader=` kwarg to "
-            "predict_on_video_file(_multiview)."
+            'Video reader/decoder backend passed as the `reader=` kwarg to '
+            'predict_on_video_file(_multiview).'
         ),
     )
     p.add_argument(
-        "--num_repeats",
+        '--num_repeats',
         type=int,
         default=3,
-        help="Number of timed repeats (rows) to record, after warmup.",
+        help='Number of timed repeats (rows) to record, after warmup.',
     )
     p.add_argument(
-        "--num_warmup",
+        '--num_warmup',
         type=int,
         default=1,
         help=(
-            "Number of untimed warmup runs before timed repeats. First-ever run "
-            "through a fresh export/compile path is often much slower than "
-            "steady-state, so warmup runs are excluded from the CSV by default "
-            "unless --keep_warmup_rows is set."
+            'Number of untimed warmup runs before timed repeats. First-ever run '
+            'through a fresh export/compile path is often much slower than '
+            'steady-state, so warmup runs are excluded from the CSV by default '
+            'unless --keep_warmup_rows is set.'
         ),
     )
     p.add_argument(
-        "--keep_warmup_rows",
-        action="store_true",
+        '--keep_warmup_rows',
+        action='store_true',
         help=(
-            "Also write warmup runs to the CSV (marked is_warmup=1) instead of "
-            "discarding them."
+            'Also write warmup runs to the CSV (marked is_warmup=1) instead of '
+            'discarding them.'
         ),
     )
     p.add_argument(
-        "--output_csv",
+        '--output_csv',
         required=True,
         help=(
             "CSV file to append results to. Created with a header if it doesn't "
@@ -133,7 +133,7 @@ def parse_args(argv=None):
         ),
     )
     p.add_argument(
-        "--gpu_label",
+        '--gpu_label',
         default=None,
         help=(
             "Label for the GPU this was run on, e.g. 'L4' or 'A100'. If "
@@ -141,25 +141,25 @@ def parse_args(argv=None):
         ),
     )
     p.add_argument(
-        "--max_batch_size",
+        '--max_batch_size',
         type=int,
         default=8,
-        help="Passed through to model.export() for onnx/tensorrt variants.",
+        help='Passed through to model.export() for onnx/tensorrt variants.',
     )
     p.add_argument(
-        "--opt_batch_size",
+        '--opt_batch_size',
         type=int,
         default=1,
-        help="Passed through to model.export() for onnx/tensorrt variants.",
+        help='Passed through to model.export() for onnx/tensorrt variants.',
     )
     return p.parse_args(argv)
 
 
 def hydra_overrides_for(dataset_dir):
-    overrides = ["++training.imgaug_hflip=false"]
+    overrides = ['++training.imgaug_hflip=false']
     if dataset_dir is not None:
-        overrides.append(f"data.data_dir={dataset_dir}")
-        overrides.append(f"data.video_dir={dataset_dir}/videos")
+        overrides.append(f'data.data_dir={dataset_dir}')
+        overrides.append(f'data.video_dir={dataset_dir}/videos')
     return overrides
 
 
@@ -168,49 +168,49 @@ def build_model(model_dir, variant, dataset_dir, max_batch_size, opt_batch_size)
 
     overrides = hydra_overrides_for(dataset_dir)
 
-    if variant == "eager_fp32":
+    if variant == 'eager_fp32':
         model = Model.from_dir2(
-            model_dir, precision="fp32", runtime="eager", hydra_overrides=overrides
+            model_dir, precision='fp32', runtime='eager', hydra_overrides=overrides
         )
-    elif variant == "eager_fp16":
+    elif variant == 'eager_fp16':
         model = Model.from_dir2(
-            model_dir, precision="fp16", runtime="eager", hydra_overrides=overrides
+            model_dir, precision='fp16', runtime='eager', hydra_overrides=overrides
         )
-    elif variant == "compile_fp16":
+    elif variant == 'compile_fp16':
         model = Model.from_dir2(
-            model_dir, precision="fp16", runtime="eager", hydra_overrides=overrides
+            model_dir, precision='fp16', runtime='eager', hydra_overrides=overrides
         )
         model.compile()
-    elif variant == "onnx_fp16":
+    elif variant == 'onnx_fp16':
         # export() is safe to call every time: it skips re-exporting if a
         # matching cached export already exists in the model dir.
         export_model = Model.from_dir2(
-            model_dir, precision="fp16", runtime="eager", hydra_overrides=overrides
+            model_dir, precision='fp16', runtime='eager', hydra_overrides=overrides
         )
         export_model.export(
-            runtime="onnx",
-            onnx_precision="fp16",
+            runtime='onnx',
+            onnx_precision='fp16',
             max_batch_size=max_batch_size,
             opt_batch_size=opt_batch_size,
         )
         model = Model.from_dir2(
-            model_dir, runtime="onnx", onnx_precision="fp16", hydra_overrides=overrides
+            model_dir, runtime='onnx', onnx_precision='fp16', hydra_overrides=overrides
         )
-    elif variant == "tensorrt_fp16":
+    elif variant == 'tensorrt_fp16':
         export_model = Model.from_dir2(
-            model_dir, precision="fp16", runtime="eager", hydra_overrides=overrides
+            model_dir, precision='fp16', runtime='eager', hydra_overrides=overrides
         )
         export_model.export(
-            runtime="tensorrt",
-            onnx_precision="fp16",
+            runtime='tensorrt',
+            onnx_precision='fp16',
             max_batch_size=max_batch_size,
             opt_batch_size=opt_batch_size,
         )
         model = Model.from_dir2(
-            model_dir, runtime="tensorrt", onnx_precision="fp16", hydra_overrides=overrides
+            model_dir, runtime='tensorrt', onnx_precision='fp16', hydra_overrides=overrides
         )
     else:
-        raise ValueError(f"unknown variant: {variant}")
+        raise ValueError(f'unknown variant: {variant}')
 
     return model
 
@@ -234,9 +234,9 @@ def time_predict_runs(model, video_paths, decoder, multiview, num_repeats, num_w
         torch.cuda.synchronize()
         elapsed = time.perf_counter() - t0
         timings.append((elapsed, is_warmup))
-        kind = "warmup" if is_warmup else "timed"
+        kind = 'warmup' if is_warmup else 'timed'
         print(
-            f"  [{kind} run {run_idx + 1}/{num_warmup + num_repeats}] {elapsed:.2f}s",
+            f'  [{kind} run {run_idx + 1}/{num_warmup + num_repeats}] {elapsed:.2f}s',
             flush=True,
         )
     return timings
@@ -252,7 +252,7 @@ def write_rows(output_csv, rows):
     output_csv = Path(output_csv)
     file_exists = output_csv.exists()
     output_csv.absolute().parent.mkdir(parents=True, exist_ok=True)
-    with open(output_csv, "a", newline="") as f:
+    with open(output_csv, 'a', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
         if not file_exists:
             writer.writeheader()
@@ -267,18 +267,18 @@ def main():
     from lightning_pose.data.utils import count_frames
 
     args = parse_args()
-    video_paths = [v.strip() for v in args.video_paths.split(",") if v.strip()]
+    video_paths = [v.strip() for v in args.video_paths.split(',') if v.strip()]
     if not video_paths:
-        raise ValueError("--video_paths did not contain any paths")
+        raise ValueError('--video_paths did not contain any paths')
 
     gpu_label = args.gpu_label or detect_gpu_label()
 
     print(
-        f"=== {args.model_label} | {args.variant} | {args.decoder} | GPU={gpu_label} ===",
+        f'=== {args.model_label} | {args.variant} | {args.decoder} | GPU={gpu_label} ===',
         flush=True,
     )
-    print(f"model_dir={args.model_dir}", flush=True)
-    print(f"video_paths={video_paths}", flush=True)
+    print(f'model_dir={args.model_dir}', flush=True)
+    print(f'video_paths={video_paths}', flush=True)
 
     model = build_model(
         args.model_dir,
@@ -291,8 +291,8 @@ def main():
 
     if multiview and len(video_paths) < 2:
         print(
-            "WARNING: model reports multiview but only 1 video path was given; "
-            "using it for all views is NOT what you want. Check --video_paths.",
+            'WARNING: model reports multiview but only 1 video path was given; '
+            'using it for all views is NOT what you want. Check --video_paths.',
             flush=True,
         )
 
@@ -308,26 +308,26 @@ def main():
         if is_warmup and not args.keep_warmup_rows:
             run_idx += 1
             continue
-        fps = num_frames / elapsed if elapsed > 0 else float("nan")
+        fps = num_frames / elapsed if elapsed > 0 else float('nan')
         rows.append({
-            "gpu_label": gpu_label,
-            "model_label": args.model_label,
-            "variant": args.variant,
-            "decoder": args.decoder,
-            "multiview": int(multiview),
-            "run_idx": run_idx,
-            "is_warmup": int(is_warmup),
-            "num_frames": num_frames,
-            "elapsed_s": f"{elapsed:.4f}",
-            "fps": f"{fps:.3f}",
+            'gpu_label': gpu_label,
+            'model_label': args.model_label,
+            'variant': args.variant,
+            'decoder': args.decoder,
+            'multiview': int(multiview),
+            'run_idx': run_idx,
+            'is_warmup': int(is_warmup),
+            'num_frames': num_frames,
+            'elapsed_s': f'{elapsed:.4f}',
+            'fps': f'{fps:.3f}',
         })
         run_idx += 1
 
     write_rows(args.output_csv, rows)
-    print(f"Wrote {len(rows)} row(s) to {args.output_csv}", flush=True)
+    print(f'Wrote {len(rows)} row(s) to {args.output_csv}', flush=True)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     try:
         main()
     except Exception:

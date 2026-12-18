@@ -17,7 +17,7 @@ def test_supervised_heatmap_mhcrnn(
     """Test the initialization and training of a supervised heatmap mhcrnn model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap_mhcrnn"
+    cfg_tmp.model.model_type = 'heatmap_mhcrnn'
     cfg_tmp.model.losses_to_use = []
 
     run_model_test(
@@ -38,8 +38,8 @@ def test_supervised_heatmap_mhcrnn_vits_dino(
     """Test the initialization and training of a supervised heatmap mhcrnn model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap_mhcrnn"
-    cfg_tmp.model.backbone = "vits_dino"
+    cfg_tmp.model.model_type = 'heatmap_mhcrnn'
+    cfg_tmp.model.backbone = 'vits_dino'
     cfg_tmp.model.losses_to_use = []
 
     run_model_test(
@@ -60,7 +60,7 @@ def test_supervised_multiview_heatmap_mhcrnn(
     """Test the initialization and training of a supervised heatmap mhcrnn model."""
 
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap_mhcrnn"
+    cfg_tmp.model.model_type = 'heatmap_mhcrnn'
     cfg_tmp.model.losses_to_use = []
 
     run_model_test(
@@ -85,8 +85,8 @@ def test_semisupervised_heatmap_mhcrnn_pcasingleview(
     """
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap_mhcrnn"
-    cfg_tmp.model.losses_to_use = ["pca_singleview"]
+    cfg_tmp.model.model_type = 'heatmap_mhcrnn'
+    cfg_tmp.model.losses_to_use = ['pca_singleview']
 
     run_model_test(
         cfg=cfg_tmp,
@@ -110,9 +110,9 @@ def test_semisupervised_heatmap_mhcrnn_pcasingleview_vits_dino(
     """
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap_mhcrnn"
-    cfg_tmp.model.backbone = "vits_dino"
-    cfg_tmp.model.losses_to_use = ["pca_singleview"]
+    cfg_tmp.model.model_type = 'heatmap_mhcrnn'
+    cfg_tmp.model.backbone = 'vits_dino'
+    cfg_tmp.model.losses_to_use = ['pca_singleview']
 
     run_model_test(
         cfg=cfg_tmp,
@@ -132,8 +132,8 @@ def test_semisupervised_multiview_heatmap_mhcrnn_multiview(
     """Test the initialization and training of a semi-supervised multiview heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap_mhcrnn"
-    cfg_tmp.model.losses_to_use = ["pca_multiview"]
+    cfg_tmp.model.model_type = 'heatmap_mhcrnn'
+    cfg_tmp.model.losses_to_use = ['pca_multiview']
 
     run_model_test(
         cfg=cfg_tmp,

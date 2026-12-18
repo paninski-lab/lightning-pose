@@ -14,13 +14,13 @@ def _get_base_cfg(cfg):
     return OmegaConf.merge(
         cfg,
         {
-            "training": {
-                "train_frames": 2,
-                "train_batch_size": 1,
+            'training': {
+                'train_frames': 2,
+                'train_batch_size': 1,
             },
-            "model": {
-                "backbone": "resnet18",  # lightweight
-                "losses_to_use": [],  # disable PCA, too few observations
+            'model': {
+                'backbone': 'resnet18',  # lightweight
+                'losses_to_use': [],  # disable PCA, too few observations
             },
         },
     )
@@ -33,10 +33,10 @@ def test_epochs(cfg: DictConfig | ListConfig, tmp_path: Path):
     cfg = OmegaConf.merge(
         cfg,
         {
-            "training": {
-                "min_epochs": 2,
-                "max_epochs": 2,
-                "lr_scheduler_params": {"multisteplr": {"milestones": [1, 2]}},
+            'training': {
+                'min_epochs': 2,
+                'max_epochs': 2,
+                'lr_scheduler_params': {'multisteplr': {'milestones': [1, 2]}},
             },
         },
     )
@@ -44,10 +44,10 @@ def test_epochs(cfg: DictConfig | ListConfig, tmp_path: Path):
     train(cfg, model_dir=tmp_path, skip_evaluation=True)
 
     reader = tbparse.SummaryReader(
-        str(tmp_path / "tb_logs" / "my_base_toy_model"), pivot=True
+        str(tmp_path / 'tb_logs' / 'my_base_toy_model'), pivot=True
     )
     # this is the epoch at each step. 2 epochs, 4 steps
-    assert reader.scalars["epoch"].tolist() == [0, 0, 1, 1]
+    assert reader.scalars['epoch'].tolist() == [0, 0, 1, 1]
 
 
 def test_steps(cfg: DictConfig | ListConfig, tmp_path: Path):
@@ -57,13 +57,13 @@ def test_steps(cfg: DictConfig | ListConfig, tmp_path: Path):
     cfg = OmegaConf.merge(
         cfg,
         {
-            "training": {
-                "min_steps": 3,
-                "max_steps": 3,
-                "unfreezing_step": 5,  # satisfy validation
-                "lr_scheduler_params": {
-                    "multisteplr": {
-                        "milestone_steps": [2],
+            'training': {
+                'min_steps': 3,
+                'max_steps': 3,
+                'unfreezing_step': 5,  # satisfy validation
+                'lr_scheduler_params': {
+                    'multisteplr': {
+                        'milestone_steps': [2],
                     }
                 },
             },
@@ -79,7 +79,7 @@ def test_steps(cfg: DictConfig | ListConfig, tmp_path: Path):
     train(cfg, model_dir=tmp_path, skip_evaluation=True)
 
     reader = tbparse.SummaryReader(
-        str(tmp_path / "tb_logs" / "my_base_toy_model"), pivot=True
+        str(tmp_path / 'tb_logs' / 'my_base_toy_model'), pivot=True
     )
     # this is the epoch at each step. only 3 steps total.
-    assert reader.scalars["epoch"].tolist() == [0, 0, 1]
+    assert reader.scalars['epoch'].tolist() == [0, 0, 1]

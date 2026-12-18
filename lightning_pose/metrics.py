@@ -36,11 +36,11 @@ from lightning_pose.utils.pca import KeypointPCA
 
 # to ignore imports for sphix-autoapidoc
 __all__ = [
-    "pixel_error",
-    "temporal_norm",
-    "pca_singleview_reprojection_error",
-    "pca_multiview_reprojection_error",
-    "compute_metrics_single",
+    'pixel_error',
+    'temporal_norm',
+    'pca_singleview_reprojection_error',
+    'pca_multiview_reprojection_error',
+    'compute_metrics_single',
 ]
 
 

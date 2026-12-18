@@ -20,12 +20,12 @@ logger = logging.getLogger(__name__)
 
 # to ignore imports for sphix-autoapidoc
 __all__ = [
-    "pretty_print_str",
-    "pretty_print_cfg",
+    'pretty_print_str',
+    'pretty_print_cfg',
 ]
 
 
-def pretty_print_str(string: str, symbol: str = "-") -> None:
+def pretty_print_str(string: str, symbol: str = '-') -> None:
     """Print a string surrounded by a horizontal rule made of the given symbol.
 
     Args:
@@ -44,15 +44,15 @@ def pretty_print_cfg(cfg: DictConfig | ListConfig) -> None:
     """
     lines = []
     for key, val in cfg.items():
-        if key == "eval":
+        if key == 'eval':
             continue
-        lines.append("--------------------")
-        lines.append(f"{key} parameters")
-        lines.append("--------------------")
-        if hasattr(val, "items"):
+        lines.append('--------------------')
+        lines.append(f'{key} parameters')
+        lines.append('--------------------')
+        if hasattr(val, 'items'):
             for k, v in val.items():
-                lines.append(f"{k}: {v}")
+                lines.append(f'{k}: {v}')
         if isinstance(val, str):
             lines.append(val)
-        lines.append("")
-    logger.info("\n".join(lines))
+        lines.append('')
+    logger.info('\n'.join(lines))

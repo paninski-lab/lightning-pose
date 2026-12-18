@@ -27,8 +27,8 @@ class LinearRegressionHead(nn.Module):
 
     def forward(
         self,
-        features: Float[torch.Tensor, "batch features height width"]
-    ) -> Float[torch.Tensor, "batch coordinates"]:
+        features: Float[torch.Tensor, 'batch features height width']
+    ) -> Float[torch.Tensor, 'batch coordinates']:
         """Map feature maps to keypoint coordinate predictions.
 
         Args:

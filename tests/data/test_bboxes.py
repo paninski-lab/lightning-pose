@@ -348,9 +348,9 @@ class TestFrameToModelBatch:
 
         # Create mock batch_dict
         batch_dict = {
-            "num_views": torch.tensor([2, 2]),  # 2 views per batch element
-            "images": torch.zeros(2, 2, 3, 256, 256),  # (batch, views, channels, height, width)
-            "bbox": torch.tensor([
+            'num_views': torch.tensor([2, 2]),  # 2 views per batch element
+            'images': torch.zeros(2, 2, 3, 256, 256),  # (batch, views, channels, height, width)
+            'bbox': torch.tensor([
                 # Batch element 0: view 0, view 1
                 [0., 0., 100., 200., 50., 25., 100., 200.],
                 # Batch element 1: view 0, view 1
@@ -405,9 +405,9 @@ class TestFrameToModelBatch:
         """Test with different number of views and keypoints."""
 
         batch_dict = {
-            "num_views": torch.tensor([3, 3]),
-            "images": torch.zeros(2, 3, 3, 128, 128),  # 128x128 model input
-            "bbox": torch.tensor([
+            'num_views': torch.tensor([3, 3]),
+            'images': torch.zeros(2, 3, 3, 128, 128),  # 128x128 model input
+            'bbox': torch.tensor([
                 # Batch 0: 3 views with different bboxes
                 [0., 0., 50., 100., 25., 25., 50., 100., 50., 50., 50., 100.],
                 # Batch 1: 3 views

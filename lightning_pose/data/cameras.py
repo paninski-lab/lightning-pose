@@ -20,11 +20,11 @@ __all__: list[str] = []
 
 
 def project_camera_pairs_to_3d(
-    points: Float[torch.Tensor, "batch num_views num_keypoints 2"],
-    intrinsics: Float[torch.Tensor, "batch num_views 3 3"],
-    extrinsics: Float[torch.Tensor, "batch num_views 3 4"],
-    dist: Float[torch.Tensor, "batch num_views num_params"],
-) -> Float[torch.Tensor, "batch cam_pair num_keypoints 3"]:
+    points: Float[torch.Tensor, 'batch num_views num_keypoints 2'],
+    intrinsics: Float[torch.Tensor, 'batch num_views 3 3'],
+    extrinsics: Float[torch.Tensor, 'batch num_views 3 4'],
+    dist: Float[torch.Tensor, 'batch num_views num_params'],
+) -> Float[torch.Tensor, 'batch cam_pair num_keypoints 3']:
     """Project 2D keypoints from each pair of cameras into 3D world space."""
 
     num_batch, num_views, num_keypoints, _ = points.shape
@@ -84,11 +84,11 @@ def project_camera_pairs_to_3d(
 
 
 def project_3d_to_2d(
-    points_3d: Float[torch.Tensor, "batch num_keypoints 3"],
-    intrinsics: Float[torch.Tensor, "batch num_views 3 3"],
-    extrinsics: Float[torch.Tensor, "batch num_views 3 4"],
-    dist: Float[torch.Tensor, "batch num_views num_params"],
-) -> Float[torch.Tensor, "batch num_views num_keypoints 2"]:
+    points_3d: Float[torch.Tensor, 'batch num_keypoints 3'],
+    intrinsics: Float[torch.Tensor, 'batch num_views 3 3'],
+    extrinsics: Float[torch.Tensor, 'batch num_views 3 4'],
+    dist: Float[torch.Tensor, 'batch num_views num_params'],
+) -> Float[torch.Tensor, 'batch num_views num_keypoints 2']:
     """Project 3D keypoints to 2D using camera parameters.
 
     Fully vectorized and differentiable implementation.
@@ -179,8 +179,8 @@ class CameraGroup(CameraGroupAnipose):
         where N is the number of points and C is the number of cameras"""
 
         assert points.shape[0] == len(self.cameras), \
-            f"Invalid points shape, first dim should be equal to" \
-            f" number of cameras ({len(self.cameras)}), but shape is {points.shape}"
+            f'Invalid points shape, first dim should be equal to' \
+            f' number of cameras ({len(self.cameras)}), but shape is {points.shape}'
 
         one_point = False
         if len(points.shape) == 2:

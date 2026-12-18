@@ -29,7 +29,7 @@ class TestKeypointPCA:
         num_keypoints_for_pca = len(cfg.data.columns_for_singleview_pca)
 
         kp_pca = KeypointPCA(
-            loss_type="pca_singleview",
+            loss_type='pca_singleview',
             data_module=base_data_module,
             components_to_keep=0.99,
             empirical_epsilon_percentile=1.0,
@@ -54,15 +54,15 @@ class TestKeypointPCA:
 
         check_lists_equal(
             list(kp_pca.parameters.keys()),
-            ["mean", "kept_eigenvectors", "discarded_eigenvectors", "epsilon"],
+            ['mean', 'kept_eigenvectors', 'discarded_eigenvectors', 'epsilon'],
         )
 
         # test reprojection error computation
         n_batches = 12
         n_keypoints = 17
-        pred_keypoints = torch.rand(size=(n_batches, n_keypoints * 2), device="cpu")
+        pred_keypoints = torch.rand(size=(n_batches, n_keypoints * 2), device='cpu')
         singleview_pca = KeypointPCA(
-            loss_type="pca_singleview",
+            loss_type='pca_singleview',
             data_module=base_data_module,
             components_to_keep=6,
             empirical_epsilon_percentile=1.0,
@@ -79,12 +79,12 @@ class TestKeypointPCA:
 
     def test_keypoint_pca_median_centering(self, cfg, base_data_module):
         kp_pca = KeypointPCA(
-            loss_type="pca_singleview",
+            loss_type='pca_singleview',
             data_module=base_data_module,
             components_to_keep=0.99,
             empirical_epsilon_percentile=1.0,
             columns_for_singleview_pca=[0, 1, 2],
-            centering_method="median",
+            centering_method='median',
         )
 
         fmt_data_arr = kp_pca._format_data(
@@ -112,12 +112,12 @@ class TestKeypointPCA:
 
     def test_keypoint_pca_mean_centering(self, cfg, base_data_module):
         kp_pca = KeypointPCA(
-            loss_type="pca_singleview",
+            loss_type='pca_singleview',
             data_module=base_data_module,
             components_to_keep=0.99,
             empirical_epsilon_percentile=1.0,
             columns_for_singleview_pca=[0, 1, 2],
-            centering_method="mean",
+            centering_method='mean',
         )
 
         fmt_data_arr = kp_pca._format_data(
@@ -158,7 +158,7 @@ class TestKeypointPCA:
         num_keypoints_both_views = 7
 
         kp_pca = KeypointPCA(
-            loss_type="pca_multiview",
+            loss_type='pca_multiview',
             data_module=base_data_module,
             components_to_keep=3,
             empirical_epsilon_percentile=0.3,
@@ -183,12 +183,12 @@ class TestKeypointPCA:
 
         check_lists_equal(
             list(kp_pca.parameters.keys()),
-            ["mean", "kept_eigenvectors", "discarded_eigenvectors", "epsilon"],
+            ['mean', 'kept_eigenvectors', 'discarded_eigenvectors', 'epsilon'],
         )
 
         # make sure we don't get errors when using a true multiview dataset
         kp_pca_2 = KeypointPCA(
-            loss_type="pca_multiview",
+            loss_type='pca_multiview',
             data_module=multiview_heatmap_data_module,
             components_to_keep=3,
             empirical_epsilon_percentile=0.3,
@@ -207,7 +207,7 @@ class TestNaNPCA:
 
         diabetes = load_diabetes()
         data = diabetes.data  # type: ignore[union-attr]
-        pca_skl = PCA(svd_solver="full")
+        pca_skl = PCA(svd_solver='full')
         pca_skl.fit(data)
         pca_cust = NaNPCA()
         pca_cust.fit(data)
@@ -401,7 +401,7 @@ class TestComponentChooser:
 
         diabetes = load_diabetes()
         data = diabetes.data  # type: ignore[union-attr]
-        pca = PCA(svd_solver="full")
+        pca = PCA(svd_solver='full')
         pca.fit(data)
         return pca
 
@@ -434,7 +434,7 @@ class TestFormatMultiviewDataForPca:
 
     @pytest.fixture
     def keypoints(self):
-        return torch.rand(size=(12, 20, 2), device="cpu")
+        return torch.rand(size=(12, 20, 2), device='cpu')
 
     def test_format_multiview_two_views(self, keypoints):
 

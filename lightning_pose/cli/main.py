@@ -42,9 +42,9 @@ def _build_parser() -> friendly.ArgumentParser:
         help='enable debug-level logging',
     )
     subparsers = parser.add_subparsers(
-        dest="command",
+        dest='command',
         required=True,
-        help="Litpose command to run.",
+        help='Litpose command to run.',
         parser_class=friendly.ArgumentSubParser,
     )
 

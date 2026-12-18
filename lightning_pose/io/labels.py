@@ -16,10 +16,10 @@ logger = logging.getLogger(__name__)
 
 # to ignore imports for sphinx-autoapidoc
 __all__ = [
-    "LabeledData",
-    "fix_empty_first_row",
-    "get_keypoint_names",
-    "parse_label_csv",
+    'LabeledData',
+    'fix_empty_first_row',
+    'get_keypoint_names',
+    'parse_label_csv',
 ]
 
 
@@ -42,7 +42,7 @@ def get_keypoint_names(
     if csv_file is not None and Path(csv_file).exists():
         if header_rows is None:
             assert cfg is not None
-            if "header_rows" in cfg.data:
+            if 'header_rows' in cfg.data:
                 header_rows = list(cfg.data.header_rows)
             else:
                 # assume dlc format
@@ -54,13 +54,13 @@ def get_keypoint_names(
         if header_rows == [1, 2] or header_rows == [0, 1]:
             # self.keypoint_names = csv_data.columns.levels[0]
             # ^this returns a sorted list for some reason, don't want that
-            keypoint_names = [b[0] for b in csv_data.columns if b[1] == "x"]
+            keypoint_names = [b[0] for b in csv_data.columns if b[1] == 'x']
         elif header_rows == [0, 1, 2]:
             # self.keypoint_names = csv_data.columns.levels[1]
-            keypoint_names = [b[1] for b in csv_data.columns if b[2] == "x"]
+            keypoint_names = [b[1] for b in csv_data.columns if b[2] == 'x']
     else:
         assert cfg is not None, 'cfg must be provided when csv_file is not given'
-        keypoint_names = [f"bp_{n}" for n in range(cfg.data.num_targets // 2)]
+        keypoint_names = [f'bp_{n}' for n in range(cfg.data.num_targets // 2)]
     return keypoint_names
 
 
@@ -193,7 +193,7 @@ def fix_empty_first_row(df: pd.DataFrame) -> pd.DataFrame:
             new_row,
             index=pd.Index([df.index.name]),
             columns=df.columns,
-            dtype="float64",
+            dtype='float64',
         )
         # when the file has a single row, pandas leaves ``df`` empty with object columns, which
         # would make the concatenation object-typed; label values are always numeric

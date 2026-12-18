@@ -23,11 +23,11 @@ logger = logging.getLogger(__name__)
 
 # to ignore imports for sphix-autoapidoc
 __all__ = [
-    "AnnealWeight",
-    "UnfreezeBackbone",
-    "PatchMasking",
-    "TeacherTargets",
-    "get_callbacks",
+    'AnnealWeight',
+    'UnfreezeBackbone',
+    'PatchMasking',
+    'TeacherTargets',
+    'get_callbacks',
 ]
 
 
@@ -64,7 +64,7 @@ class AnnealWeight(Callback):
         # pl_module.register_buffer(self.attr_name, torch.tensor(self.init_val))
         setattr(pl_module, self.attr_name, torch.tensor(self.init_val))
 
-    def on_train_epoch_start(self, trainer: "pl.Trainer", pl_module: "pl.LightningModule") -> None:
+    def on_train_epoch_start(self, trainer: 'pl.Trainer', pl_module: 'pl.LightningModule') -> None:
         """Increment the annealed weight attribute at the start of each training epoch."""
         if pl_module.current_epoch <= self.freeze_until_epoch:
             pass
@@ -172,11 +172,11 @@ class UnfreezeBackbone(Callback):
         optimizer = pl_module.optimizers()
         assert not isinstance(optimizer, list)
         # Check our assumptions about param group indices
-        assert optimizer.param_groups[0]["name"] == "backbone"
+        assert optimizer.param_groups[0]['name'] == 'backbone'
 
-        head_lr = optimizer.param_groups[1]["lr"]
+        head_lr = optimizer.param_groups[1]['lr']
 
-        optimizer.param_groups[0]["lr"] = self._get_backbone_lr(
+        optimizer.param_groups[0]['lr'] = self._get_backbone_lr(
             pl_module.global_step, pl_module.current_epoch, head_lr
         )
 
@@ -273,10 +273,10 @@ class PatchMasking(Callback):
 
         # Extract images from batch
         if isinstance(batch, dict):
-            if "images" in batch:
-                images = batch["images"]
-            elif "frames" in batch:
-                images = batch["frames"]
+            if 'images' in batch:
+                images = batch['images']
+            elif 'frames' in batch:
+                images = batch['frames']
             else:
                 return
         else:
@@ -292,10 +292,10 @@ class PatchMasking(Callback):
 
         # Update the batch with masked images
         if isinstance(batch, dict):
-            if "images" in batch:
-                batch["images"] = masked_images
-            elif "frames" in batch:
-                batch["frames"] = masked_images
+            if 'images' in batch:
+                batch['images'] = masked_images
+            elif 'frames' in batch:
+                batch['frames'] = masked_images
         else:
             # Replace the batch entirely
             batch = masked_images
@@ -312,7 +312,7 @@ class PatchMasking(Callback):
 
         # Log curriculum information - only log numeric values
         pl_module.log(
-            "patch_mask_ratio", schedule_info['mask_ratio'],
+            'patch_mask_ratio', schedule_info['mask_ratio'],
             on_step=False, on_epoch=True, prog_bar=True,
         )
 
@@ -415,10 +415,10 @@ class PatchMasker:
         if patch_mask_config is None:
             patch_mask_config = {}
 
-        self.patch_init_step = patch_mask_config.get("init_step", 700)
-        self.patch_final_step = patch_mask_config.get("final_step", 5000)
-        self.patch_init_ratio = patch_mask_config.get("init_ratio", 0.1)
-        self.patch_final_ratio = patch_mask_config.get("final_ratio", 0.5)
+        self.patch_init_step = patch_mask_config.get('init_step', 700)
+        self.patch_final_step = patch_mask_config.get('final_step', 5000)
+        self.patch_init_ratio = patch_mask_config.get('init_ratio', 0.1)
+        self.patch_final_ratio = patch_mask_config.get('final_ratio', 0.5)
 
         # Automatically enable patch masking if final_ratio > 0
         self.use_patch_masking = self.patch_final_ratio > 0.0
@@ -539,7 +539,7 @@ class PatchMasker:
         if self.use_patch_masking:
             if current_step < self.patch_init_step:
                 current_mask_ratio = 0.0
-                curriculum_progress = "0.0%"
+                curriculum_progress = '0.0%'
                 steps_to_patch_masking = self.patch_init_step - current_step
                 steps_to_max_masking = self.patch_final_step - current_step
             else:
@@ -549,21 +549,21 @@ class PatchMasker:
                     self.patch_init_ratio
                     + progress * (self.patch_final_ratio - self.patch_init_ratio)
                 )
-                curriculum_progress = f"{progress * 100:.1f}%"
+                curriculum_progress = f'{progress * 100:.1f}%'
                 steps_to_patch_masking = 0
                 steps_to_max_masking = max(0, self.patch_final_step - current_step)
         else:
             current_mask_ratio = 0.0
-            curriculum_progress = "0.0%"
+            curriculum_progress = '0.0%'
             steps_to_max_masking = 0
             steps_to_patch_masking = 0
 
         return {
-            "step": current_step,
-            "mask_ratio": current_mask_ratio,
-            "curriculum_progress": curriculum_progress,
-            "steps_to_patch_masking": steps_to_patch_masking,
-            "steps_to_max_masking": steps_to_max_masking
+            'step': current_step,
+            'mask_ratio': current_mask_ratio,
+            'curriculum_progress': curriculum_progress,
+            'steps_to_patch_masking': steps_to_patch_masking,
+            'steps_to_max_masking': steps_to_max_masking
         }
 
     def should_start_patch_masking(
@@ -598,9 +598,9 @@ class JSONInferenceProgressTracker(Callback):
     def _save_progress(self, current: int, total: int) -> None:
         """Helper function to write the progress dictionary to the JSON file."""
         progress_data = {
-            "completed": current,
-            "total": total,
-            "timestamp": time.time(),
+            'completed': current,
+            'total': total,
+            'timestamp': time.time(),
         }
 
         # Use a temporary file and rename to ensure atomic write,
@@ -608,7 +608,7 @@ class JSONInferenceProgressTracker(Callback):
         filepath = Path(self.filepath)
         temp_filepath = filepath.with_name(f'{filepath.name}.tmp')
         try:
-            with open(temp_filepath, "w") as f:
+            with open(temp_filepath, 'w') as f:
                 json.dump(progress_data, f, indent=4)
             temp_filepath.replace(filepath)
         except Exception as e:
@@ -676,11 +676,11 @@ class JSONTrainingProgressTracker(Callback):
         information that we should not entirely overwrite.
         """
         progress_data = {
-            "status": "TRAINING" if completed < total else "EVALUATING",
-            "progress": {
-                "completed": completed,
-                "total": total,
-                "timestamp": time.time(),
+            'status': 'TRAINING' if completed < total else 'EVALUATING',
+            'progress': {
+                'completed': completed,
+                'total': total,
+                'timestamp': time.time(),
             },
         }
 
@@ -695,7 +695,7 @@ class JSONTrainingProgressTracker(Callback):
         # preventing external readers from getting a half-written file.
         temp_filepath = filepath.with_name(f'{filepath.name}.tmp')
         try:
-            with open(temp_filepath, "w") as f:
+            with open(temp_filepath, 'w') as f:
                 json.dump(new_file_contents, f, indent=4)
             temp_filepath.replace(filepath)
         except Exception as e:

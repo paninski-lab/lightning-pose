@@ -81,7 +81,7 @@ __all__: list[str] = []
 def build_video_reader(
     reader: _Reader | None,
     probe_video: str,
-    model_type: Literal["base", "context"],
+    model_type: Literal['base', 'context'],
     dali_config: dict | DictConfig | ListConfig,
     filenames: list[str] | list[list[str]],
     resize_dims: list[int] | None,
@@ -134,18 +134,18 @@ def build_video_reader(
         # actually present, so building its pipeline with no CUDA device raises at
         # construction time. Neither backend is worth even probing without a GPU to
         # lose, so skip straight to opencv, the unconditional cross-platform fallback.
-        reader = "opencv"
+        reader = 'opencv'
         if torch.cuda.is_available():
             from lightning_pose.data.video.pynvvc import is_pynvvc_available
             if is_pynvvc_available(probe_video):
-                reader = "pynvvc"
+                reader = 'pynvvc'
             else:
                 try:
                     import lightning_pose.data.video.dali  # noqa: F401  probe importability
-                    reader = "dali"
+                    reader = 'dali'
                 except ImportError:
-                    reader = "opencv"
-    elif reader == "dali":
+                    reader = 'opencv'
+    elif reader == 'dali':
         try:
             import lightning_pose.data.video.dali  # noqa: F401  probe importability
         except ImportError as e:
@@ -155,7 +155,7 @@ def build_video_reader(
                 "macOS/Windows/other architectures). Pass reader='pynvvc'/'opencv' or "
                 "omit reader to auto-select."
             ) from e
-    elif reader == "pynvvc":
+    elif reader == 'pynvvc':
         from lightning_pose.data.video.pynvvc import is_pynvvc_available
         if not is_pynvvc_available(probe_video):
             raise RuntimeError(
@@ -166,7 +166,7 @@ def build_video_reader(
                 "see the warning/debug log just above for the specific reason). Pass "
                 "reader='dali'/'opencv' or omit reader to auto-select."
             )
-    elif reader == "opencv":
+    elif reader == 'opencv':
         from lightning_pose.data.video.opencv import is_opencv_available
         if not is_opencv_available(probe_video):
             raise RuntimeError(
@@ -176,10 +176,10 @@ def build_video_reader(
             )
     logger.info(f"build_video_reader: using '{reader}' reader backend")
 
-    if reader == "dali":
+    if reader == 'dali':
         from lightning_pose.data.video.dali import PrepareDALI  # avoids cpu-only ImportError
         vid_pred_class = PrepareDALI(
-            train_stage="predict",
+            train_stage='predict',
             model_type=model_type,
             dali_config=dali_config,
             # Important: This will be a list of lists for multiview.
@@ -188,7 +188,7 @@ def build_video_reader(
             resize_dims=resize_dims,
             bbox_df=bbox_df,
         )
-    elif reader == "pynvvc":
+    elif reader == 'pynvvc':
         from lightning_pose.data.video.pynvvc import PreparePynvvc  # avoids cpu-only ImportError
         vid_pred_class = PreparePynvvc(
             model_type=model_type,

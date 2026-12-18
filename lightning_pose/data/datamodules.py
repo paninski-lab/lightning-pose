@@ -95,7 +95,7 @@ class BaseDataModule(pl.LightningDataModule):
         if num_workers is not None:
             self.num_workers = num_workers
         else:
-            slurm_cpus = os.getenv("SLURM_CPUS_PER_TASK")
+            slurm_cpus = os.getenv('SLURM_CPUS_PER_TASK')
             if slurm_cpus:
                 self.num_workers = int(slurm_cpus)
             else:
@@ -321,7 +321,7 @@ class UnlabeledDataModule(BaseDataModule):
         test_probability: float | None = None,
         train_frames: float | None = None,
         torch_seed: int = 42,
-        imgaug: Literal["default", "dlc", "dlc-top-down"] = "default",
+        imgaug: Literal['default', 'dlc', 'dlc-top-down'] = 'default',
     ) -> None:
         """Data module that contains labeled and unlabeled data loaders.
 
@@ -372,8 +372,8 @@ class UnlabeledDataModule(BaseDataModule):
         """Sets up the unlabeled data loader."""
         from lightning_pose.data.video.dali import PrepareDALI  # avoids cpu-only ImportError
         dali_prep = PrepareDALI(
-            train_stage="train",
-            model_type="context" if self.dataset.do_context else "base",
+            train_stage='train',
+            model_type='context' if self.dataset.do_context else 'base',
             filenames=self.filenames,
             resize_dims=[self.dataset.height, self.dataset.width],
             dali_config=self.dali_config,
@@ -404,4 +404,4 @@ class UnlabeledDataModule(BaseDataModule):
         # The reason to have a minimum number of batches is so that when labeled data is
         # scarce, the model sees more unlabeled data per epoch instead of just stopping
         # (empirically better).
-        return CombinedLoader(loader, mode="max_size_cycle")
+        return CombinedLoader(loader, mode='max_size_cycle')

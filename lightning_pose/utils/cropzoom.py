@@ -25,11 +25,11 @@ logger = logging.getLogger(__name__)
 
 # to ignore imports for sphix-autoapidoc
 __all__ = [
-    "generate_bbox",
-    "smooth_bbox",
-    "crop_video",
-    "crop_labeled_frames",
-    "generate_cropped_csv_file",
+    'generate_bbox',
+    'smooth_bbox',
+    'crop_video',
+    'crop_labeled_frames',
+    'generate_cropped_csv_file',
 ]
 
 
@@ -78,29 +78,29 @@ def _compute_bbox_df(
             if neither is provided, or if ``confidence_thresh`` is positive and ``pred_df`` has
             no likelihood columns.
     """
-    bodyparts = pred_df.columns.get_level_values("bodyparts")
-    coords = pred_df.columns.get_level_values("coords")
+    bodyparts = pred_df.columns.get_level_values('bodyparts')
+    coords = pred_df.columns.get_level_values('coords')
     in_anchors = np.ones(len(bodyparts), dtype=bool)
     if len(anchor_keypoints) > 0:
         # Validate anchor keypoints.
         invalid_keypoints = set(anchor_keypoints) - set(bodyparts)
         assert (
             not invalid_keypoints
-        ), f"Anchor keypoints not found in DataFrame: {invalid_keypoints}"
+        ), f'Anchor keypoints not found in DataFrame: {invalid_keypoints}'
         in_anchors = np.asarray(bodyparts.isin(anchor_keypoints))
 
     # Shape: (frames, keypoints, x|y)
     keypoints_per_frame = (
-        pred_df.loc[:, in_anchors & np.asarray(coords.isin(["x", "y"]))]
+        pred_df.loc[:, in_anchors & np.asarray(coords.isin(['x', 'y']))]
         .to_numpy(dtype=np.float64)
         .reshape(pred_df.shape[0], -1, 2)
     )
 
     # Shape: (frames, keypoints); likelihood is only needed when a threshold is applied
     if confidence_thresh > 0:
-        is_likelihood = in_anchors & np.asarray(coords == "likelihood")
+        is_likelihood = in_anchors & np.asarray(coords == 'likelihood')
         if not is_likelihood.any():
-            raise ValueError("confidence_thresh requires likelihood columns in the predictions.")
+            raise ValueError('confidence_thresh requires likelihood columns in the predictions.')
         confidence = pred_df.loc[:, is_likelihood].to_numpy(dtype=np.float64)
     else:
         confidence = np.ones(keypoints_per_frame.shape[:2])
@@ -114,7 +114,7 @@ def _compute_bbox_df(
         confidence_thresh=confidence_thresh,
     )
     bbox_df = pd.DataFrame(
-        bboxes.numpy(), index=pd.Index(pred_df.index), columns=pd.Index(["x", "y", "h", "w"]),
+        bboxes.numpy(), index=pd.Index(pred_df.index), columns=pd.Index(['x', 'y', 'h', 'w']),
     )
     if not bool(is_valid.all()):
         bbox_df = bbox_df.astype(float)
@@ -129,7 +129,7 @@ def _video_frame_size(video_file: Path) -> tuple[int, int]:
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     cap.release()
     if height <= 0 or width <= 0:
-        raise ValueError(f"could not read the frame size of {video_file}")
+        raise ValueError(f'could not read the frame size of {video_file}')
     return height, width
 
 
@@ -159,7 +159,7 @@ def _fill_invalid_bboxes(
     Raises:
         ValueError: if there are invalid frames and the matching argument is missing.
     """
-    is_invalid = bbox_df["x"].isna().to_numpy()
+    is_invalid = bbox_df['x'].isna().to_numpy()
     if not is_invalid.any():
         return bbox_df.astype(np.int64)
     num_invalid = int(is_invalid.sum())
@@ -167,7 +167,7 @@ def _fill_invalid_bboxes(
     if video_file is not None:
         height, width = _video_frame_size(video_file)
         bbox_df = bbox_df.ffill()
-        bbox_df.loc[bbox_df["x"].isna()] = [0, 0, height, width]
+        bbox_df.loc[bbox_df['x'].isna()] = [0, 0, height, width]
         logger.warning(
             f"{num_invalid}/{len(bbox_df)} frames have too few usable anchor keypoints; "
             f"using the previous frame's box (full frame if there is none)"
@@ -179,16 +179,16 @@ def _fill_invalid_bboxes(
                 width, height = img.size
             bbox_df.loc[idx] = [0, 0, height, width]
         # full-frame boxes can be far larger than typical crops, so name the affected images
-        paths_str = "\n".join(f"  {idx}" for idx in idx_invalid)
+        paths_str = '\n'.join(f'  {idx}' for idx in idx_invalid)
         logger.warning(
-            f"{num_invalid}/{len(bbox_df)} labeled frames have too few usable anchor keypoints; "
-            f"using the full frame, which may be much larger than typical crops. Check or "
-            f"drop these frames:\n{paths_str}"
+            f'{num_invalid}/{len(bbox_df)} labeled frames have too few usable anchor keypoints; '
+            f'using the full frame, which may be much larger than typical crops. Check or '
+            f'drop these frames:\n{paths_str}'
         )
     else:
         raise ValueError(
-            f"{num_invalid} frames have too few usable anchor keypoints; pass video_file or "
-            f"data_dir so a fallback box can be chosen."
+            f'{num_invalid} frames have too few usable anchor keypoints; pass video_file or '
+            f'data_dir so a fallback box can be chosen.'
         )
     return bbox_df.astype(np.int64)
 
@@ -266,7 +266,7 @@ def _crop_images(bbox_df: pd.DataFrame, root_directory: Path, output_directory: 
     crop_calls: dict[Path, tuple[Path, tuple[int, int, int, int], Path]] = {}
 
     for center_img_path, row in tqdm.tqdm(
-        bbox_df.iterrows(), total=len(bbox_df), desc="Building crop tasks"
+        bbox_df.iterrows(), total=len(bbox_df), desc='Building crop tasks'
     ):
         # TODO Add unit tests for this logic.
         center_img_path = Path(str(center_img_path))
@@ -292,7 +292,7 @@ def _crop_images(bbox_df: pd.DataFrame, root_directory: Path, output_directory: 
         for _ in tqdm.tqdm(
             pool.imap(_star_crop_image, crop_calls.values()),
             total=len(crop_calls),
-            desc="Cropping images",
+            desc='Cropping images',
         ):
             pass
 
@@ -338,8 +338,8 @@ def _crop_video_moviepy(video_file: Path, bbox_df: pd.DataFrame, output_file: Pa
 
     # convert to nearest even integer; np.nanmedian on the raw array because pandas 3 types
     # Series.median() as Series | Any, which pyright rejects as a size
-    h = round(float(np.nanmedian(bbox_df["h"].to_numpy())) / 2) * 2
-    w = round(float(np.nanmedian(bbox_df["w"].to_numpy())) / 2) * 2
+    h = round(float(np.nanmedian(bbox_df['h'].to_numpy())) / 2) * 2
+    w = round(float(np.nanmedian(bbox_df['w'].to_numpy())) / 2) * 2
 
     def crop_frame(get_frame: Any, t: float) -> np.ndarray:
         """Crop a single video frame at time ``t`` to the bounding box for that frame."""
@@ -375,9 +375,9 @@ def _crop_video_moviepy(video_file: Path, bbox_df: pd.DataFrame, output_file: Pa
 
         return cv2.resize(cropped_frame, (w, h))
 
-    cropped_clip = clip.transform(crop_frame, apply_to="mask")
+    cropped_clip = clip.transform(crop_frame, apply_to='mask')
 
-    cropped_clip.write_videofile(str(output_file), codec="libx264")
+    cropped_clip.write_videofile(str(output_file), codec='libx264')
 
 
 def generate_bbox(
@@ -525,7 +525,7 @@ def generate_cropped_csv_file(
     input_csv_file: str | Path,
     input_bbox_file: str | Path,
     output_csv_file: str | Path,
-    mode: str = "subtract",
+    mode: str = 'subtract',
 ) -> None:
     """
     Adjusts coordinates in the input CSV file either by adding or subtracting
@@ -542,8 +542,8 @@ def generate_cropped_csv_file(
     Raises:
         ValueError: If the provided mode is not "add" or "subtract".
     """
-    if mode not in ("add", "subtract"):
-        raise ValueError(f"{mode} is not a valid mode")
+    if mode not in ('add', 'subtract'):
+        raise ValueError(f'{mode} is not a valid mode')
     # Read csv file from pose_model.cfg.data.csv_file
     # TODO: reuse header_rows logic from datasets.py
     csv_data = pd.read_csv(input_csv_file, header=[0, 1, 2], index_col=0)
@@ -552,8 +552,8 @@ def generate_cropped_csv_file(
     bbox_data = pd.read_csv(input_bbox_file, index_col=0)
 
     for col in csv_data.columns:
-        if col[-1] in ("x", "y"):
-            if mode == "subtract":
+        if col[-1] in ('x', 'y'):
+            if mode == 'subtract':
                 csv_data[col] = csv_data[col] - bbox_data[col[-1]]
             else:
                 csv_data[col] = csv_data[col] + bbox_data[col[-1]]

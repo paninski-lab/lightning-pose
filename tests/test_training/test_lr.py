@@ -15,14 +15,14 @@ def _get_base_cfg(cfg):
     return OmegaConf.merge(
         cfg,
         {
-            "training": {
-                "train_frames": 2,
-                "train_batch_size": 1,
-                "check_val_every_n_epoch": 100,  # dont check val for performance
+            'training': {
+                'train_frames': 2,
+                'train_batch_size': 1,
+                'check_val_every_n_epoch': 100,  # dont check val for performance
             },
-            "model": {
-                "backbone": "resnet18",  # lightweight
-                "losses_to_use": [],  # disable PCA, too few observations
+            'model': {
+                'backbone': 'resnet18',  # lightweight
+                'losses_to_use': [],  # disable PCA, too few observations
             },
         },
     )
@@ -33,13 +33,13 @@ def test_unfreeze_epoch(cfg: DictConfig | ListConfig, tmp_path: Path):
     cfg = OmegaConf.merge(
         cfg,
         {
-            "training": {
-                "min_epochs": 12,
-                "max_epochs": 12,
-                "unfreezing_epoch": 1,
-                "lr_scheduler_params": {
-                    "multisteplr": {
-                        "milestones": [9, 11],
+            'training': {
+                'min_epochs': 12,
+                'max_epochs': 12,
+                'unfreezing_epoch': 1,
+                'lr_scheduler_params': {
+                    'multisteplr': {
+                        'milestones': [9, 11],
                     }
                 },
             },
@@ -49,13 +49,13 @@ def test_unfreeze_epoch(cfg: DictConfig | ListConfig, tmp_path: Path):
     train(cfg, model_dir=tmp_path, skip_evaluation=True)
 
     reader = tbparse.SummaryReader(
-        str(tmp_path / "tb_logs" / "my_base_toy_model"), pivot=True
+        str(tmp_path / 'tb_logs' / 'my_base_toy_model'), pivot=True
     )
 
     # learning rate is logged every step (the value in effect when the step starts).
     # 2 steps per epoch, [::2] gets every 2nd element, so the value at the start of each epoch.
-    backbone_lr_at_epoch = reader.scalars["lr-Adam/backbone"].tolist()[::2]
-    upsampling_lr_at_epoch = reader.scalars["lr-Adam/head"].tolist()[::2]
+    backbone_lr_at_epoch = reader.scalars['lr-Adam/backbone'].tolist()[::2]
+    upsampling_lr_at_epoch = reader.scalars['lr-Adam/head'].tolist()[::2]
 
     # Pin some values I saw on tensorboard. Not perfect, but a good change detector
     # and illustrative of the difference between epoch and step-wise unfreezing.
@@ -84,13 +84,13 @@ def test_steps(cfg: DictConfig | ListConfig, tmp_path: Path):
     cfg = OmegaConf.merge(
         cfg,
         {
-            "training": {
-                "min_steps": 13,
-                "max_steps": 13,
-                "unfreezing_step": 1,
-                "lr_scheduler_params": {
-                    "multisteplr": {
-                        "milestone_steps": [9, 11],
+            'training': {
+                'min_steps': 13,
+                'max_steps': 13,
+                'unfreezing_step': 1,
+                'lr_scheduler_params': {
+                    'multisteplr': {
+                        'milestone_steps': [9, 11],
                     }
                 },
             },
@@ -106,12 +106,12 @@ def test_steps(cfg: DictConfig | ListConfig, tmp_path: Path):
     train(cfg, model_dir=tmp_path, skip_evaluation=True)
 
     reader = tbparse.SummaryReader(
-        str(tmp_path / "tb_logs" / "my_base_toy_model"), pivot=True
+        str(tmp_path / 'tb_logs' / 'my_base_toy_model'), pivot=True
     )
 
     # learning rate is logged every step (the value in effect when the step starts).
-    backbone_lr_at_step = reader.scalars["lr-Adam/backbone"].tolist()
-    upsampling_lr_at_step = reader.scalars["lr-Adam/head"].tolist()
+    backbone_lr_at_step = reader.scalars['lr-Adam/backbone'].tolist()
+    upsampling_lr_at_step = reader.scalars['lr-Adam/head'].tolist()
 
     # Pin some values I saw on tensorboard. Not perfect, but a good change detector
     # and illustrative of the difference between epoch and step-wise unfreezing.

@@ -24,7 +24,7 @@ from lightning_pose.losses.losses import (
 )
 from lightning_pose.utils.pca import format_multiview_data_for_pca
 
-stage: Literal["train"] = 'train'
+stage: Literal['train'] = 'train'
 device = 'cpu'
 
 
@@ -625,10 +625,10 @@ class TestRegressionRMSELoss:
         loss, logs = rmse_loss(true_keypoints, predicted_keypoints, stage=stage)
         assert loss.shape == torch.Size([])
         assert loss == 0.0
-        assert logs[0]["name"] == f"{stage}_rmse_loss"
-        assert logs[0]["value"] == loss
-        assert logs[1]["name"] == "rmse_weight"
-        assert logs[1]["value"] == rmse_loss.weight
+        assert logs[0]['name'] == f'{stage}_rmse_loss'
+        assert logs[0]['value'] == loss
+        assert logs[1]['name'] == 'rmse_weight'
+        assert logs[1]['value'] == rmse_loss.weight
 
     def test_rmse_from_mse(self, mse_loss, rmse_loss):
         n = 4
@@ -659,10 +659,10 @@ class TestPairwiseProjectionsLoss:
         loss, logs = pp_loss(keypoints_targ_3d, keypoints_pred_3d, stage=stage)
         assert loss.shape == torch.Size([])
         assert loss == 0.0
-        assert logs[0]["name"] == f"{stage}_supervised_pairwise_projections_loss"
-        assert logs[0]["value"] == loss
-        assert logs[1]["name"] == "supervised_pairwise_projections_weight"
-        assert logs[1]["value"] == pp_loss.weight
+        assert logs[0]['name'] == f'{stage}_supervised_pairwise_projections_loss'
+        assert logs[0]['value'] == loss
+        assert logs[1]['name'] == 'supervised_pairwise_projections_weight'
+        assert logs[1]['value'] == pp_loss.weight
 
     def test_actual_values(self, pp_loss):
         num_batch = 2
@@ -686,7 +686,7 @@ class TestPairwiseProjectionsLoss:
         assert loss.item() == 0.0
         loss.backward()
         assert keypoints_pred_3d.grad is not None
-        assert not torch.isnan(keypoints_pred_3d.grad).any(), "gradients contain NaN values"
+        assert not torch.isnan(keypoints_pred_3d.grad).any(), 'gradients contain NaN values'
 
     def test_predictions_all_nans(self, pp_loss):
         num_batch = 1
@@ -701,7 +701,7 @@ class TestPairwiseProjectionsLoss:
         assert loss.item() == 0.0
         loss.backward()
         assert keypoints_pred_3d.grad is not None
-        assert not torch.isnan(keypoints_pred_3d.grad).any(), "gradients contain NaN values"
+        assert not torch.isnan(keypoints_pred_3d.grad).any(), 'gradients contain NaN values'
 
     def test_targets_partial_nans(self, pp_loss):
         num_batch = 2
@@ -719,7 +719,7 @@ class TestPairwiseProjectionsLoss:
         assert loss.isclose(expected_loss)
         loss.backward()
         assert keypoints_pred_3d.grad is not None
-        assert not torch.isnan(keypoints_pred_3d.grad).any(), "gradients contain NaN values"
+        assert not torch.isnan(keypoints_pred_3d.grad).any(), 'gradients contain NaN values'
 
     def test_predictions_partial_nans(self, pp_loss):
         num_batch = 3
@@ -737,7 +737,7 @@ class TestPairwiseProjectionsLoss:
         assert loss.isclose(expected_loss)
         loss.backward()
         assert keypoints_pred_3d.grad is not None
-        assert not torch.isnan(keypoints_pred_3d.grad).any(), "gradients contain NaN values"
+        assert not torch.isnan(keypoints_pred_3d.grad).any(), 'gradients contain NaN values'
 
 
 class TestReprojectionHeatmapLoss:
@@ -778,10 +778,10 @@ class TestReprojectionHeatmapLoss:
 
         # Loss should be positive when predictions differ from targets
         assert loss.item() > 0.0
-        assert logs[0]["name"] == f"{stage}_supervised_reprojection_heatmap_mse_loss"
-        assert logs[0]["value"] == loss
-        assert logs[1]["name"] == "supervised_reprojection_heatmap_mse_weight"
-        assert logs[1]["value"] == rh_loss.weight
+        assert logs[0]['name'] == f'{stage}_supervised_reprojection_heatmap_mse_loss'
+        assert logs[0]['value'] == loss
+        assert logs[1]['name'] == 'supervised_reprojection_heatmap_mse_weight'
+        assert logs[1]['value'] == rh_loss.weight
 
     def test_targets_all_zeros(self, rh_loss):
         """Test behavior when all target heatmaps are zeros (invalid keypoints)."""
@@ -807,11 +807,11 @@ class TestReprojectionHeatmapLoss:
         loss.backward()
         # Gradients should be well-behaved (not NaN)
         assert keypoints_pred_2d.grad is not None
-        assert not torch.isnan(keypoints_pred_2d.grad).any(), "gradients contain NaN values"
+        assert not torch.isnan(keypoints_pred_2d.grad).any(), 'gradients contain NaN values'
 
     def test_none_reprojected_keypoints_raises_error(self, rh_loss):
         """Test that passing None for reprojected keypoints raises ValueError."""
-        stage = "train"
+        stage = 'train'
         batch_size = 2
         num_keypoints = 4
         heatmap_height = 64
@@ -824,7 +824,7 @@ class TestReprojectionHeatmapLoss:
         with pytest.raises(ValueError) as exc_info:
             rh_loss(heatmaps_targ, None, stage=stage)
 
-        assert "Reprojected keypoints not available" in str(exc_info.value)
+        assert 'Reprojected keypoints not available' in str(exc_info.value)
         assert stage in str(exc_info.value)
 
     def test_targets_partial_zeros(self, rh_loss):
@@ -852,7 +852,7 @@ class TestReprojectionHeatmapLoss:
         assert loss.item() > 0.0
         loss.backward()
         assert keypoints_pred_2d.grad is not None
-        assert not torch.isnan(keypoints_pred_2d.grad).any(), "gradients contain NaN values"
+        assert not torch.isnan(keypoints_pred_2d.grad).any(), 'gradients contain NaN values'
 
     def test_gradient_flow(self, rh_loss):
         """Test that gradients flow properly through the loss."""

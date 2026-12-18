@@ -21,9 +21,9 @@ def test_multiview_transformer_vits_dino(
     """Test initialization and training of a multiview model with heatmap head."""
 
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap_multiview_transformer"
-    cfg_tmp.model.backbone = "vits_dino"
-    cfg_tmp.model.head = "heatmap_cnn"
+    cfg_tmp.model.model_type = 'heatmap_multiview_transformer'
+    cfg_tmp.model.backbone = 'vits_dino'
+    cfg_tmp.model.head = 'heatmap_cnn'
     cfg_tmp.model.losses_to_use = []
 
     # make mock dataset that returns fake camera parameters
@@ -56,9 +56,9 @@ def test_multiview_transformer_vits_dinov2(
     """Test initialization and training of a multiview model with heatmap head."""
 
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap_multiview_transformer"
-    cfg_tmp.model.backbone = "vits_dinov2"
-    cfg_tmp.model.head = "heatmap_cnn"
+    cfg_tmp.model.model_type = 'heatmap_multiview_transformer'
+    cfg_tmp.model.backbone = 'vits_dinov2'
+    cfg_tmp.model.head = 'heatmap_cnn'
     cfg_tmp.model.losses_to_use = []
 
     # make mock dataset that returns fake camera parameters
@@ -91,9 +91,9 @@ def test_multiview_transformer_vitb_imagenet(
     """Test initialization and training of a multiview model with heatmap head."""
 
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap_multiview_transformer"
-    cfg_tmp.model.backbone = "vitb_imagenet"
-    cfg_tmp.model.head = "heatmap_cnn"
+    cfg_tmp.model.model_type = 'heatmap_multiview_transformer'
+    cfg_tmp.model.backbone = 'vitb_imagenet'
+    cfg_tmp.model.head = 'heatmap_cnn'
     cfg_tmp.model.losses_to_use = []
 
     # make mock dataset that returns fake camera parameters
@@ -125,9 +125,9 @@ def test_multiview_transformer_vitb_sam_raises(
     from lightning_pose.models import get_model
 
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap_multiview_transformer"
-    cfg_tmp.model.backbone = "vitb_sam"
-    cfg_tmp.model.head = "heatmap_cnn"
+    cfg_tmp.model.model_type = 'heatmap_multiview_transformer'
+    cfg_tmp.model.backbone = 'vitb_sam'
+    cfg_tmp.model.head = 'heatmap_cnn'
     cfg_tmp.model.losses_to_use = []
 
     data_module = get_data_module(
@@ -154,10 +154,10 @@ def test_semisupervised_multiview_transformer_temporal(
     """Test initialization and training of a semi-supervised multiview model with heatmap head."""
 
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap_multiview_transformer"
-    cfg_tmp.model.backbone = "vits_dino"
-    cfg_tmp.model.head = "heatmap_cnn"
-    cfg_tmp.model.losses_to_use = ["temporal"]
+    cfg_tmp.model.model_type = 'heatmap_multiview_transformer'
+    cfg_tmp.model.backbone = 'vits_dino'
+    cfg_tmp.model.head = 'heatmap_cnn'
+    cfg_tmp.model.losses_to_use = ['temporal']
 
     # make mock dataset that returns fake camera parameters
     from lightning_pose.data import get_data_module
@@ -183,7 +183,7 @@ class MockCameraDatasetWrapper(MultiviewHeatmapDataset):
 
     def __init__(self, original_dataset, num_views=2, image_height=256, image_width=256):
         self.original_dataset = original_dataset
-        self.view_names = [f"view{i}" for i in range(num_views)]
+        self.view_names = [f'view{i}' for i in range(num_views)]
         self.image_resize_height = image_height
         self.image_resize_width = image_width
 

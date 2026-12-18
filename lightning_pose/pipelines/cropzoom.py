@@ -299,7 +299,7 @@ class CropZoomPipeline(Pipeline):
         if self.bbox_stage.num_fallback > 0:
             logger.warning(
                 f'{self.bbox_stage.num_fallback} of {len(bbox_df)} frames had no usable '
-                f'detection and reused the previous frame\'s bbox'
+                f"detection and reused the previous frame's bbox"
             )
         preds_df.to_csv(output_dir / prediction_csv_name(video_file))
         # lineterminator='\n' keeps output byte-identical across platforms, as in generate_bbox

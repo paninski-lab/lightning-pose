@@ -19,12 +19,12 @@ BBOX_CSV_NAME = 'bbox.csv'
 
 # to ignore imports for sphinx-autoapidoc
 __all__ = [
-    "BBOX_CSV_NAME",
-    "PREDICTIONS_CSV_NAME",
-    "get_context_img_paths",
-    "resolve_path",
-    "return_absolute_data_paths",
-    "return_absolute_path",
+    'BBOX_CSV_NAME',
+    'PREDICTIONS_CSV_NAME',
+    'get_context_img_paths',
+    'resolve_path',
+    'return_absolute_data_paths',
+    'return_absolute_path',
 ]
 
 
@@ -40,12 +40,12 @@ def return_absolute_path(possibly_relative_path: str, n_dirs_back: int = 3) -> s
         # on the separator loses the drive letter's root marker (str.split gives 'C:', not
         # 'C:\\'), and os.path.join then silently drops the separator after it.
         base_dir = Path.cwd().parents[n_dirs_back - 1]
-        if base_dir.name == "multirun":
+        if base_dir.name == 'multirun':
             # hydra multirun, go one dir back
             base_dir = base_dir.parent
         abs_path = base_dir / possibly_relative_path
     if not abs_path.exists():
-        raise OSError(f"{abs_path} is not a valid path")
+        raise OSError(f'{abs_path} is not a valid path')
     return str(abs_path)
 
 
@@ -112,7 +112,7 @@ def get_context_img_paths(center_img_path: Path) -> list[Path]:
 
     Negative indices are floored at 0.
     """
-    match = re.search(r"(\d+)", center_img_path.stem)
+    match = re.search(r'(\d+)', center_img_path.stem)
     assert match is not None, (
         f"No frame index in filename, can't get context frames: {center_img_path.name}"
     )

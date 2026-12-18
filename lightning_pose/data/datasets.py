@@ -173,8 +173,8 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
         if resize:
             assert imgaug_transform is not None
             imgaug_transform.add(iaa.Resize({
-                "height": image_resize_height,
-                "width": image_resize_width,
+                'height': image_resize_height,
+                'width': image_resize_width,
             }))
             if corpus is not None:
                 corpus.append_resize(image_resize_height, image_resize_width)
@@ -214,7 +214,7 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
 
         self.imgaug_hflip = imgaug_hflip
         if imgaug_hflip:
-            logger.info("applying horizontal flip")
+            logger.info('applying horizontal flip')
             self._hflip_swap_indices = self._build_hflip_swap_indices(self.keypoint_names)
         else:
             self._hflip_swap_indices = np.arange(self.num_keypoints, dtype=np.intp)
@@ -359,7 +359,7 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
             do_hflip = self.imgaug_hflip and np.random.random() < 0.5
             # read image from file and apply transformations (if any)
             # if 1 color channel, change to 3.
-            image = Image.open(img_path).convert("RGB")
+            image = Image.open(img_path).convert('RGB')
             if imgaug_pipeline is not None:
                 imgs_aug, kps_aug = imgaug_pipeline(  # type: ignore[misc]
                     images=np.expand_dims(np.array(image), axis=0),
@@ -392,7 +392,7 @@ class BaseTrackingDataset(torch.utils.data.Dataset):
                     # revert to center frame
                     path = context_img_paths[2]
                 # if 1 color channel, change to 3.
-                image = Image.open(path).convert("RGB")
+                image = Image.open(path).convert('RGB')
                 images.append(np.asarray(image))
 
             # decide flip once so all context frames get the same transformation
@@ -579,11 +579,11 @@ class HeatmapDataset(BaseTrackingDataset):
         self,
         example_dict: BaseLabeledExampleDict,
         ignore_nans: bool = False,
-    ) -> Float[torch.Tensor, "num_keypoints heatmap_height heatmap_width"]:
+    ) -> Float[torch.Tensor, 'num_keypoints heatmap_height heatmap_width']:
         """Compute 2D heatmaps from arbitrary (x, y) coordinates."""
 
         # reshape
-        keypoints = example_dict["keypoints"].reshape(self.num_keypoints, 2)
+        keypoints = example_dict['keypoints'].reshape(self.num_keypoints, 2)
 
         # introduce nans where data augmentation has moved the keypoint out of the original frame
         if not ignore_nans:
@@ -600,8 +600,8 @@ class HeatmapDataset(BaseTrackingDataset):
             keypoints[new_nans, :] = torch.nan
 
         vis = (
-            example_dict["visibility"].unsqueeze(0)
-            if example_dict["visibility"].numel() > 0
+            example_dict['visibility'].unsqueeze(0)
+            if example_dict['visibility'].numel() > 0
             else None
         )
 
@@ -638,7 +638,7 @@ class HeatmapDataset(BaseTrackingDataset):
         # call base dataset to get an image and labels
         example_dict: BaseLabeledExampleDict = super().__getitem__(idx)
         # compute the corresponding heatmaps
-        example_dict["heatmaps"] = self.compute_heatmap(example_dict, ignore_nans)  # type: ignore[typeddict-unknown-key]
+        example_dict['heatmaps'] = self.compute_heatmap(example_dict, ignore_nans)  # type: ignore[typeddict-unknown-key]
         return example_dict  # type: ignore[return-value]
 
 
@@ -727,7 +727,7 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         """
 
         if len(view_names) != len(csv_paths):
-            raise ValueError("number of names does not match with the number of files!")
+            raise ValueError('number of names does not match with the number of files!')
         logger.info('using MultiviewHeatmapDataset')
         self.corpus: Corpus | None = None  # multi-dataset corpora are single-view only
         self.root_directory = root_directory
@@ -742,8 +742,8 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         if resize:
             assert imgaug_transform is not None
             imgaug_transform.add(iaa.Resize({
-                "height": image_resize_height,
-                "width": image_resize_width,
+                'height': image_resize_height,
+                'width': image_resize_width,
             }))
         self.imgaug_transform = imgaug_transform
 
@@ -804,8 +804,8 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         camgroup = CameraGroup.load(str(Path(self.root_directory) / calib_file))
         cam_names = camgroup.get_names()
         assert np.all(cam_names == self.view_names), (
-            "cfg.data.view_names must have same camera order as camera calibration file; "
-            f"instead found {self.view_names} and {cam_names}."
+            'cfg.data.view_names must have same camera order as camera calibration file; '
+            f'instead found {self.view_names} and {cam_names}.'
         )
         return camgroup
 
@@ -821,7 +821,7 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         Returns:
             tuple of (cam_params_df, cam_params_file_to_camgroup)
         """
-        assert not self.do_context, "3D augmentations for context model not yet supported"
+        assert not self.do_context, '3D augmentations for context model not yet supported'
         cam_params_df = pd.read_csv(camera_params_path, index_col=0, header=[0])
         img_idxs_labels = [
             Path(i).name for i in self.dataset[self.view_names[0]].image_names
@@ -892,7 +892,7 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
                 cam_params_file_to_camgroup[calib_file] = self._load_camgroup(calib_file)
 
         if cam_params_file_to_camgroup and all_found:
-            assert not self.do_context, "3D augmentations for context model not yet supported"
+            assert not self.do_context, '3D augmentations for context model not yet supported'
             cam_params_df = pd.DataFrame(
                 {'file': calib_files}, index=image_names,  # type: ignore[arg-type]
             )
@@ -923,14 +923,14 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         """
         # check if all CSV files have the same number of rows
         if len(set(data_length_by_view.values())) != 1:
-            raise ImportError("the CSV files do not match in row numbers!")
+            raise ImportError('the CSV files do not match in row numbers!')
 
         for key_num, keypoint in enumerate(self.keypoint_names[self.view_names[0]]):
             for view, keypointComp in self.keypoint_names.items():
                 if keypoint != keypointComp[key_num]:
-                    raise ImportError(f"the keypoints are not in correct order! \
+                    raise ImportError(f'the keypoints are not in correct order! \
                                       view: {self.view_names[0]} vs {view} | \
-                                        {keypoint} != {keypointComp}")
+                                        {keypoint} != {keypointComp}')
 
         self.data_length = list(data_length_by_view.values())[0]
         for idx in range(self.data_length):
@@ -939,8 +939,8 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
                 img_file_names.add(Path(heatmaps.image_names[idx]).name)
                 if len(img_file_names) > 1:
                     raise ImportError(
-                        "Discrepancy in image file names across CSV files! "
-                        "index:{idx}, image file names:{img_file_names}"
+                        'Discrepancy in image file names across CSV files! '
+                        'index:{idx}, image file names:{img_file_names}'
                     )
 
     @property
@@ -1063,8 +1063,8 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
             # ensure we have enough points for transformation
             if len(orig_pts) < 3:
                 raise RuntimeError(
-                    "Fewer than 3 valid keypoints in 3d data augmentation; "
-                    "this error should have been caught earlier!"
+                    'Fewer than 3 valid keypoints in 3d data augmentation; '
+                    'this error should have been caught earlier!'
                 )
 
             # transform data points from original coordinate space to frame coordinate
@@ -1085,7 +1085,7 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
                 orig_img.unsqueeze(0),  # (C, H, W)
                 M_tensor.unsqueeze(0),  # (2, 3)
                 dsize=(img_height, img_width),  # Keep original size
-                padding_mode="fill",
+                padding_mode='fill',
                 fill_value=torch.ones(3, device=orig_img.device) * orig_img.min(),
             )
 
@@ -1112,21 +1112,21 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         keypoints_2d = np.zeros((self.num_views, num_keypoints // self.num_views, 2))
         for idx_view, (_view, example_dict) in enumerate(data_dict.items()):
             if clone:
-                keypoints_curr = example_dict["keypoints"].reshape(
+                keypoints_curr = example_dict['keypoints'].reshape(
                     num_keypoints // self.num_views, 2
                 ).clone()
             else:
-                keypoints_curr = example_dict["keypoints"].reshape(
+                keypoints_curr = example_dict['keypoints'].reshape(
                     num_keypoints // self.num_views, 2
                 )
             # transform keypoints from bbox coordinates to absolute frame coordinates
             # 1. divide by image dims to get 0-1 normalized coords
-            keypoints_curr[:, 0] = keypoints_curr[:, 0] / example_dict["images"].shape[-1]  # -1 x
-            keypoints_curr[:, 1] = keypoints_curr[:, 1] / example_dict["images"].shape[-2]  # -2 y
+            keypoints_curr[:, 0] = keypoints_curr[:, 0] / example_dict['images'].shape[-1]  # -1 x
+            keypoints_curr[:, 1] = keypoints_curr[:, 1] / example_dict['images'].shape[-2]  # -2 y
             # 2. multiply and add by bbox dims
             keypoints_2d[idx_view] = norm_to_frame(
                 keypoints=keypoints_curr.unsqueeze(0),
-                bbox=example_dict["bbox"].unsqueeze(0),
+                bbox=example_dict['bbox'].unsqueeze(0),
             )[0].cpu().numpy()
         return keypoints_2d
 
@@ -1165,8 +1165,8 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         images = []
         bboxes = []
         for _idx_view, (_view, example_dict) in enumerate(data_dict.items()):
-            images.append(example_dict["images"])
-            bboxes.append(example_dict["bbox"])
+            images.append(example_dict['images'])
+            bboxes.append(example_dict['bbox'])
 
         num_keypoints = cast(int, self.num_keypoints)
         if np.all(np.isnan(keypoints_2d)):
@@ -1174,8 +1174,8 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
             keypoints_2d_aug_resize = [
                 torch.tensor(
                     np.nan * np.zeros(num_keypoints // self.num_views * 2),
-                    dtype=example_dict["keypoints"].dtype,
-                    device=example_dict["keypoints"].device,
+                    dtype=example_dict['keypoints'].dtype,
+                    device=example_dict['keypoints'].device,
                 )
                 for _, example_dict in data_dict.items()
             ]
@@ -1222,8 +1222,8 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
             keypoints_2d_aug_resize = [
                 torch.tensor(
                     a,
-                    dtype=example_dict["keypoints"].dtype,
-                    device=example_dict["keypoints"].device,
+                    dtype=example_dict['keypoints'].dtype,
+                    device=example_dict['keypoints'].device,
                 )
                 for a in keypoints_2d_aug_resize_np
             ]
@@ -1237,23 +1237,23 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
             example_dict = BaseLabeledExampleDict(
                 images=images_aug_resize[idx_view][0],  # take image from view, ignore batch dim
                 keypoints=keypoints_2d_aug_resize[idx_view],
-                bbox=data_dict[view]["bbox"],
-                idxs=data_dict[view]["idxs"],
-                visibility=data_dict[view]["visibility"],
+                bbox=data_dict[view]['bbox'],
+                idxs=data_dict[view]['idxs'],
+                visibility=data_dict[view]['visibility'],
             )
-            example_dict["heatmaps"] = self.dataset[view].compute_heatmap(example_dict)  # type: ignore[typeddict-unknown-key]
+            example_dict['heatmaps'] = self.dataset[view].compute_heatmap(example_dict)  # type: ignore[typeddict-unknown-key]
             data_dict_aug[view] = example_dict
 
         return data_dict_aug, torch.tensor(keypoints_3d_aug)
 
     def fusion(self, datadict: dict) -> tuple[
         (
-            Float[torch.Tensor, "num_views RGB image_height image_width"]
-            | Float[torch.Tensor, "num_views frames RGB image_height image_width"]
+            Float[torch.Tensor, 'num_views RGB image_height image_width']
+            | Float[torch.Tensor, 'num_views frames RGB image_height image_width']
         ),
-        Float[torch.Tensor, "keypoints"],
-        Float[torch.Tensor, "num_views heatmap_height heatmap_width"],
-        Float[torch.Tensor, "num_views_x_xyhw"],
+        Float[torch.Tensor, 'keypoints'],
+        Float[torch.Tensor, 'num_views heatmap_height heatmap_width'],
+        Float[torch.Tensor, 'num_views_x_xyhw'],
         list,
     ]:
         """Merge images, heatmaps, keypoints, and bboxes across views.
@@ -1276,11 +1276,11 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
         bboxes = []
         concat_order = []
         for view, data in datadict.items():
-            images.append(data["images"].unsqueeze(0))
-            data["keypoints"] = data["keypoints"].reshape(int(data["keypoints"].shape[0] / 2), 2)
-            keypoints.append(data["keypoints"])
-            heatmaps.append(data["heatmaps"])
-            bboxes.append(data["bbox"])
+            images.append(data['images'].unsqueeze(0))
+            data['keypoints'] = data['keypoints'].reshape(int(data['keypoints'].shape[0] / 2), 2)
+            keypoints.append(data['keypoints'])
+            heatmaps.append(data['heatmaps'])
+            bboxes.append(data['bbox'])
             concat_order.append(view)
 
         images = torch.cat(images, dim=0)
@@ -1324,7 +1324,7 @@ class MultiviewHeatmapDataset(torch.utils.data.Dataset):
             ], dim=0)
 
             # check if we should apply 3D augmentations (training) or just triangulate (validation)
-            if self.imgaug_transform.__str__().find("Resize") == -1:
+            if self.imgaug_transform.__str__().find('Resize') == -1:
                 # training: apply 3D transforms with augmentations
                 datadict, keypoints_3d = self.apply_3d_transforms(datadict, camgroup)
             else:

@@ -60,10 +60,10 @@ class TestPatchMasking:
     def patch_masking_enabled(self):
 
         patch_mask_config_enabled = {
-            "init_step": 100,
-            "final_step": 500,
-            "init_ratio": 0.1,
-            "final_ratio": 0.5,
+            'init_step': 100,
+            'final_step': 500,
+            'init_ratio': 0.1,
+            'final_ratio': 0.5,
         }
 
         patch_masking_enabled = PatchMasking(
@@ -77,10 +77,10 @@ class TestPatchMasking:
     def patch_masking_disabled(self):
 
         patch_mask_config_disabled = {
-            "init_step": 100,
-            "final_step": 500,
-            "init_ratio": 0.1,
-            "final_ratio": 0.0,  # Disabled
+            'init_step': 100,
+            'final_step': 500,
+            'init_ratio': 0.1,
+            'final_ratio': 0.0,  # Disabled
         }
 
         patch_masking_disabled = PatchMasking(
@@ -100,29 +100,29 @@ class TestPatchMasking:
 
         # before masking starts
         schedule_info = patch_masking_enabled.curriculum_masking.get_training_schedule_info(50)
-        assert schedule_info["mask_ratio"] == 0.0
-        assert schedule_info["curriculum_progress"] == "0.0%"
+        assert schedule_info['mask_ratio'] == 0.0
+        assert schedule_info['curriculum_progress'] == '0.0%'
 
         # at masking start
         schedule_info = patch_masking_enabled.curriculum_masking.get_training_schedule_info(100)
-        assert schedule_info["mask_ratio"] == 0.1
-        assert schedule_info["curriculum_progress"] == "0.0%"
+        assert schedule_info['mask_ratio'] == 0.1
+        assert schedule_info['curriculum_progress'] == '0.0%'
 
         # mid-way through curriculum
         schedule_info = patch_masking_enabled.curriculum_masking.get_training_schedule_info(300)
         expected_ratio = 0.1 + (300 - 100) / (500 - 100) * (0.5 - 0.1)  # 0.3
-        assert abs(schedule_info["mask_ratio"] - expected_ratio) < 1e-6
-        assert schedule_info["curriculum_progress"] == "50.0%"
+        assert abs(schedule_info['mask_ratio'] - expected_ratio) < 1e-6
+        assert schedule_info['curriculum_progress'] == '50.0%'
 
         # at final step
         schedule_info = patch_masking_enabled.curriculum_masking.get_training_schedule_info(500)
-        assert schedule_info["mask_ratio"] == 0.5
-        assert schedule_info["curriculum_progress"] == "100.0%"
+        assert schedule_info['mask_ratio'] == 0.5
+        assert schedule_info['curriculum_progress'] == '100.0%'
 
         # after final step
         schedule_info = patch_masking_enabled.curriculum_masking.get_training_schedule_info(700)
-        assert schedule_info["mask_ratio"] == 0.5
-        assert schedule_info["curriculum_progress"] == "100.0%"
+        assert schedule_info['mask_ratio'] == 0.5
+        assert schedule_info['curriculum_progress'] == '100.0%'
 
     def test_should_start_patch_masking(self, patch_masking_enabled):
         assert not patch_masking_enabled.curriculum_masking.should_start_patch_masking(99)
@@ -136,10 +136,10 @@ class TestPatchMasking:
     def test_schedule_disabled(self, patch_masking_disabled):
         """Test that schedule info returns default values when disabled"""
         schedule_info = patch_masking_disabled.curriculum_masking.get_training_schedule_info(300)
-        assert schedule_info["mask_ratio"] == 0.0
-        assert schedule_info["curriculum_progress"] == "0.0%"
-        assert schedule_info["steps_to_max_masking"] == 0
-        assert schedule_info["steps_to_patch_masking"] == 0
+        assert schedule_info['mask_ratio'] == 0.0
+        assert schedule_info['curriculum_progress'] == '0.0%'
+        assert schedule_info['steps_to_max_masking'] == 0
+        assert schedule_info['steps_to_patch_masking'] == 0
 
     def test_on_train_batch_start_disabled_does_not_modify_batch(
         self, patch_masking_disabled,
@@ -222,10 +222,10 @@ class TestPatchMasker:
         """Create a basic PatchMasker instance for testing."""
         return PatchMasker(
             patch_mask_config={
-                "init_step": 100,
-                "final_step": 1000,
-                "init_ratio": 0.1,
-                "final_ratio": 0.5,
+                'init_step': 100,
+                'final_step': 1000,
+                'init_ratio': 0.1,
+                'final_ratio': 0.5,
             },
             patch_seed=42,
         )
@@ -259,7 +259,7 @@ class TestPatchMasker:
     def test_masking_disabled_when_final_ratio_zero(self):
         """Test that masking is disabled when final_ratio is 0."""
         masker = PatchMasker(
-            patch_mask_config={"final_ratio": 0.0},
+            patch_mask_config={'final_ratio': 0.0},
             patch_seed=0,
         )
         assert masker.use_patch_masking is False
@@ -267,7 +267,7 @@ class TestPatchMasker:
     def test_apply_masking_disabled(self):
         """Test apply_masking returns original images when masking disabled."""
         masker = PatchMasker(
-            patch_mask_config={"final_ratio": 0.0},
+            patch_mask_config={'final_ratio': 0.0},
             patch_seed=0,
         )
         batch_size, num_views = 2, 3
@@ -375,40 +375,40 @@ class TestPatchMasker:
         """Test training schedule info before init_step."""
         info = basic_masker.get_training_schedule_info(current_step=50)
 
-        assert info["step"] == 50
-        assert info["mask_ratio"] == 0.0
-        assert info["curriculum_progress"] == "0.0%"
-        assert info["steps_to_patch_masking"] == 50
-        assert info["steps_to_max_masking"] == 950
+        assert info['step'] == 50
+        assert info['mask_ratio'] == 0.0
+        assert info['curriculum_progress'] == '0.0%'
+        assert info['steps_to_patch_masking'] == 50
+        assert info['steps_to_max_masking'] == 950
 
     def test_get_training_schedule_info_at_init(self, basic_masker):
         """Test training schedule info at init_step."""
         info = basic_masker.get_training_schedule_info(current_step=100)
 
-        assert info["step"] == 100
-        assert info["mask_ratio"] == 0.1
-        assert info["curriculum_progress"] == "0.0%"
-        assert info["steps_to_patch_masking"] == 0
-        assert info["steps_to_max_masking"] == 900
+        assert info['step'] == 100
+        assert info['mask_ratio'] == 0.1
+        assert info['curriculum_progress'] == '0.0%'
+        assert info['steps_to_patch_masking'] == 0
+        assert info['steps_to_max_masking'] == 900
 
     def test_get_training_schedule_info_at_final(self, basic_masker):
         """Test training schedule info at final_step."""
         info = basic_masker.get_training_schedule_info(current_step=1000)
 
-        assert info["step"] == 1000
-        assert info["mask_ratio"] == 0.5
-        assert info["curriculum_progress"] == "100.0%"
-        assert info["steps_to_patch_masking"] == 0
-        assert info["steps_to_max_masking"] == 0
+        assert info['step'] == 1000
+        assert info['mask_ratio'] == 0.5
+        assert info['curriculum_progress'] == '100.0%'
+        assert info['steps_to_patch_masking'] == 0
+        assert info['steps_to_max_masking'] == 0
 
     def test_get_training_schedule_info_midway(self, basic_masker):
         """Test training schedule info midway through curriculum."""
         info = basic_masker.get_training_schedule_info(current_step=550)
 
-        assert info["step"] == 550
-        assert 0.1 < info["mask_ratio"] < 0.5
-        assert info["steps_to_patch_masking"] == 0
-        assert info["steps_to_max_masking"] == 450
+        assert info['step'] == 550
+        assert 0.1 < info['mask_ratio'] < 0.5
+        assert info['steps_to_patch_masking'] == 0
+        assert info['steps_to_max_masking'] == 450
 
     def test_should_start_patch_masking(self, basic_masker):
         """Test should_start_patch_masking returns correct values."""
@@ -419,7 +419,7 @@ class TestPatchMasker:
     def test_should_start_patch_masking_disabled(self):
         """Test should_start_patch_masking when masking is disabled."""
         masker = PatchMasker(
-            patch_mask_config={"final_ratio": 0.0},
+            patch_mask_config={'final_ratio': 0.0},
             patch_seed=0,
         )
         assert masker.should_start_patch_masking(700) is False
@@ -493,7 +493,7 @@ def mock_module(mocker):
 def progress_filepath(tmp_path) -> Path:
     """Create a temporary path for the JSON file."""
     # Ensure a directory is used to test the os.path.dirname logic
-    return tmp_path / "temp_dir" / "progress.json"
+    return tmp_path / 'temp_dir' / 'progress.json'
 
 
 class BaseTestProgressTracker:
@@ -514,9 +514,9 @@ class TestJSONInferenceProgressTracker(BaseTestProgressTracker):
         data = self._read_progress(tracker.filepath)
 
         # Check initial state (0 completed, 1 total placeholder)
-        assert data["completed"] == 0
-        assert data["total"] == 1
-        assert "timestamp" in data
+        assert data['completed'] == 0
+        assert data['total'] == 1
+        assert 'timestamp' in data
 
     def test_on_predict_start_sets_total_steps(
         self, mock_trainer_infer, mock_module, progress_filepath
@@ -532,8 +532,8 @@ class TestJSONInferenceProgressTracker(BaseTestProgressTracker):
 
         # Check file content
         data = self._read_progress(tracker.filepath)
-        assert data["completed"] == 0
-        assert data["total"] == 10  # Total steps should now be 10
+        assert data['completed'] == 0
+        assert data['total'] == 10  # Total steps should now be 10
 
     def test_on_predict_batch_end_updates_progress(
         self, mock_trainer_infer, mock_module, progress_filepath
@@ -553,9 +553,9 @@ class TestJSONInferenceProgressTracker(BaseTestProgressTracker):
 
             # Check file content
             data = self._read_progress(tracker.filepath)
-            assert data["completed"] == i
-            assert data["total"] == 10
-            assert "timestamp" in data
+            assert data['completed'] == i
+            assert data['total'] == 10
+            assert 'timestamp' in data
 
     def test_on_predict_end_finalizes_progress(
         self, mock_trainer_infer, mock_module, progress_filepath
@@ -578,8 +578,8 @@ class TestJSONInferenceProgressTracker(BaseTestProgressTracker):
 
         # Check file content (should be 10/10)
         data = self._read_progress(tracker.filepath)
-        assert data["completed"] == 10
-        assert data["total"] == 10
+        assert data['completed'] == 10
+        assert data['total'] == 10
 
 
 class TestJSONTrainingProgressTracker:
@@ -589,7 +589,7 @@ class TestJSONTrainingProgressTracker:
         with open(filepath) as f:
             data = json.load(f)
         # Return the progress dict for easier checking, but also check status
-        return data["progress"], data["status"]
+        return data['progress'], data['status']
 
     def test_initialization_creates_file_and_directory(self, progress_filepath):
         """Test that the callback creates the file path and initializes content."""
@@ -600,11 +600,11 @@ class TestJSONTrainingProgressTracker:
         progress_data, status = self._read_progress_train(tracker.filepath)
 
         # Check initial state (0 completed out of 1 total placeholder)
-        assert progress_data["completed"] == 0
-        assert progress_data["total"] == 1
-        assert "timestamp" in progress_data
+        assert progress_data['completed'] == 0
+        assert progress_data['total'] == 1
+        assert 'timestamp' in progress_data
         # Status check for initialization (0 < 1)
-        assert status == "TRAINING"
+        assert status == 'TRAINING'
 
     # -------------------------------------
     # Epoch Mode Tests (max_epochs > 0)
@@ -618,9 +618,9 @@ class TestJSONTrainingProgressTracker:
         # Check file content
         progress_data, status = self._read_progress_train(tracker.filepath)
 
-        assert progress_data["completed"] == 0
-        assert progress_data["total"] == 3
-        assert status == "TRAINING"  # 0 < 3
+        assert progress_data['completed'] == 0
+        assert progress_data['total'] == 3
+        assert status == 'TRAINING'  # 0 < 3
 
     def test_on_train_epoch_end_updates_progress_epoch_mode(
         self, mock_trainer_epoch, mock_module, progress_filepath
@@ -634,18 +634,18 @@ class TestJSONTrainingProgressTracker:
         tracker.on_train_epoch_end(mock_trainer_epoch, mock_module)
 
         progress_data, status = self._read_progress_train(tracker.filepath)
-        assert progress_data["completed"] == 1
-        assert progress_data["total"] == 3
-        assert status == "TRAINING"  # 1 < 3
+        assert progress_data['completed'] == 1
+        assert progress_data['total'] == 3
+        assert status == 'TRAINING'  # 1 < 3
 
         # Simulate Epoch 1 completion (updates to completed 2)
         mock_trainer_epoch.current_epoch = 1
         tracker.on_train_epoch_end(mock_trainer_epoch, mock_module)
 
         progress_data, status = self._read_progress_train(tracker.filepath)
-        assert progress_data["completed"] == 2
-        assert progress_data["total"] == 3
-        assert status == "TRAINING"  # 2 < 3
+        assert progress_data['completed'] == 2
+        assert progress_data['total'] == 3
+        assert status == 'TRAINING'  # 2 < 3
 
     def test_on_train_end_finalizes_progress_epoch_mode(
         self, mock_trainer_epoch, mock_module, progress_filepath
@@ -664,9 +664,9 @@ class TestJSONTrainingProgressTracker:
         tracker.on_train_end(mock_trainer_epoch, mock_module)
 
         progress_data, status = self._read_progress_train(tracker.filepath)
-        assert progress_data["completed"] == 3
-        assert progress_data["total"] == 3
-        assert status == "EVALUATING"  # 3 == 3
+        assert progress_data['completed'] == 3
+        assert progress_data['total'] == 3
+        assert status == 'EVALUATING'  # 3 == 3
 
     # -------------------------------------
     # Step Mode Tests (max_epochs = 0)
@@ -680,9 +680,9 @@ class TestJSONTrainingProgressTracker:
         # Check file content
         progress_data, status = self._read_progress_train(tracker.filepath)
 
-        assert progress_data["completed"] == 0
-        assert progress_data["total"] == 100
-        assert status == "TRAINING"  # 0 < 100
+        assert progress_data['completed'] == 0
+        assert progress_data['total'] == 100
+        assert status == 'TRAINING'  # 0 < 100
 
     def test_on_train_batch_end_updates_progress_step_mode(
         self, mock_trainer_step, mock_module, progress_filepath
@@ -696,18 +696,18 @@ class TestJSONTrainingProgressTracker:
         tracker.on_train_batch_end(mock_trainer_step, mock_module, None, None, 9)
 
         progress_data, status = self._read_progress_train(tracker.filepath)
-        assert progress_data["completed"] == 10
-        assert progress_data["total"] == 100
-        assert status == "TRAINING"  # 10 < 100
+        assert progress_data['completed'] == 10
+        assert progress_data['total'] == 100
+        assert status == 'TRAINING'  # 10 < 100
 
         # Simulate batch 50 completion (global_step=49 -> completed=50)
         mock_trainer_step.global_step = 49
         tracker.on_train_batch_end(mock_trainer_step, mock_module, None, None, 49)
 
         progress_data, status = self._read_progress_train(tracker.filepath)
-        assert progress_data["completed"] == 50
-        assert progress_data["total"] == 100
-        assert status == "TRAINING"  # 50 < 100
+        assert progress_data['completed'] == 50
+        assert progress_data['total'] == 100
+        assert status == 'TRAINING'  # 50 < 100
 
     def test_on_train_end_finalizes_progress_step_mode(
         self, mock_trainer_step, mock_module, progress_filepath
@@ -725,9 +725,9 @@ class TestJSONTrainingProgressTracker:
         tracker.on_train_end(mock_trainer_step, mock_module)
 
         progress_data, status = self._read_progress_train(tracker.filepath)
-        assert progress_data["completed"] == 100
-        assert progress_data["total"] == 100
-        assert status == "EVALUATING"  # 100 == 100
+        assert progress_data['completed'] == 100
+        assert progress_data['total'] == 100
+        assert status == 'EVALUATING'  # 100 == 100
 
 
 class TestGetCallbacks:

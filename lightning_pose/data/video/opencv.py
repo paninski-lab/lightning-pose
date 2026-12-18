@@ -159,9 +159,9 @@ class LitOpenCVWrapper(LitPredictWrapperBase):
         if n_missing > 0:
             if not window:
                 raise RuntimeError(
-                    f"opencv reader exhausted view {cap_idx} with no frames decoded for this "
-                    "window; this indicates a mismatch between count_frames() and the actual "
-                    "decodable frame count."
+                    f'opencv reader exhausted view {cap_idx} with no frames decoded for this '
+                    'window; this indicates a mismatch between count_frames() and the actual '
+                    'decodable frame count.'
                 )
             window = window + [window[-1]] * n_missing
 

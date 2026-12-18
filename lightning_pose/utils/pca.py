@@ -21,9 +21,9 @@ logger = logging.getLogger(__name__)
 
 # to ignore imports for sphinx-autoapidoc
 __all__ = [
-    "ComponentChooser",
-    "EmpiricalEpsilon",
-    "KeypointPCA",
+    'ComponentChooser',
+    'EmpiricalEpsilon',
+    'KeypointPCA',
 ]
 
 
@@ -32,14 +32,14 @@ class KeypointPCA:
 
     def __init__(
         self,
-        loss_type: Literal["pca_singleview", "pca_multiview"],
+        loss_type: Literal['pca_singleview', 'pca_multiview'],
         data_module: UnlabeledDataModule | BaseDataModule,
         components_to_keep: int | float | None = 0.99,
         empirical_epsilon_percentile: float = 99.0,
         mirrored_column_matches: ListConfig | list | None = None,
         columns_for_singleview_pca: ListConfig | list | None = None,
-        device: str | torch.device = "cpu",
-        centering_method: Literal["mean", "median"] | None = None,
+        device: str | torch.device = 'cpu',
+        centering_method: Literal['mean', 'median'] | None = None,
     ) -> None:
         """Initialize KeypointPCA.
 
@@ -72,8 +72,8 @@ class KeypointPCA:
         if mirrored_column_matches is not None and isinstance(mirrored_column_matches[0], int):
             if not isinstance(data_module.dataset, MultiviewHeatmapDataset):
                 raise ValueError(
-                    "cfg.data.mirrored_column_matches must contain a list of indices for each "
-                    "mirrored view"
+                    'cfg.data.mirrored_column_matches must contain a list of indices for each '
+                    'mirrored view'
                 )
             num_views = len(data_module.dataset.view_names)
             num_keypoints = cast(int, data_module.dataset.num_keypoints) / num_views
@@ -90,14 +90,14 @@ class KeypointPCA:
     def _get_data(self) -> None:
         """Extract labeled keypoint data from the training split and store in ``self.data_arr``."""
         self.data_arr, _ = DataExtractor(
-            data_module=self.data_module, cond="train", extract_images=False,
+            data_module=self.data_module, cond='train', extract_images=False,
             remove_augmentations=True,
         )()
 
     def _multiview_format(
-        self, data_arr: Float[torch.Tensor, "num_original_samples num_original_dims"]
+        self, data_arr: Float[torch.Tensor, 'num_original_samples num_original_dims']
     ) -> Float[
-        torch.Tensor, "num_original_samples_times_num_selected_keypoints two_times_num_views"
+        torch.Tensor, 'num_original_samples_times_num_selected_keypoints two_times_num_views'
     ]:
         """Reformat keypoint data for multiview PCA.
 
@@ -122,10 +122,10 @@ class KeypointPCA:
         return data_arr
 
     def _singleview_format(
-        self, data_arr: Float[torch.Tensor, "num_original_samples num_original_dims"]
+        self, data_arr: Float[torch.Tensor, 'num_original_samples num_original_dims']
     ) -> (
-        Float[torch.Tensor, "num_original_samples num_selected_dims"]
-        | Float[torch.Tensor, "num_original_samples num_original_dims"]
+        Float[torch.Tensor, 'num_original_samples num_selected_dims']
+        | Float[torch.Tensor, 'num_original_samples num_original_dims']
     ):
         """Reformat keypoint data for singleview PCA, optionally selecting a subset of keypoints.
 
@@ -148,14 +148,14 @@ class KeypointPCA:
             data_arr = data_arr[:, np.array(self.columns_for_singleview_pca), :]
 
         if self.centering_method is not None:
-            if self.centering_method == "mean":
+            if self.centering_method == 'mean':
                 center = data_arr.mean(dim=1, keepdim=True)
-            elif self.centering_method == "median":
+            elif self.centering_method == 'median':
                 # When there are an even # of keypoints, Tensor.quantile averages
                 # while Tensor.median is non-deterministic.
                 center = data_arr.quantile(dim=1, q=0.5, keepdim=True)
             else:
-                raise NotImplementedError(f"centering_method: {self.centering_method}")
+                raise NotImplementedError(f'centering_method: {self.centering_method}')
             data_arr = data_arr - center
 
         # reshape back to (batch, num_selected_keypoints * 2)
@@ -163,7 +163,7 @@ class KeypointPCA:
         return data_arr
 
     def _format_data(
-        self, data_arr: Float[torch.Tensor, "num_original_samples num_original_dims"]
+        self, data_arr: Float[torch.Tensor, 'num_original_samples num_original_dims']
     ) -> torch.Tensor:
         """Dispatch to the appropriate data-formatting method based on ``self.loss_type``.
 
@@ -182,9 +182,9 @@ class KeypointPCA:
         #     Float[torch.Tensor, "num_original_samples num_original_dims"],  # unfiltered
         #     Float[torch.Tensor,  # multiview
         #         "num_original_samples_times_num_selected_keypoints two_times_num_views"]]
-        if self.loss_type == "pca_multiview":
+        if self.loss_type == 'pca_multiview':
             return self._multiview_format(data_arr=data_arr)
-        elif self.loss_type == "pca_singleview":
+        elif self.loss_type == 'pca_singleview':
             return self._singleview_format(data_arr=data_arr)
         else:
             raise NotImplementedError
@@ -198,15 +198,15 @@ class KeypointPCA:
         # ensure we have more rows than columns after doing nan filtering
         if self.data_arr.shape[0] < self.data_arr.shape[1]:
             raise ValueError(
-                f"cannot fit PCA with {self.data_arr.shape[0]} samples < {self.data_arr.shape[1]} "
-                "observation dimensions"
+                f'cannot fit PCA with {self.data_arr.shape[0]} samples < {self.data_arr.shape[1]} '
+                'observation dimensions'
             )
 
     def _fit_pca(self) -> None:
         """Fit a ``NaNPCA`` model on ``self.data_arr`` and store it in ``self.pca_object``."""
         # fit PCA with the full number of comps on the cleaned-up data array.
         # note self.data_arr is a tensor but sklearn's PCA function is fine with it
-        self.pca_object = NaNPCA(svd_solver="covariance_eigh")
+        self.pca_object = NaNPCA(svd_solver='covariance_eigh')
         self.pca_object.fit(X=self.data_arr)
 
     def _choose_n_components(self) -> None:
@@ -216,18 +216,18 @@ class KeypointPCA:
         For multiview PCA this is always 3 (x, y, z). For singleview PCA the
         :class:`ComponentChooser` is used with ``self.components_to_keep``.
         """
-        if self.loss_type == "pca_multiview":
+        if self.loss_type == 'pca_multiview':
             # all views can be explained by 3 (x,y,z) coords
             # ignore self.components_to_keep_argument
             self._n_components_kept = 3
             if self._n_components_kept != self.components_to_keep:
                 warnings.warn(
-                    f"for {self.loss_type} loss, you specified {self.components_to_keep} "
-                    f"components_to_keep, but we will instead keep {self._n_components_kept} "
-                    f"components",
+                    f'for {self.loss_type} loss, you specified {self.components_to_keep} '
+                    f'components_to_keep, but we will instead keep {self._n_components_kept} '
+                    f'components',
                     stacklevel=2,
                 )
-        elif self.loss_type == "pca_singleview":
+        elif self.loss_type == 'pca_singleview':
             if self.pca_object is not None:
                 self._n_components_kept = ComponentChooser(
                     fitted_pca_object=self.pca_object,
@@ -249,9 +249,9 @@ class KeypointPCA:
         assert self.pca_object is not None
 
         self.parameters = {  # dict with same keys as loss_param_dict
-            "mean": self.pca_object.mean_,
-            "kept_eigenvectors": self.pca_object.components_[:self._n_components_kept],
-            "discarded_eigenvectors": self.pca_object.components_[self._n_components_kept:],
+            'mean': self.pca_object.mean_,
+            'kept_eigenvectors': self.pca_object.components_[:self._n_components_kept],
+            'discarded_eigenvectors': self.pca_object.components_[self._n_components_kept:],
         }
 
         self.parameters = convert_dict_values_to_tensors(self.parameters, self.device)
@@ -259,13 +259,13 @@ class KeypointPCA:
         epsilon_val = EmpiricalEpsilon(
             percentile=self.empirical_epsilon_percentile
         )(loss=self.compute_reprojection_error())
-        self.parameters["epsilon"] = torch.tensor(
+        self.parameters['epsilon'] = torch.tensor(
             epsilon_val, dtype=torch.float, device=self.device
         )
 
     def reproject(
-        self, data_arr: Float[torch.Tensor, "num_samples sample_dim"] | None = None
-    ) -> Float[torch.Tensor, "num_samples sample_dim"]:
+        self, data_arr: Float[torch.Tensor, 'num_samples sample_dim'] | None = None
+    ) -> Float[torch.Tensor, 'num_samples sample_dim']:
         """Reproject a data array using the fixed pca parameters.
 
         This transformation is implemented as in scikit-learn
@@ -275,8 +275,8 @@ class KeypointPCA:
         # assert that datashape is valid
         if data_arr is None:
             data_arr = self.data_arr.to(self.device)
-        evecs = self.parameters["kept_eigenvectors"]
-        mean = self.parameters["mean"].unsqueeze(0)
+        evecs = self.parameters['kept_eigenvectors']
+        mean = self.parameters['mean'].unsqueeze(0)
 
         # assert that the observation dimension is equal for all objects
         assert data_arr.shape[1] == evecs.shape[1] and evecs.shape[1] == mean.shape[1]
@@ -294,8 +294,8 @@ class KeypointPCA:
         return reprojection
 
     def compute_reprojection_error(
-        self, data_arr: Float[torch.Tensor, "num_samples sample_dim"] | None = None
-    ) -> Float[torch.Tensor, "num_samples sample_dim_over_two"]:
+        self, data_arr: Float[torch.Tensor, 'num_samples sample_dim'] | None = None
+    ) -> Float[torch.Tensor, 'num_samples sample_dim_over_two']:
         """returns error per 2D keypoint"""
         if data_arr is None:
             data_arr = self.data_arr.to(self.device)
@@ -336,11 +336,11 @@ class NaNPCA(PCA):
         *,
         copy: bool = True,
         whiten: bool = False,
-        svd_solver: str = "covariance_eigh",
+        svd_solver: str = 'covariance_eigh',
         tol: float = 0.0,
-        iterated_power: str = "auto",
+        iterated_power: str = 'auto',
         n_oversamples: int = 10,
-        power_iteration_normalizer: str = "auto",
+        power_iteration_normalizer: str = 'auto',
         random_state: int | None = None,
     ) -> None:
         """Initialize NaNPCA.
@@ -370,7 +370,7 @@ class NaNPCA(PCA):
             n_components=n_components,
             copy=copy,
             whiten=whiten,
-            svd_solver="covariance_eigh",
+            svd_solver='covariance_eigh',
             tol=tol,
             iterated_power=iterated_power,
             n_oversamples=n_oversamples,
@@ -403,10 +403,10 @@ class NaNPCA(PCA):
         # )
 
         self._fit_svd_solver = self.svd_solver
-        assert self._fit_svd_solver == "covariance_eigh"
+        assert self._fit_svd_solver == 'covariance_eigh'
 
         if self.n_components is None:
-            if self._fit_svd_solver != "arpack":
+            if self._fit_svd_solver != 'arpack':
                 n_components = min(X.shape)
             else:
                 n_components = min(X.shape) - 1
@@ -431,16 +431,16 @@ class NaNPCA(PCA):
 
         n_samples, n_features = X.shape
 
-        if n_components == "mle":
+        if n_components == 'mle':
             if n_samples < n_features:
                 raise ValueError(
                     "n_components='mle' is only supported if n_samples >= n_features"
                 )
         elif not 0 <= n_components <= min(n_samples, n_features):
             raise ValueError(
-                f"n_components={n_components} must be between 0 and "
-                f"min(n_samples, n_features)={min(n_samples, n_features)} with "
-                f"svd_solver={self._fit_svd_solver!r}"
+                f'n_components={n_components} must be between 0 and '
+                f'min(n_samples, n_features)={min(n_samples, n_features)} with '
+                f'svd_solver={self._fit_svd_solver!r}'
             )
 
         self.mean_ = np.nanmean(X, axis=0)
@@ -451,7 +451,7 @@ class NaNPCA(PCA):
 
         # BEGIN ORIGINAL ELSE BLOCK
 
-        assert self._fit_svd_solver == "covariance_eigh"
+        assert self._fit_svd_solver == 'covariance_eigh'
         x_is_centered = False
 
         # -- original computation of covariance matrix
@@ -508,7 +508,7 @@ class NaNPCA(PCA):
         singular_values_ = xp.asarray(S, copy=True)  # Store the singular values.
 
         # Postprocess the number of components required
-        if n_components == "mle":
+        if n_components == 'mle':
             n_components = _infer_dimension(explained_variance_, n_samples)
         elif 0 < n_components < 1.0:
             # number of components for which the cumulated explained
@@ -532,7 +532,7 @@ class NaNPCA(PCA):
             else:
                 explained_variance_ratio_np = explained_variance_ratio_
             ratio_cumsum = np.cumsum(explained_variance_ratio_np, dtype=np.float64)
-            n_components = np.searchsorted(ratio_cumsum, n_components, side="right") + 1
+            n_components = np.searchsorted(ratio_cumsum, n_components, side='right') + 1
 
         # Compute noise covariance using Probabilistic PCA model
         # The sigma2 maximum likelihood (cf. eq. 12.46)
@@ -685,15 +685,15 @@ class ComponentChooser:
         if type(self.components_to_keep) is int:
             if self.components_to_keep > self.fitted_pca_object.n_components_:
                 raise ValueError(
-                    f"components_to_keep was set to {self.components_to_keep}, exceeding the "
-                    f"maximum value of {self.fitted_pca_object.n_components_} observation dims"
+                    f'components_to_keep was set to {self.components_to_keep}, exceeding the '
+                    f'maximum value of {self.fitted_pca_object.n_components_} observation dims'
                 )
         # if float, ensure a proportion between 0.0-1.0
         elif type(self.components_to_keep) is float:
             if self.components_to_keep < 0.0 or self.components_to_keep > 1.0:
                 raise ValueError(
-                    f"components_to_keep was set to {self.components_to_keep} while it has to be "
-                    f"between 0.0 and 1.0"
+                    f'components_to_keep was set to {self.components_to_keep} while it has to be '
+                    f'between 0.0 and 1.0'
                 )
 
     def _find_first_threshold_cross(self) -> int:
@@ -757,9 +757,9 @@ def pca_prints(pca: PCA, condition: str, components_to_keep: int) -> None:
 
 
 def format_multiview_data_for_pca(
-    data_arr: Float[torch.Tensor, "batch num_keypoints 2"],
+    data_arr: Float[torch.Tensor, 'batch num_keypoints 2'],
     mirrored_column_matches: ListConfig | list,
-) -> Float[torch.Tensor, "batch_times_num_selected_keypoints two_times_num_views"]:
+) -> Float[torch.Tensor, 'batch_times_num_selected_keypoints two_times_num_views']:
     """Reformat multiview data so each observation is a single body part across views.
 
     Args:

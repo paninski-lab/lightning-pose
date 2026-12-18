@@ -25,20 +25,20 @@ class TestFixEmptyFirstRow:
             labeled-data/test3.png,1.0,2.0,3.0,4.0
             """
         )
-        test_csv_path = tmp_path / "test.csv"
+        test_csv_path = tmp_path / 'test.csv'
         test_csv_path.write_text(test_csv)
 
         df = pd.read_csv(test_csv_path, header=[0, 1, 2], index_col=0)
         # Confirm this df has the problem.
         assert len(df) == 2
-        assert df.index.name == "labeled-data/test1.png"
-        assert df.index[0] == "labeled-data/test2.png"
+        assert df.index.name == 'labeled-data/test1.png'
+        assert df.index[0] == 'labeled-data/test2.png'
 
         # Test the fix
         fixed_df = labels_io.fix_empty_first_row(df)
         assert len(fixed_df) == 3
         assert fixed_df.index.name is None
-        assert fixed_df.index[0] == "labeled-data/test1.png"
+        assert fixed_df.index[0] == 'labeled-data/test1.png'
 
     def test_fix_empty_first_row_only_row(self, tmp_path):
         """A one-row all-NaN file leaves pandas with no data rows; the fix must stay numeric."""

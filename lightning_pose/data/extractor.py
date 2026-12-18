@@ -19,7 +19,7 @@ class DataExtractor:
     def __init__(
         self,
         data_module: BaseDataModule | UnlabeledDataModule,
-        cond: Literal["train", "test", "val"] = "train",
+        cond: Literal['train', 'test', 'val'] = 'train',
         extract_images: bool = False,
         remove_augmentations: bool = True,
     ) -> None:
@@ -115,8 +115,8 @@ class DataExtractor:
     ) -> tuple[
         torch.Tensor,
         (
-            Float[torch.Tensor, "num_examples 3 image_width image_height"]
-            | Float[torch.Tensor, "num_examples frames 3 image_width image_height"]
+            Float[torch.Tensor, 'num_examples 3 image_width image_height']
+            | Float[torch.Tensor, 'num_examples frames 3 image_width image_height']
             | None
         ),
     ]:
@@ -152,8 +152,8 @@ class DataExtractor:
     ) -> tuple[
         torch.Tensor,
         (
-            Float[torch.Tensor, "num_examples 3 image_width image_height"]
-            | Float[torch.Tensor, "num_examples frames 3 image_width image_height"]
+            Float[torch.Tensor, 'num_examples 3 image_width image_height']
+            | Float[torch.Tensor, 'num_examples frames 3 image_width image_height']
             | None
         ),
     ]:

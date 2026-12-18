@@ -208,7 +208,7 @@ def extract_session_name_from_video(video_filename: str, view_names: list[str]) 
     if view_name is None:
         return name_without_ext
 
-    session_name = name_without_ext.replace(f"_{view_name}", "")
+    session_name = name_without_ext.replace(f'_{view_name}', '')
     if session_name == name_without_ext:
         # view name was found but not in the expected "_<view>" form (e.g. a hyphen was used
         # instead); the session name below still contains the view name, so this video likely
@@ -242,7 +242,7 @@ def match_videos_to_views(
         ValueError: if a file matches multiple views, or no file is found for a view.
     """
     assert len(video_files) == len(view_names), (
-        f"{len(video_files)} != {len(view_names)}"
+        f'{len(video_files)} != {len(view_names)}'
     )
     video_files_by_view: dict[str, Path] = {}
     for view_name in view_names:
@@ -252,10 +252,10 @@ def match_videos_to_views(
                 if view_name not in video_files_by_view:
                     video_files_by_view[view_name] = video_file
                 else:
-                    raise ValueError(f"File matches multiple views: {video_file}")
+                    raise ValueError(f'File matches multiple views: {video_file}')
         # After the search if nothing was added to dict, there is a problem.
         if view_name not in video_files_by_view:
-            raise ValueError(f"File not found for view: {view_name}")
+            raise ValueError(f'File not found for view: {view_name}')
 
     return video_files_by_view
 
@@ -375,7 +375,7 @@ def get_videos_in_dir(
     suffixes = VIDEO_SUFFIXES if return_mp4_only else ('.mp4', '.avi', '.mov')
     video_files = list_video_files(video_dir, suffixes=suffixes)
     if len(video_files) == 0:
-        raise OSError(f"Did not find any valid video files in {video_dir}")
+        raise OSError(f'Did not find any valid video files in {video_dir}')
 
     if not view_names:
         return [str(f) for f in video_files]
@@ -442,7 +442,7 @@ def normalize_video_paths(
         filenames = get_videos_in_dir(video_paths, view_names=view_names)
     else:
         raise ValueError(
-            "`video_paths_list` must be a list of files, a single file, or a directory name"
+            '`video_paths_list` must be a list of files, a single file, or a directory name'
         )
     unsupported = [
         f

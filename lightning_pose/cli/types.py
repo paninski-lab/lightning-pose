@@ -16,9 +16,9 @@ def config_file(filepath: str) -> Path:
     """
     path = Path(filepath)
     if not path.is_file():
-        raise argparse.ArgumentTypeError(f"File not found: {filepath}")
-    if not path.suffix == ".yaml":
-        raise argparse.ArgumentTypeError(f"File must be a yaml file: {filepath}")
+        raise argparse.ArgumentTypeError(f'File not found: {filepath}')
+    if not path.suffix == '.yaml':
+        raise argparse.ArgumentTypeError(f'File must be a yaml file: {filepath}')
     return path
 
 
@@ -50,7 +50,7 @@ def existing_model_dir(filepath: str | Path) -> Path:
     path = model_dir(filepath)
     if not path.is_dir():
         raise argparse.ArgumentTypeError(
-            f"Directory model_dir does not exist: {filepath}"
+            f'Directory model_dir does not exist: {filepath}'
         )
 
     return path

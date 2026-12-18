@@ -27,11 +27,11 @@ def _confident_keypoint_deviations(
     not specific to any one runtime, so comparisons across runtimes/compile/precision
     should exclude those keypoints rather than let them dominate the statistic.
     """
-    xy_cols = [c for c in preds_a.columns if c[-1] in ("x", "y")]
+    xy_cols = [c for c in preds_a.columns if c[-1] in ('x', 'y')]
     deviations = []
     for col in xy_cols:
         bp = col[-2]
-        lik_col = [c for c in preds_a.columns if c[-2] == bp and c[-1] == "likelihood"][0]
+        lik_col = [c for c in preds_a.columns if c[-2] == bp and c[-1] == 'likelihood'][0]
         mask = preds_a[lik_col] >= likelihood_threshold
         dev = (preds_a.loc[mask, col] - preds_b.loc[mask, col]).abs()
         deviations.extend(dev.tolist())
@@ -70,7 +70,7 @@ class TestCompile:
         assert model.model is None
         # Capability is mocked so this runs on any GPU: compilation is lazy, so no
         # Triton kernels are generated here -- only the forward-pass wrapping.
-        with patch("torch.cuda.get_device_capability", return_value=(7, 5)):
+        with patch('torch.cuda.get_device_capability', return_value=(7, 5)):
             model.compile()
         assert model.model is not None
         assert model._compiled
@@ -84,8 +84,8 @@ class TestCompile:
         """
         model = _setup_test_model(tmp_path, request)
         with (
-            patch("torch.cuda.get_device_capability", return_value=(7, 5)),
-            patch("torch.compile", wraps=torch.compile) as mock_compile,
+            patch('torch.cuda.get_device_capability', return_value=(7, 5)),
+            patch('torch.compile', wraps=torch.compile) as mock_compile,
         ):
             model.compile()
             model.compile()
@@ -99,13 +99,13 @@ class TestCompile:
         """
         model = _setup_test_model(tmp_path, request)
         with (
-            patch("torch.cuda.is_available", return_value=True),
-            patch("torch.cuda.get_device_capability", return_value=(6, 1)),
+            patch('torch.cuda.is_available', return_value=True),
+            patch('torch.cuda.get_device_capability', return_value=(6, 1)),
             patch(
-                "torch.cuda.get_device_name",
-                return_value="NVIDIA GeForce GTX 1080 Ti",
+                'torch.cuda.get_device_name',
+                return_value='NVIDIA GeForce GTX 1080 Ti',
             ),
-            pytest.raises(RuntimeError, match="CUDA compute capability"),
+            pytest.raises(RuntimeError, match='CUDA compute capability'),
         ):
             model.compile()
         assert not model._compiled
@@ -115,13 +115,13 @@ class TestCompile:
         """A compiled model predicts on a labeled CSV and writes the usual outputs."""
         model = _setup_test_model(tmp_path, request)
         model.compile()
-        result = model.predict_on_label_csv(Path(toy_data_dir) / "CollectedData.csv")
+        result = model.predict_on_label_csv(Path(toy_data_dir) / 'CollectedData.csv')
         assert (
-            model.image_preds_dir() / "CollectedData.csv" / "predictions.csv"
+            model.image_preds_dir() / 'CollectedData.csv' / 'predictions.csv'
         ).is_file()
         assert result.predictions.shape[0] > 0
         assert model.model is not None
-        xy_cols = [c for c in result.predictions.columns if c[-1] in ("x", "y")]
+        xy_cols = [c for c in result.predictions.columns if c[-1] in ('x', 'y')]
         assert len(xy_cols) == 2 * model.model.num_keypoints
 
     @requires_torch_compile
@@ -129,8 +129,8 @@ class TestCompile:
         """A compiled model predicts on a video file."""
         model = _setup_test_model(tmp_path, request)
         model.compile()
-        model.predict_on_video_file(Path(toy_data_dir) / "videos" / "test_vid.mp4")
-        assert (model.video_preds_dir() / "test_vid.csv").is_file()
+        model.predict_on_video_file(Path(toy_data_dir) / 'videos' / 'test_vid.mp4')
+        assert (model.video_preds_dir() / 'test_vid.csv').is_file()
 
     @requires_torch_compile
     def test_compile_matches_eager_predictions(self, tmp_path, request, toy_data_dir):
@@ -142,18 +142,18 @@ class TestCompile:
         exist yet. Keypoints below likelihood 0.1 (no real peak) are excluded --
         see _confident_keypoint_deviations.
         """
-        csv_file = Path(toy_data_dir) / "CollectedData.csv"
-        eager_model = _setup_test_model(tmp_path / "eager", request)
-        compiled_model = _setup_test_model(tmp_path / "compiled", request)
+        csv_file = Path(toy_data_dir) / 'CollectedData.csv'
+        eager_model = _setup_test_model(tmp_path / 'eager', request)
+        compiled_model = _setup_test_model(tmp_path / 'compiled', request)
         compiled_model.compile()
 
         eager_preds = eager_model.predict_on_label_csv(csv_file).predictions
         compiled_preds = compiled_model.predict_on_label_csv(csv_file).predictions
 
         deviations = _confident_keypoint_deviations(eager_preds, compiled_preds)
-        assert len(deviations) > 0, "no confidently-tracked keypoints in toy data"
+        assert len(deviations) > 0, 'no confidently-tracked keypoints in toy data'
         max_deviation = np.nanmax(deviations)
-        assert max_deviation < 1.0, f"max pixel deviation {max_deviation:.4f} >= 1.0"
+        assert max_deviation < 1.0, f'max pixel deviation {max_deviation:.4f} >= 1.0'
 
     @requires_torch_compile
     def test_compile_handles_changing_input_shape(self, tmp_path, request, toy_data_dir):
@@ -164,7 +164,7 @@ class TestCompile:
         frame = np.random.randint(0, 255, (256, 256, 3), dtype=np.uint8)
         model.predict_frame(frame)
         # ... and predict_on_label_csv runs the configured batch size.
-        model.predict_on_label_csv(Path(toy_data_dir) / "CollectedData.csv")
+        model.predict_on_label_csv(Path(toy_data_dir) / 'CollectedData.csv')
 
 
 def _onnxruntime_available() -> bool:
@@ -179,8 +179,8 @@ def _onnxruntime_available() -> bool:
 requires_onnxruntime = pytest.mark.skipif(
     not _onnxruntime_available(),
     reason=(
-        "onnxruntime is an optional dependency. Export and runtime tests need it "
-        "installed; see docs/source/user_guide_advanced/increasing_inference_speed.rst."
+        'onnxruntime is an optional dependency. Export and runtime tests need it '
+        'installed; see docs/source/user_guide_advanced/increasing_inference_speed.rst.'
     ),
 )
 
@@ -207,8 +207,8 @@ def _tensorrt_available() -> bool:
 requires_tensorrt = pytest.mark.skipif(
     not _tensorrt_available(),
     reason=(
-        "tensorrt is an optional dependency. Engine-build tests need it installed; "
-        "see docs/source/user_guide_advanced/increasing_inference_speed.rst."
+        'tensorrt is an optional dependency. Engine-build tests need it installed; '
+        'see docs/source/user_guide_advanced/increasing_inference_speed.rst.'
     ),
 )
 
@@ -221,28 +221,28 @@ class TestExport:
     def test_export_rejects_unknown_runtime(self, tmp_path, request):
         """export() rejects a runtime other than 'onnx' before loading anything."""
         model = _setup_test_model(tmp_path, request)
-        with pytest.raises(ValueError, match="Unsupported export runtime"):
-            model.export("coreml")
+        with pytest.raises(ValueError, match='Unsupported export runtime'):
+            model.export('coreml')
         assert model.model is None
 
     def test_export_rejects_unknown_onnx_precision(self, tmp_path, request):
         """export() rejects bf16, which ONNX export does not support."""
         model = _setup_test_model(tmp_path, request)
-        with pytest.raises(ValueError, match="Unsupported onnx_precision"):
-            model.export("onnx", onnx_precision="bf16")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match='Unsupported onnx_precision'):
+            model.export('onnx', onnx_precision='bf16')  # type: ignore[arg-type]
         assert model.model is None
 
     @requires_onnxruntime
-    @pytest.mark.parametrize("onnx_precision", ["fp32", "fp16"])
+    @pytest.mark.parametrize('onnx_precision', ['fp32', 'fp16'])
     def test_export_writes_expected_path(self, tmp_path, request, onnx_precision):
         """export() writes {ckpt_stem}_{onnx_precision}.onnx into exports_onnx/."""
         model = _setup_test_model(tmp_path, request)
-        output_path = model.export("onnx", onnx_precision=onnx_precision)
+        output_path = model.export('onnx', onnx_precision=onnx_precision)
 
         assert output_path.is_file()
         assert output_path.parent == model.exports_onnx_dir()
-        assert output_path.parent == model.model_dir / "exports_onnx"
-        assert output_path.name == f"{model._ckpt_stem()}_{onnx_precision}.onnx"
+        assert output_path.parent == model.model_dir / 'exports_onnx'
+        assert output_path.name == f'{model._ckpt_stem()}_{onnx_precision}.onnx'
         assert output_path.stat().st_size > 0
 
     @requires_onnxruntime
@@ -250,7 +250,7 @@ class TestExport:
         """export() loads the checkpoint itself, so it works before any prediction."""
         model = _setup_test_model(tmp_path, request)
         assert model.model is None
-        model.export("onnx", onnx_precision="fp32")
+        model.export('onnx', onnx_precision='fp32')
         assert model.model is not None
 
     @requires_onnxruntime
@@ -259,7 +259,7 @@ class TestExport:
         model = _setup_test_model(tmp_path, request)
         model._load()
         assert model.model is not None
-        output_path = model.export("onnx", onnx_precision="fp32")
+        output_path = model.export('onnx', onnx_precision='fp32')
         assert output_path.is_file()
 
     @requires_onnxruntime
@@ -271,17 +271,17 @@ class TestExport:
         precision. export() traces a copy instead.
         """
         model = _setup_test_model(tmp_path, request)
-        model.export("onnx", onnx_precision="fp16")
+        model.export('onnx', onnx_precision='fp16')
 
         assert model.model is not None
         dtypes = {p.dtype for p in model.model.parameters()}
-        assert dtypes == {torch.float32}, f"live model was mutated to {dtypes}"
+        assert dtypes == {torch.float32}, f'live model was mutated to {dtypes}'
 
     @requires_onnxruntime
     def test_export_multiview(self, tmp_path, request):
         """A multiview model exports with its per-view dummy input shape."""
         model = _setup_test_model(tmp_path, request, multiview=True)
-        output_path = model.export("onnx", onnx_precision="fp32")
+        output_path = model.export('onnx', onnx_precision='fp32')
         assert output_path.is_file()
         assert output_path.stat().st_size > 0
 
@@ -295,48 +295,48 @@ class TestTensorRTExport:
         """export('tensorrt') points at export('onnx') rather than silently exporting one."""
         model = _setup_test_model(tmp_path, request)
         with pytest.raises(FileNotFoundError, match=r"Run model\.export\('onnx'"):
-            model.export("tensorrt", onnx_precision="fp16")
+            model.export('tensorrt', onnx_precision='fp16')
 
     @requires_tensorrt
     @requires_onnxruntime
     def test_export_tensorrt_writes_expected_path(self, tmp_path, request):
         """export('tensorrt') writes exports_trt/{ckpt_stem}_{onnx_precision}/."""
         model = _setup_test_model(tmp_path, request)
-        model.export("onnx", onnx_precision="fp16")
-        cache_dir = model.export("tensorrt", onnx_precision="fp16", max_batch_size=4)
+        model.export('onnx', onnx_precision='fp16')
+        cache_dir = model.export('tensorrt', onnx_precision='fp16', max_batch_size=4)
         assert cache_dir.is_dir()
         assert cache_dir.parent == model.exports_trt_dir()
-        assert cache_dir.parent == model.model_dir / "exports_trt"
-        assert cache_dir.name == f"{model._ckpt_stem()}_fp16"
-        assert (cache_dir / "trt_metadata.json").is_file()
+        assert cache_dir.parent == model.model_dir / 'exports_trt'
+        assert cache_dir.name == f'{model._ckpt_stem()}_fp16'
+        assert (cache_dir / 'trt_metadata.json').is_file()
 
     @requires_tensorrt
     @requires_onnxruntime
     def test_export_tensorrt_metadata_contents(self, tmp_path, request):
         """trt_metadata.json records exactly what the build used."""
         model = _setup_test_model(tmp_path, request)
-        model.export("onnx", onnx_precision="fp16")
+        model.export('onnx', onnx_precision='fp16')
         cache_dir = model.export(
-            "tensorrt", onnx_precision="fp16", max_batch_size=4, opt_batch_size=2
+            'tensorrt', onnx_precision='fp16', max_batch_size=4, opt_batch_size=2
         )
-        metadata = json.loads((cache_dir / "trt_metadata.json").read_text())
-        assert metadata["onnx_precision"] == "fp16"
-        assert metadata["max_batch_size"] == 4
-        assert metadata["opt_batch_size"] == 2
-        assert metadata["gpu_name"]
-        assert metadata["tensorrt_version"]
-        assert metadata["onnxruntime_version"]
-        assert metadata["built_at"]
+        metadata = json.loads((cache_dir / 'trt_metadata.json').read_text())
+        assert metadata['onnx_precision'] == 'fp16'
+        assert metadata['max_batch_size'] == 4
+        assert metadata['opt_batch_size'] == 2
+        assert metadata['gpu_name']
+        assert metadata['tensorrt_version']
+        assert metadata['onnxruntime_version']
+        assert metadata['built_at']
 
     @requires_tensorrt
     @requires_onnxruntime
     def test_export_tensorrt_opt_batch_size_defaults_to_max(self, tmp_path, request):
         """opt_batch_size defaults to max_batch_size when not given separately."""
         model = _setup_test_model(tmp_path, request)
-        model.export("onnx", onnx_precision="fp16")
-        cache_dir = model.export("tensorrt", onnx_precision="fp16", max_batch_size=4)
-        metadata = json.loads((cache_dir / "trt_metadata.json").read_text())
-        assert metadata["opt_batch_size"] == 4
+        model.export('onnx', onnx_precision='fp16')
+        cache_dir = model.export('tensorrt', onnx_precision='fp16', max_batch_size=4)
+        metadata = json.loads((cache_dir / 'trt_metadata.json').read_text())
+        assert metadata['opt_batch_size'] == 4
 
     @requires_tensorrt
     @requires_onnxruntime
@@ -349,11 +349,11 @@ class TestTensorRTExport:
         instance is used so this really tests _export_tensorrt rather than
         leftover state from the onnx export that had to run first.
         """
-        onnx_source = _setup_test_model(tmp_path / "onnx_source", request)
-        onnx_source.export("onnx", onnx_precision="fp16")
+        onnx_source = _setup_test_model(tmp_path / 'onnx_source', request)
+        onnx_source.export('onnx', onnx_precision='fp16')
         trt_model = Model.from_dir(onnx_source.model_dir)
         assert trt_model.model is None
-        trt_model.export("tensorrt", onnx_precision="fp16", max_batch_size=4)
+        trt_model.export('tensorrt', onnx_precision='fp16', max_batch_size=4)
         assert trt_model.model is None
 
     @requires_tensorrt
@@ -361,9 +361,9 @@ class TestTensorRTExport:
     def test_export_tensorrt_multiview(self, tmp_path, request):
         """A multiview model builds a TensorRT engine from its per-view ONNX export."""
         model = _setup_test_model(tmp_path, request, multiview=True)
-        model.export("onnx", onnx_precision="fp16")
-        cache_dir = model.export("tensorrt", onnx_precision="fp16", max_batch_size=4)
-        assert (cache_dir / "trt_metadata.json").is_file()
+        model.export('onnx', onnx_precision='fp16')
+        cache_dir = model.export('tensorrt', onnx_precision='fp16', max_batch_size=4)
+        assert (cache_dir / 'trt_metadata.json').is_file()
 
 
 class TestOnnxRuntime:
@@ -374,45 +374,45 @@ class TestOnnxRuntime:
     def test_from_dir_rejects_unknown_runtime(self, tmp_path, request):
         """from_dir() rejects a runtime other than 'eager' or 'onnx'."""
         model = _setup_test_model(tmp_path, request)
-        with pytest.raises(ValueError, match="Unsupported runtime"):
-            Model.from_dir(model.model_dir, runtime="coreml")  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match='Unsupported runtime'):
+            Model.from_dir(model.model_dir, runtime='coreml')  # type: ignore[arg-type]
 
     def test_from_dir_raises_when_no_export_exists(self, tmp_path, request):
         """runtime='onnx' with no export points the user at export()."""
         model = _setup_test_model(tmp_path, request)
         with pytest.raises(FileNotFoundError, match=r"Run model\.export\('onnx'\) first"):
-            Model.from_dir(model.model_dir, runtime="onnx")
+            Model.from_dir(model.model_dir, runtime='onnx')
 
     @requires_onnxruntime
     def test_from_dir_auto_selects_sole_export(self, tmp_path, request):
         """onnx_precision may be omitted when exactly one export exists."""
         model = _setup_test_model(tmp_path, request)
-        model.export("onnx", onnx_precision="fp32")
+        model.export('onnx', onnx_precision='fp32')
 
-        onnx_model = Model.from_dir(model.model_dir, runtime="onnx")
-        assert onnx_model._runtime == "onnx"
+        onnx_model = Model.from_dir(model.model_dir, runtime='onnx')
+        assert onnx_model._runtime == 'onnx'
 
     @requires_onnxruntime
     def test_from_dir_raises_when_multiple_exports_exist(self, tmp_path, request):
         """Ambiguous exports raise rather than picking one arbitrarily."""
         model = _setup_test_model(tmp_path, request)
-        model.export("onnx", onnx_precision="fp32")
-        model.export("onnx", onnx_precision="fp16")
+        model.export('onnx', onnx_precision='fp32')
+        model.export('onnx', onnx_precision='fp16')
 
-        with pytest.raises(ValueError, match="Multiple ONNX exports found"):
-            Model.from_dir(model.model_dir, runtime="onnx")
+        with pytest.raises(ValueError, match='Multiple ONNX exports found'):
+            Model.from_dir(model.model_dir, runtime='onnx')
 
     @requires_onnxruntime
     def test_from_dir_selects_requested_precision(self, tmp_path, request):
         """onnx_precision disambiguates when several exports exist."""
         model = _setup_test_model(tmp_path, request)
-        model.export("onnx", onnx_precision="fp32")
-        model.export("onnx", onnx_precision="fp16")
+        model.export('onnx', onnx_precision='fp32')
+        model.export('onnx', onnx_precision='fp16')
 
         onnx_model = Model.from_dir(
-            model.model_dir, runtime="onnx", onnx_precision="fp16"
+            model.model_dir, runtime='onnx', onnx_precision='fp16'
         )
-        assert onnx_model._runtime == "onnx"
+        assert onnx_model._runtime == 'onnx'
 
     @requires_onnxruntime
     def test_export_and_load_agree_on_checkpoint(self, tmp_path, request):
@@ -422,10 +422,10 @@ class TestOnnxRuntime:
         via _ckpt_stem(); this pins that they cannot drift apart.
         """
         model = _setup_test_model(tmp_path, request)
-        exported = model.export("onnx", onnx_precision="fp32")
+        exported = model.export('onnx', onnx_precision='fp32')
 
-        loaded = Model.from_dir(model.model_dir, runtime="onnx")
-        found = sorted(loaded.exports_onnx_dir().glob(f"{loaded._ckpt_stem()}_*.onnx"))
+        loaded = Model.from_dir(model.model_dir, runtime='onnx')
+        found = sorted(loaded.exports_onnx_dir().glob(f'{loaded._ckpt_stem()}_*.onnx'))
         assert found == [exported]
 
     def test_provider_guard_raises_on_silent_cpu_fallback(self, tmp_path, request):
@@ -435,22 +435,22 @@ class TestOnnxRuntime:
         drastically slower with no indication why. Mocked rather than skipped so
         the guard is covered even where CUDA is genuinely available.
         """
-        pytest.importorskip("onnxruntime")
+        pytest.importorskip('onnxruntime')
         model = _setup_test_model(tmp_path, request)
 
         # A stub export file is enough -- the session is mocked out below.
         model.exports_onnx_dir().mkdir(parents=True, exist_ok=True)
-        (model.exports_onnx_dir() / f"{model._ckpt_stem()}_fp16.onnx").touch()
+        (model.exports_onnx_dir() / f'{model._ckpt_stem()}_fp16.onnx').touch()
 
         fake_session = MagicMock()
-        fake_session.get_providers.return_value = ["CPUExecutionProvider"]
+        fake_session.get_providers.return_value = ['CPUExecutionProvider']
 
         with (
-            patch("onnxruntime.InferenceSession", return_value=fake_session),
-            patch("torch.cuda.is_available", return_value=True),
-            pytest.raises(RuntimeError, match="CUDAExecutionProvider"),
+            patch('onnxruntime.InferenceSession', return_value=fake_session),
+            patch('torch.cuda.is_available', return_value=True),
+            pytest.raises(RuntimeError, match='CUDAExecutionProvider'),
         ):
-            Model.from_dir(model.model_dir, runtime="onnx")
+            Model.from_dir(model.model_dir, runtime='onnx')
 
     def test_missing_onnxruntime_raises_install_hint(self, tmp_path, request):
         """A missing optional dependency explains how to install it.
@@ -460,21 +460,21 @@ class TestOnnxRuntime:
         """
         model = _setup_test_model(tmp_path, request)
         model.exports_onnx_dir().mkdir(parents=True, exist_ok=True)
-        (model.exports_onnx_dir() / f"{model._ckpt_stem()}_fp16.onnx").touch()
+        (model.exports_onnx_dir() / f'{model._ckpt_stem()}_fp16.onnx').touch()
 
         with (
-            patch.dict(sys.modules, {"onnxruntime": None}),
-            pytest.raises(ImportError, match="increasing_inference_speed"),
+            patch.dict(sys.modules, {'onnxruntime': None}),
+            pytest.raises(ImportError, match='increasing_inference_speed'),
         ):
-            Model.from_dir(model.model_dir, runtime="onnx")
+            Model.from_dir(model.model_dir, runtime='onnx')
 
     @requires_onnxruntime
     def test_compile_raises_on_onnx_runtime(self, tmp_path, request):
         """compile() is rejected on an ONNX-backed model rather than silently no-op."""
         model = _setup_test_model(tmp_path, request)
-        model.export("onnx", onnx_precision="fp32")
+        model.export('onnx', onnx_precision='fp32')
 
-        onnx_model = Model.from_dir(model.model_dir, runtime="onnx")
+        onnx_model = Model.from_dir(model.model_dir, runtime='onnx')
         with pytest.raises(RuntimeError, match="only supported for runtime='eager'"):
             onnx_model.compile()
         assert not onnx_model._compiled
@@ -488,20 +488,20 @@ class TestOnnxRuntime:
         likelihood 0.1 (no real peak) are excluded -- see
         _confident_keypoint_deviations.
         """
-        csv_file = Path(toy_data_dir) / "CollectedData.csv"
+        csv_file = Path(toy_data_dir) / 'CollectedData.csv'
 
-        eager_model = _setup_test_model(tmp_path / "eager", request)
-        onnx_source = _setup_test_model(tmp_path / "onnx", request)
-        onnx_source.export("onnx", onnx_precision="fp32")
-        onnx_model = Model.from_dir(onnx_source.model_dir, runtime="onnx")
+        eager_model = _setup_test_model(tmp_path / 'eager', request)
+        onnx_source = _setup_test_model(tmp_path / 'onnx', request)
+        onnx_source.export('onnx', onnx_precision='fp32')
+        onnx_model = Model.from_dir(onnx_source.model_dir, runtime='onnx')
 
         eager_preds = eager_model.predict_on_label_csv(csv_file).predictions
         onnx_preds = onnx_model.predict_on_label_csv(csv_file).predictions
 
         deviations = _confident_keypoint_deviations(eager_preds, onnx_preds)
-        assert len(deviations) > 0, "no confidently-tracked keypoints in toy data"
+        assert len(deviations) > 0, 'no confidently-tracked keypoints in toy data'
         max_deviation = np.nanmax(deviations)
-        assert max_deviation < 1.0, f"max pixel deviation {max_deviation:.4f} >= 1.0"
+        assert max_deviation < 1.0, f'max pixel deviation {max_deviation:.4f} >= 1.0'
 
 
 class TestTensorRTRuntime:
@@ -515,38 +515,38 @@ class TestTensorRTRuntime:
         with pytest.raises(
             FileNotFoundError, match=r"Run model\.export\('tensorrt', \.\.\.\) first"
         ):
-            Model.from_dir(model.model_dir, runtime="tensorrt")
+            Model.from_dir(model.model_dir, runtime='tensorrt')
 
     def test_from_dir_tensorrt_raises_without_cuda(self, tmp_path, request):
         """No CPU fallback for TensorRT -- fails immediately, not after a slow attempt."""
         model = _setup_test_model(tmp_path, request)
         with (
-            patch("torch.cuda.is_available", return_value=False),
-            pytest.raises(RuntimeError, match="requires a CUDA-capable GPU"),
+            patch('torch.cuda.is_available', return_value=False),
+            pytest.raises(RuntimeError, match='requires a CUDA-capable GPU'),
         ):
-            Model.from_dir(model.model_dir, runtime="tensorrt")
+            Model.from_dir(model.model_dir, runtime='tensorrt')
 
     @requires_tensorrt
     @requires_onnxruntime
     def test_from_dir_tensorrt_sets_runtime(self, tmp_path, request):
         """A real end-to-end export + load correctly marks _runtime."""
         model = _setup_test_model(tmp_path, request)
-        model.export("onnx", onnx_precision="fp16")
-        model.export("tensorrt", onnx_precision="fp16", max_batch_size=4)
+        model.export('onnx', onnx_precision='fp16')
+        model.export('tensorrt', onnx_precision='fp16', max_batch_size=4)
         trt_model = Model.from_dir(
-            model.model_dir, runtime="tensorrt", onnx_precision="fp16"
+            model.model_dir, runtime='tensorrt', onnx_precision='fp16'
         )
-        assert trt_model._runtime == "tensorrt"
+        assert trt_model._runtime == 'tensorrt'
 
     @requires_tensorrt
     @requires_onnxruntime
     def test_compile_raises_on_tensorrt_runtime(self, tmp_path, request):
         """compile() is rejected on a TensorRT-backed model rather than silently no-op."""
         model = _setup_test_model(tmp_path, request)
-        model.export("onnx", onnx_precision="fp16")
-        model.export("tensorrt", onnx_precision="fp16", max_batch_size=4)
+        model.export('onnx', onnx_precision='fp16')
+        model.export('tensorrt', onnx_precision='fp16', max_batch_size=4)
         trt_model = Model.from_dir(
-            model.model_dir, runtime="tensorrt", onnx_precision="fp16"
+            model.model_dir, runtime='tensorrt', onnx_precision='fp16'
         )
         with pytest.raises(RuntimeError, match="only supported for runtime='eager'"):
             trt_model.compile()
@@ -565,20 +565,20 @@ class TestTensorRTRuntime:
         Keypoints below likelihood 0.1 (no real peak) are excluded -- see
         _confident_keypoint_deviations.
         """
-        csv_file = Path(toy_data_dir) / "CollectedData.csv"
-        eager_model = _setup_test_model(tmp_path / "eager", request)
-        trt_source = _setup_test_model(tmp_path / "trt", request)
-        trt_source.export("onnx", onnx_precision="fp32")
-        trt_source.export("tensorrt", onnx_precision="fp32", max_batch_size=4)
+        csv_file = Path(toy_data_dir) / 'CollectedData.csv'
+        eager_model = _setup_test_model(tmp_path / 'eager', request)
+        trt_source = _setup_test_model(tmp_path / 'trt', request)
+        trt_source.export('onnx', onnx_precision='fp32')
+        trt_source.export('tensorrt', onnx_precision='fp32', max_batch_size=4)
         trt_model = Model.from_dir(
-            trt_source.model_dir, runtime="tensorrt", onnx_precision="fp32"
+            trt_source.model_dir, runtime='tensorrt', onnx_precision='fp32'
         )
         eager_preds = eager_model.predict_on_label_csv(csv_file).predictions
         trt_preds = trt_model.predict_on_label_csv(csv_file).predictions
         deviations = _confident_keypoint_deviations(eager_preds, trt_preds)
-        assert len(deviations) > 0, "no confidently-tracked keypoints in toy data"
+        assert len(deviations) > 0, 'no confidently-tracked keypoints in toy data'
         max_deviation = np.nanmax(deviations)
-        assert max_deviation < 1.0, f"max pixel deviation {max_deviation:.4f} >= 1.0"
+        assert max_deviation < 1.0, f'max pixel deviation {max_deviation:.4f} >= 1.0'
 
     @requires_tensorrt
     @requires_onnxruntime
@@ -603,20 +603,20 @@ class TestTensorRTRuntime:
         on a re-run (see test_tensorrt_fp32_matches_eager_predictions for a
         tight, precision-independent correctness check).
         """
-        csv_file = Path(toy_data_dir) / "CollectedData.csv"
-        eager_model = _setup_test_model(tmp_path / "eager", request)
-        trt_source = _setup_test_model(tmp_path / "trt", request)
-        trt_source.export("onnx", onnx_precision="fp16")
-        trt_source.export("tensorrt", onnx_precision="fp16", max_batch_size=4)
+        csv_file = Path(toy_data_dir) / 'CollectedData.csv'
+        eager_model = _setup_test_model(tmp_path / 'eager', request)
+        trt_source = _setup_test_model(tmp_path / 'trt', request)
+        trt_source.export('onnx', onnx_precision='fp16')
+        trt_source.export('tensorrt', onnx_precision='fp16', max_batch_size=4)
         trt_model = Model.from_dir(
-            trt_source.model_dir, runtime="tensorrt", onnx_precision="fp16"
+            trt_source.model_dir, runtime='tensorrt', onnx_precision='fp16'
         )
         eager_preds = eager_model.predict_on_label_csv(csv_file).predictions
         trt_preds = trt_model.predict_on_label_csv(csv_file).predictions
         deviations = _confident_keypoint_deviations(eager_preds, trt_preds)
-        assert len(deviations) > 0, "no confidently-tracked keypoints in toy data"
+        assert len(deviations) > 0, 'no confidently-tracked keypoints in toy data'
         mean_deviation = np.nanmean(deviations)
-        assert mean_deviation < 1.0, f"mean pixel deviation {mean_deviation:.4f} >= 1.0"
+        assert mean_deviation < 1.0, f'mean pixel deviation {mean_deviation:.4f} >= 1.0'
 
 
 def _make_mock_model(tmp_path, *, multiview=False, context=False, num_views=2):
@@ -629,18 +629,18 @@ def _make_mock_model(tmp_path, *, multiview=False, context=False, num_views=2):
     config.is_multi_view.return_value = multiview
     config.cfg.data.image_resize_dims.height = 128
     config.cfg.data.image_resize_dims.width = 128
-    config.cfg.data.view_names = [f"view{i}" for i in range(num_views)]
-    config.cfg.model.model_name = "test_model"
+    config.cfg.data.view_names = [f'view{i}' for i in range(num_views)]
+    config.cfg.model.model_name = 'test_model'
 
     model = Model(tmp_path, config)
     model.model = MagicMock()
-    model.model.device = torch.device("cpu")
+    model.model.device = torch.device('cpu')
     model.model.do_context = context
     return model
 
 
-def _fake_ort(providers=("CUDAExecutionProvider", "CPUExecutionProvider"),
-              input_type="tensor(float)", output=None):
+def _fake_ort(providers=('CUDAExecutionProvider', 'CPUExecutionProvider'),
+              input_type='tensor(float)', output=None):
     """Stand-in onnxruntime module whose InferenceSession returns a MagicMock.
 
     Lets the ONNX runtime code path be tested on machines without onnxruntime
@@ -651,12 +651,12 @@ def _fake_ort(providers=("CUDAExecutionProvider", "CPUExecutionProvider"),
     session.get_providers.return_value = list(providers)
 
     inp = MagicMock()
-    inp.name = "images"
+    inp.name = 'images'
     inp.type = input_type
     session.get_inputs.return_value = [inp]
 
     out = MagicMock()
-    out.name = "heatmaps"
+    out.name = 'heatmaps'
     session.get_outputs.return_value = [out]
 
     if output is None:
@@ -672,8 +672,8 @@ def _fake_ort(providers=("CUDAExecutionProvider", "CPUExecutionProvider"),
 def mock_ckpt():
     """Pin checkpoint resolution to a fixed stem without touching the filesystem."""
     with patch(
-        "lightning_pose.api.model_runtime.ckpt_utils.resolve",
-        return_value="/some/dir/epoch=1-step=2-best.ckpt",
+        'lightning_pose.api.model_runtime.ckpt_utils.resolve',
+        return_value='/some/dir/epoch=1-step=2-best.ckpt',
     ):
         yield
 
@@ -682,7 +682,7 @@ class _TinyViT(torch.nn.Module):
     """Randomly initialized transformer with the interface export() needs from a model."""
 
     do_context = False
-    device = torch.device("cpu")
+    device = torch.device('cpu')
 
     def __init__(self) -> None:
         super().__init__()
@@ -707,27 +707,27 @@ class _TinyViT(torch.nn.Module):
 class TestExportDynamicBatch:
     """Test that an exported graph runs at batch sizes other than the traced one (CPU)."""
 
-    @pytest.mark.parametrize("onnx_precision", ["fp32", "fp16"])
+    @pytest.mark.parametrize('onnx_precision', ['fp32', 'fp16'])
     def test_export_vit_dynamic_batch(self, tmp_path, mock_ckpt, onnx_precision):
-        ort = pytest.importorskip("onnxruntime")
-        pytest.importorskip("onnxscript")
+        ort = pytest.importorskip('onnxruntime')
+        pytest.importorskip('onnxscript')
         model = _make_mock_model(tmp_path)
         model.cfg.data.image_resize_dims.height = 64
         model.cfg.data.image_resize_dims.width = 64
         net = _TinyViT().eval()
         model.model = net  # type: ignore[assignment]
 
-        onnx_path = model.export("onnx", onnx_precision=onnx_precision)
+        onnx_path = model.export('onnx', onnx_precision=onnx_precision)
 
-        session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-        dtype = np.float16 if onnx_precision == "fp16" else np.float32
+        session = ort.InferenceSession(str(onnx_path), providers=['CPUExecutionProvider'])
+        dtype = np.float16 if onnx_precision == 'fp16' else np.float32
         for batch_size in (1, 2, 5):
             images = torch.randn(batch_size, 3, 64, 64)
-            output = session.run(None, {"images": images.numpy().astype(dtype)})[0]
+            output = session.run(None, {'images': images.numpy().astype(dtype)})[0]
             with torch.inference_mode():
                 expected = net(images).numpy()
             np.testing.assert_allclose(
-                output, expected, atol=2e-2 if onnx_precision == "fp16" else 1e-4,
+                output, expected, atol=2e-2 if onnx_precision == 'fp16' else 1e-4,
             )
 
 
@@ -744,21 +744,21 @@ class TestExportUnit:
         model = _make_mock_model(tmp_path)
         with (
             patch(
-                "lightning_pose.api.model_runtime.ckpt_utils.resolve",
+                'lightning_pose.api.model_runtime.ckpt_utils.resolve',
                 return_value=None,
             ),
-            pytest.raises(FileNotFoundError, match="Checkpoint file not found"),
+            pytest.raises(FileNotFoundError, match='Checkpoint file not found'),
         ):
             model._ckpt_stem()
 
     @pytest.mark.parametrize(
-        "kwargs,expected_shape",
+        'kwargs,expected_shape',
         [
             ({}, (2, 3, 128, 128)),
-            ({"multiview": True}, (2, 2, 3, 128, 128)),
-            ({"context": True}, (2, 5, 3, 128, 128)),
+            ({'multiview': True}, (2, 2, 3, 128, 128)),
+            ({'context': True}, (2, 5, 3, 128, 128)),
         ],
-        ids=["singleview", "multiview", "context"],
+        ids=['singleview', 'multiview', 'context'],
     )
     def test_export_dummy_input_shape(self, tmp_path, mock_ckpt, kwargs, expected_shape):
         """Dummy input shape differs across singleview, multiview and context models.
@@ -766,25 +766,25 @@ class TestExportUnit:
         The batch size must not be 1, which torch's exporter bakes into the graph.
         """
         model = _make_mock_model(tmp_path, **kwargs)
-        with patch("torch.onnx.export") as mock_export:
-            model.export("onnx", onnx_precision="fp32")
+        with patch('torch.onnx.export') as mock_export:
+            model.export('onnx', onnx_precision='fp32')
         dummy = mock_export.call_args.args[1][0]
         assert tuple(dummy.shape) == expected_shape
 
     def test_export_returns_path_under_exports_onnx_dir(self, tmp_path, mock_ckpt):
         """The returned path is {ckpt_stem}_{onnx_precision}.onnx inside exports_onnx/."""
         model = _make_mock_model(tmp_path)
-        with patch("torch.onnx.export"):
-            output_path = model.export("onnx", onnx_precision="fp32")
-        assert output_path == model.exports_onnx_dir() / "epoch=1-step=2-best_fp32.onnx"
+        with patch('torch.onnx.export'):
+            output_path = model.export('onnx', onnx_precision='fp32')
+        assert output_path == model.exports_onnx_dir() / 'epoch=1-step=2-best_fp32.onnx'
         assert model.exports_onnx_dir().is_dir()
 
     def test_export_fp16_traces_a_copy_not_the_live_model(self, tmp_path, mock_ckpt):
         """fp16 export halves a deepcopy, leaving the in-memory model alone."""
         model = _make_mock_model(tmp_path)
         original = model.model
-        with patch("torch.onnx.export") as mock_export:
-            model.export("onnx", onnx_precision="fp16")
+        with patch('torch.onnx.export') as mock_export:
+            model.export('onnx', onnx_precision='fp16')
         traced = mock_export.call_args.args[0]
         dummy = mock_export.call_args.args[1][0]
         assert dummy.dtype == torch.float16
@@ -794,53 +794,53 @@ class TestExportUnit:
     def test_export_fp32_traces_the_live_model(self, tmp_path, mock_ckpt):
         """fp32 export needs no copy, so it traces the module directly."""
         model = _make_mock_model(tmp_path)
-        with patch("torch.onnx.export") as mock_export:
-            model.export("onnx", onnx_precision="fp32")
+        with patch('torch.onnx.export') as mock_export:
+            model.export('onnx', onnx_precision='fp32')
         assert mock_export.call_args.args[0] is model.model
         assert mock_export.call_args.args[1][0].dtype == torch.float32
 
-    @pytest.mark.parametrize("name", ["onnx", "onnxscript"])
+    @pytest.mark.parametrize('name', ['onnx', 'onnxscript'])
     def test_export_missing_package_raises_install_hint(self, tmp_path, mock_ckpt, name):
         """A package torch needs to export but can't import is named, with how to install it."""
         model = _make_mock_model(tmp_path)
         error = ModuleNotFoundError(f"No module named '{name}'", name=name)
         with (
-            patch("torch.onnx.export", side_effect=error),
-            pytest.raises(ImportError, match="pip install onnx onnxscript") as excinfo,
+            patch('torch.onnx.export', side_effect=error),
+            pytest.raises(ImportError, match='pip install onnx onnxscript') as excinfo,
         ):
-            model.export("onnx", onnx_precision="fp32")
-        assert f"requires the {name} package" in str(excinfo.value)
-        assert "#onnx-installation" in str(excinfo.value)
+            model.export('onnx', onnx_precision='fp32')
+        assert f'requires the {name} package' in str(excinfo.value)
+        assert '#onnx-installation' in str(excinfo.value)
         assert excinfo.value.__cause__ is error
 
     def test_export_unrelated_import_error_is_not_rewritten(self, tmp_path, mock_ckpt):
         """Only the export's own packages get the install hint."""
         model = _make_mock_model(tmp_path)
-        error = ModuleNotFoundError("No module named 'other'", name="other")
+        error = ModuleNotFoundError("No module named 'other'", name='other')
         with (
-            patch("torch.onnx.export", side_effect=error),
+            patch('torch.onnx.export', side_effect=error),
             pytest.raises(ModuleNotFoundError, match="No module named 'other'"),
         ):
-            model.export("onnx", onnx_precision="fp32")
+            model.export('onnx', onnx_precision='fp32')
 
     def test_export_raises_when_model_fails_to_load(self, tmp_path, mock_ckpt):
         """A model that stays None after _load() raises rather than crashing later."""
         model = _make_mock_model(tmp_path)
         model.model = None
         with (
-            patch.object(model, "_load"),
-            pytest.raises(RuntimeError, match="model failed to load"),
+            patch.object(model, '_load'),
+            pytest.raises(RuntimeError, match='model failed to load'),
         ):
-            model.export("onnx")
+            model.export('onnx')
 
 
 class TestTensorRTExportUnit:
     """export('tensorrt', ...) tests that need neither a GPU nor onnxruntime."""
 
-    def _prepare_onnx_export(self, model, precision="fp16"):
+    def _prepare_onnx_export(self, model, precision='fp16'):
         """Create a stub .onnx file matching the mocked checkpoint stem."""
         model.exports_onnx_dir().mkdir(parents=True, exist_ok=True)
-        path = model.exports_onnx_dir() / f"epoch=1-step=2-best_{precision}.onnx"
+        path = model.exports_onnx_dir() / f'epoch=1-step=2-best_{precision}.onnx'
         path.touch()
         return path
 
@@ -848,7 +848,7 @@ class TestTensorRTExportUnit:
         """No matching .onnx export raises before importing onnxruntime."""
         model = _make_mock_model(tmp_path)
         with pytest.raises(FileNotFoundError, match=r"Run model\.export\('onnx'"):
-            model.export("tensorrt", onnx_precision="fp16")
+            model.export('tensorrt', onnx_precision='fp16')
 
     def test_export_tensorrt_reads_shape_from_onnx_graph(self, tmp_path, mock_ckpt):
         """The batch profile is built from the ONNX graph's own input shape,
@@ -857,41 +857,41 @@ class TestTensorRTExportUnit:
         model = _make_mock_model(tmp_path)
         self._prepare_onnx_export(model)
         fake_module, probe_session = _fake_ort()
-        fake_module.__version__ = "1.28.0"
-        probe_session.get_inputs.return_value[0].shape = ["batch", 3, 256, 256]
+        fake_module.__version__ = '1.28.0'
+        probe_session.get_inputs.return_value[0].shape = ['batch', 3, 256, 256]
         build_session = MagicMock()
-        build_session.get_providers.return_value = ["TensorrtExecutionProvider"]
+        build_session.get_providers.return_value = ['TensorrtExecutionProvider']
         fake_module.InferenceSession.side_effect = [probe_session, build_session]
-        with patch.dict(sys.modules, {"onnxruntime": fake_module}):
+        with patch.dict(sys.modules, {'onnxruntime': fake_module}):
             model.export(
-                "tensorrt", onnx_precision="fp16", max_batch_size=4, opt_batch_size=2
+                'tensorrt', onnx_precision='fp16', max_batch_size=4, opt_batch_size=2
             )
         build_kwargs = fake_module.InferenceSession.call_args_list[1]
-        trt_options = build_kwargs.kwargs["providers"][0][1]
-        assert trt_options["trt_profile_min_shapes"] == "images:1x3x256x256"
-        assert trt_options["trt_profile_opt_shapes"] == "images:2x3x256x256"
-        assert trt_options["trt_profile_max_shapes"] == "images:4x3x256x256"
+        trt_options = build_kwargs.kwargs['providers'][0][1]
+        assert trt_options['trt_profile_min_shapes'] == 'images:1x3x256x256'
+        assert trt_options['trt_profile_opt_shapes'] == 'images:2x3x256x256'
+        assert trt_options['trt_profile_max_shapes'] == 'images:4x3x256x256'
 
     def test_export_tensorrt_writes_metadata(self, tmp_path, mock_ckpt):
         """trt_metadata.json is written with the expected keys."""
         model = _make_mock_model(tmp_path)
         self._prepare_onnx_export(model)
         fake_module, probe_session = _fake_ort()
-        fake_module.__version__ = "1.28.0"
+        fake_module.__version__ = '1.28.0'
         build_session = MagicMock()
-        build_session.get_providers.return_value = ["TensorrtExecutionProvider"]
+        build_session.get_providers.return_value = ['TensorrtExecutionProvider']
         fake_module.InferenceSession.side_effect = [probe_session, build_session]
         with (
-            patch.dict(sys.modules, {"onnxruntime": fake_module}),
-            patch("torch.cuda.is_available", return_value=True),
-            patch("torch.cuda.get_device_name", return_value="Fake GPU"),
+            patch.dict(sys.modules, {'onnxruntime': fake_module}),
+            patch('torch.cuda.is_available', return_value=True),
+            patch('torch.cuda.get_device_name', return_value='Fake GPU'),
         ):
-            cache_dir = model.export("tensorrt", onnx_precision="fp16", max_batch_size=4)
-        metadata = json.loads((cache_dir / "trt_metadata.json").read_text())
-        assert metadata["gpu_name"] == "Fake GPU"
-        assert metadata["onnx_precision"] == "fp16"
-        assert metadata["max_batch_size"] == 4
-        assert metadata["opt_batch_size"] == 4
+            cache_dir = model.export('tensorrt', onnx_precision='fp16', max_batch_size=4)
+        metadata = json.loads((cache_dir / 'trt_metadata.json').read_text())
+        assert metadata['gpu_name'] == 'Fake GPU'
+        assert metadata['onnx_precision'] == 'fp16'
+        assert metadata['max_batch_size'] == 4
+        assert metadata['opt_batch_size'] == 4
 
     def test_export_tensorrt_provider_guard_raises(self, tmp_path, mock_ckpt):
         """A build that doesn't engage TensorrtExecutionProvider raises."""
@@ -899,13 +899,13 @@ class TestTensorRTExportUnit:
         self._prepare_onnx_export(model)
         fake_module, probe_session = _fake_ort()
         build_session = MagicMock()
-        build_session.get_providers.return_value = ["CUDAExecutionProvider"]
+        build_session.get_providers.return_value = ['CUDAExecutionProvider']
         fake_module.InferenceSession.side_effect = [probe_session, build_session]
         with (
-            patch.dict(sys.modules, {"onnxruntime": fake_module}),
-            pytest.raises(RuntimeError, match="TensorrtExecutionProvider"),
+            patch.dict(sys.modules, {'onnxruntime': fake_module}),
+            pytest.raises(RuntimeError, match='TensorrtExecutionProvider'),
         ):
-            model.export("tensorrt", onnx_precision="fp16", max_batch_size=4)
+            model.export('tensorrt', onnx_precision='fp16', max_batch_size=4)
 
 
 class TestOnnxRuntimeUnit:
@@ -915,10 +915,10 @@ class TestOnnxRuntimeUnit:
     the real dependency isn't installed.
     """
 
-    def _prepare_export(self, model, precision="fp16"):
+    def _prepare_export(self, model, precision='fp16'):
         """Create a stub .onnx file matching the mocked checkpoint stem."""
         model.exports_onnx_dir().mkdir(parents=True, exist_ok=True)
-        path = model.exports_onnx_dir() / f"epoch=1-step=2-best_{precision}.onnx"
+        path = model.exports_onnx_dir() / f'epoch=1-step=2-best_{precision}.onnx'
         path.touch()
         return path
 
@@ -931,9 +931,9 @@ class TestOnnxRuntimeUnit:
     def test_attach_raises_when_multiple_exports(self, tmp_path, mock_ckpt):
         """Ambiguous exports raise instead of picking one arbitrarily."""
         model = _make_mock_model(tmp_path)
-        self._prepare_export(model, "fp16")
-        self._prepare_export(model, "fp32")
-        with pytest.raises(ValueError, match="Multiple ONNX exports found"):
+        self._prepare_export(model, 'fp16')
+        self._prepare_export(model, 'fp32')
+        with pytest.raises(ValueError, match='Multiple ONNX exports found'):
             model._attach_onnx_runtime(None)
 
     def test_attach_missing_dependency_explains_install(self, tmp_path, mock_ckpt):
@@ -941,8 +941,8 @@ class TestOnnxRuntimeUnit:
         model = _make_mock_model(tmp_path)
         self._prepare_export(model)
         with (
-            patch.dict(sys.modules, {"onnxruntime": None}),
-            pytest.raises(ImportError, match="increasing_inference_speed"),
+            patch.dict(sys.modules, {'onnxruntime': None}),
+            pytest.raises(ImportError, match='increasing_inference_speed'),
         ):
             model._attach_onnx_runtime(None)
 
@@ -950,11 +950,11 @@ class TestOnnxRuntimeUnit:
         """Losing CUDAExecutionProvider on a CUDA machine raises, not silently CPU."""
         model = _make_mock_model(tmp_path)
         self._prepare_export(model)
-        fake_module, _ = _fake_ort(providers=["CPUExecutionProvider"])
+        fake_module, _ = _fake_ort(providers=['CPUExecutionProvider'])
         with (
-            patch.dict(sys.modules, {"onnxruntime": fake_module}),
-            patch("torch.cuda.is_available", return_value=True),
-            pytest.raises(RuntimeError, match="CUDAExecutionProvider"),
+            patch.dict(sys.modules, {'onnxruntime': fake_module}),
+            patch('torch.cuda.is_available', return_value=True),
+            pytest.raises(RuntimeError, match='CUDAExecutionProvider'),
         ):
             model._attach_onnx_runtime(None)
 
@@ -965,9 +965,9 @@ class TestOnnxRuntimeUnit:
         assert model.model is not None
         original_forward = model.model.forward
         fake_module, _ = _fake_ort()
-        with patch.dict(sys.modules, {"onnxruntime": fake_module}):
+        with patch.dict(sys.modules, {'onnxruntime': fake_module}):
             model._attach_onnx_runtime(None)
-        assert model._runtime == "onnx"
+        assert model._runtime == 'onnx'
         assert model.model.forward is not original_forward
 
     def test_onnx_forward_runs_through_session(self, tmp_path, mock_ckpt):
@@ -975,7 +975,7 @@ class TestOnnxRuntimeUnit:
         model = _make_mock_model(tmp_path)
         self._prepare_export(model)
         fake_module, session = _fake_ort()
-        with patch.dict(sys.modules, {"onnxruntime": fake_module}):
+        with patch.dict(sys.modules, {'onnxruntime': fake_module}):
             model._attach_onnx_runtime(None)
 
         assert model.model is not None
@@ -989,58 +989,58 @@ class TestOnnxRuntimeUnit:
         model = _make_mock_model(tmp_path)
         self._prepare_export(model)
         fake_module, session = _fake_ort(
-            input_type="tensor(float16)",
+            input_type='tensor(float16)',
             output=np.zeros((1, 2, 4, 4), dtype=np.float16),
         )
-        with patch.dict(sys.modules, {"onnxruntime": fake_module}):
+        with patch.dict(sys.modules, {'onnxruntime': fake_module}):
             model._attach_onnx_runtime(None)
 
         assert model.model is not None
         model.model.forward(torch.randn(1, 3, 128, 128))  # type: ignore[arg-type]
-        fed = session.run.call_args.args[1]["images"]
+        fed = session.run.call_args.args[1]['images']
         assert fed.dtype == np.float16
 
     def test_attach_selects_requested_precision(self, tmp_path, mock_ckpt):
         """onnx_precision picks a specific file when several exist."""
         model = _make_mock_model(tmp_path)
-        self._prepare_export(model, "fp16")
-        fp32_path = self._prepare_export(model, "fp32")
+        self._prepare_export(model, 'fp16')
+        fp32_path = self._prepare_export(model, 'fp32')
         fake_module, _ = _fake_ort()
-        with patch.dict(sys.modules, {"onnxruntime": fake_module}):
-            model._attach_onnx_runtime("fp32")
+        with patch.dict(sys.modules, {'onnxruntime': fake_module}):
+            model._attach_onnx_runtime('fp32')
         assert fake_module.InferenceSession.call_args.args[0] == str(fp32_path)
 
 
 class TestTensorRTRuntimeUnit:
     """runtime='tensorrt' attach tests using a fake onnxruntime module."""
 
-    def _prepare_onnx_export(self, model, precision="fp16"):
+    def _prepare_onnx_export(self, model, precision='fp16'):
         model.exports_onnx_dir().mkdir(parents=True, exist_ok=True)
-        path = model.exports_onnx_dir() / f"epoch=1-step=2-best_{precision}.onnx"
+        path = model.exports_onnx_dir() / f'epoch=1-step=2-best_{precision}.onnx'
         path.touch()
         return path
 
-    def _prepare_trt_cache(self, model, precision="fp16", gpu_name="Fake GPU"):
-        cache_dir = model.exports_trt_dir() / f"epoch=1-step=2-best_{precision}"
+    def _prepare_trt_cache(self, model, precision='fp16', gpu_name='Fake GPU'):
+        cache_dir = model.exports_trt_dir() / f'epoch=1-step=2-best_{precision}'
         cache_dir.mkdir(parents=True, exist_ok=True)
         metadata = {
-            "gpu_name": gpu_name,
-            "tensorrt_version": "10.0.0",
-            "onnxruntime_version": "1.28.0",
-            "onnx_precision": precision,
-            "max_batch_size": 4,
-            "opt_batch_size": 4,
-            "built_at": "2026-01-01T00:00:00+00:00",
+            'gpu_name': gpu_name,
+            'tensorrt_version': '10.0.0',
+            'onnxruntime_version': '1.28.0',
+            'onnx_precision': precision,
+            'max_batch_size': 4,
+            'opt_batch_size': 4,
+            'built_at': '2026-01-01T00:00:00+00:00',
         }
-        (cache_dir / "trt_metadata.json").write_text(json.dumps(metadata))
+        (cache_dir / 'trt_metadata.json').write_text(json.dumps(metadata))
         return cache_dir
 
     def test_attach_tensorrt_raises_without_cuda(self, tmp_path, mock_ckpt):
         """No CPU fallback for TensorRT."""
         model = _make_mock_model(tmp_path)
         with (
-            patch("torch.cuda.is_available", return_value=False),
-            pytest.raises(RuntimeError, match="requires a CUDA-capable GPU"),
+            patch('torch.cuda.is_available', return_value=False),
+            pytest.raises(RuntimeError, match='requires a CUDA-capable GPU'),
         ):
             model._attach_tensorrt_runtime(None)
 
@@ -1048,7 +1048,7 @@ class TestTensorRTRuntimeUnit:
         """Missing engine cache points at export('tensorrt', ...)."""
         model = _make_mock_model(tmp_path)
         with (
-            patch("torch.cuda.is_available", return_value=True),
+            patch('torch.cuda.is_available', return_value=True),
             pytest.raises(
                 FileNotFoundError, match=r"Run model\.export\('tensorrt', \.\.\.\) first"
             ),
@@ -1058,11 +1058,11 @@ class TestTensorRTRuntimeUnit:
     def test_attach_tensorrt_raises_when_multiple_caches(self, tmp_path, mock_ckpt):
         """Ambiguous caches raise instead of picking one arbitrarily."""
         model = _make_mock_model(tmp_path)
-        self._prepare_trt_cache(model, "fp16")
-        self._prepare_trt_cache(model, "fp32")
+        self._prepare_trt_cache(model, 'fp16')
+        self._prepare_trt_cache(model, 'fp32')
         with (
-            patch("torch.cuda.is_available", return_value=True),
-            pytest.raises(ValueError, match="Multiple TensorRT exports found"),
+            patch('torch.cuda.is_available', return_value=True),
+            pytest.raises(ValueError, match='Multiple TensorRT exports found'),
         ):
             model._attach_tensorrt_runtime(None)
 
@@ -1070,13 +1070,13 @@ class TestTensorRTRuntimeUnit:
         """A GPU-name mismatch warns rather than silently rebuilding unnoticed."""
         model = _make_mock_model(tmp_path)
         self._prepare_onnx_export(model)
-        self._prepare_trt_cache(model, gpu_name="Some Other GPU")
-        fake_module, _ = _fake_ort(providers=["TensorrtExecutionProvider"])
+        self._prepare_trt_cache(model, gpu_name='Some Other GPU')
+        fake_module, _ = _fake_ort(providers=['TensorrtExecutionProvider'])
         with (
-            patch.dict(sys.modules, {"onnxruntime": fake_module}),
-            patch("torch.cuda.is_available", return_value=True),
-            patch("torch.cuda.get_device_name", return_value="Fake GPU"),
-            pytest.warns(UserWarning, match="was built on"),
+            patch.dict(sys.modules, {'onnxruntime': fake_module}),
+            patch('torch.cuda.is_available', return_value=True),
+            patch('torch.cuda.get_device_name', return_value='Fake GPU'),
+            pytest.warns(UserWarning, match='was built on'),
         ):
             model._attach_tensorrt_runtime(None)
 
@@ -1088,12 +1088,12 @@ class TestTensorRTRuntimeUnit:
         model = _make_mock_model(tmp_path)
         self._prepare_onnx_export(model)
         self._prepare_trt_cache(model)
-        fake_module, _ = _fake_ort(providers=["CUDAExecutionProvider"])
+        fake_module, _ = _fake_ort(providers=['CUDAExecutionProvider'])
         with (
-            patch.dict(sys.modules, {"onnxruntime": fake_module}),
-            patch("torch.cuda.is_available", return_value=True),
-            patch("torch.cuda.get_device_name", return_value="Fake GPU"),
-            pytest.raises(RuntimeError, match="TensorrtExecutionProvider"),
+            patch.dict(sys.modules, {'onnxruntime': fake_module}),
+            patch('torch.cuda.is_available', return_value=True),
+            patch('torch.cuda.get_device_name', return_value='Fake GPU'),
+            pytest.raises(RuntimeError, match='TensorrtExecutionProvider'),
         ):
             model._attach_tensorrt_runtime(None)
 
@@ -1103,10 +1103,10 @@ class TestTensorRTRuntimeUnit:
         self._prepare_onnx_export(model)
         self._prepare_trt_cache(model)
         with (
-            patch("torch.cuda.is_available", return_value=True),
-            patch("torch.cuda.get_device_name", return_value="Fake GPU"),
-            patch.dict(sys.modules, {"onnxruntime": None}),
-            pytest.raises(ImportError, match="increasing_inference_speed"),
+            patch('torch.cuda.is_available', return_value=True),
+            patch('torch.cuda.get_device_name', return_value='Fake GPU'),
+            patch.dict(sys.modules, {'onnxruntime': None}),
+            pytest.raises(ImportError, match='increasing_inference_speed'),
         ):
             model._attach_tensorrt_runtime(None)
 
@@ -1117,32 +1117,32 @@ class TestTensorRTRuntimeUnit:
         self._prepare_trt_cache(model)
         assert model.model is not None
         original_forward = model.model.forward
-        fake_module, _ = _fake_ort(providers=["TensorrtExecutionProvider"])
+        fake_module, _ = _fake_ort(providers=['TensorrtExecutionProvider'])
         with (
-            patch.dict(sys.modules, {"onnxruntime": fake_module}),
-            patch("torch.cuda.is_available", return_value=True),
-            patch("torch.cuda.get_device_name", return_value="Fake GPU"),
+            patch.dict(sys.modules, {'onnxruntime': fake_module}),
+            patch('torch.cuda.is_available', return_value=True),
+            patch('torch.cuda.get_device_name', return_value='Fake GPU'),
         ):
             model._attach_tensorrt_runtime(None)
-        assert model._runtime == "tensorrt"
+        assert model._runtime == 'tensorrt'
         assert model.model.forward is not original_forward
 
     def test_attach_tensorrt_selects_requested_precision(self, tmp_path, mock_ckpt):
         """onnx_precision disambiguates when several caches exist."""
         model = _make_mock_model(tmp_path)
-        self._prepare_onnx_export(model, "fp16")
-        self._prepare_onnx_export(model, "fp32")
-        self._prepare_trt_cache(model, "fp16")
-        self._prepare_trt_cache(model, "fp32")
-        fake_module, _ = _fake_ort(providers=["TensorrtExecutionProvider"])
+        self._prepare_onnx_export(model, 'fp16')
+        self._prepare_onnx_export(model, 'fp32')
+        self._prepare_trt_cache(model, 'fp16')
+        self._prepare_trt_cache(model, 'fp32')
+        fake_module, _ = _fake_ort(providers=['TensorrtExecutionProvider'])
         with (
-            patch.dict(sys.modules, {"onnxruntime": fake_module}),
-            patch("torch.cuda.is_available", return_value=True),
-            patch("torch.cuda.get_device_name", return_value="Fake GPU"),
+            patch.dict(sys.modules, {'onnxruntime': fake_module}),
+            patch('torch.cuda.is_available', return_value=True),
+            patch('torch.cuda.get_device_name', return_value='Fake GPU'),
         ):
-            model._attach_tensorrt_runtime("fp32")
+            model._attach_tensorrt_runtime('fp32')
         onnx_call = fake_module.InferenceSession.call_args
-        assert "fp32" in onnx_call.args[0]
+        assert 'fp32' in onnx_call.args[0]
 
 
 def _stand_in_projection(model: torch.nn.Module):

@@ -36,21 +36,21 @@ logger = logging.getLogger(__name__)
 
 # to ignore imports for sphix-autoapidoc
 __all__ = [
-    "Loss",
-    "HeatmapLoss",
-    "HeatmapMSELoss",
-    "HeatmapKLLoss",
-    "HeatmapJSLoss",
-    "PCALoss",
-    "TemporalLoss",
-    "TemporalHeatmapLoss",
-    "RegressionMSELoss",
-    "RegressionRMSELoss",
-    "PairwiseProjectionsLoss",
-    "ReprojectionHeatmapLoss",
+    'Loss',
+    'HeatmapLoss',
+    'HeatmapMSELoss',
+    'HeatmapKLLoss',
+    'HeatmapJSLoss',
+    'PCALoss',
+    'TemporalLoss',
+    'TemporalHeatmapLoss',
+    'RegressionMSELoss',
+    'RegressionRMSELoss',
+    'PairwiseProjectionsLoss',
+    'ReprojectionHeatmapLoss',
 ]
 
-_DEFAULT_TORCH_DEVICE = "cpu"
+_DEFAULT_TORCH_DEVICE = 'cpu'
 if torch.cuda.is_available():
     # When running with multiple GPUs, the LOCAL_RANK variable correctly
     # contains the DDP Local Rank, which is also the cuda device index.
@@ -84,10 +84,10 @@ class Loss:
         self.epsilon = torch.tensor(epsilon, dtype=torch.float)
         self.log_weight = torch.tensor(log_weight, dtype=torch.float)
 
-        self.reduce_methods_dict = {"mean": torch.mean, "sum": torch.sum}
+        self.reduce_methods_dict = {'mean': torch.mean, 'sum': torch.sum}
 
     @property
-    def weight(self) -> Float[torch.Tensor, ""]:
+    def weight(self) -> Float[torch.Tensor, '']:
         """Scalar loss weight computed as ``1 / (2 * exp(log_weight))``.
 
         Returns:
@@ -133,7 +133,7 @@ class Loss:
         loss = F.relu(loss - self.epsilon)
         return loss
 
-    def reduce_loss(self, loss: torch.Tensor, method: str = "mean") -> Float[torch.Tensor, ""]:
+    def reduce_loss(self, loss: torch.Tensor, method: str = 'mean') -> Float[torch.Tensor, '']:
         """Reduce an element-wise loss tensor to a scalar.
 
         Args:
@@ -148,7 +148,7 @@ class Loss:
     def log_loss(
         self,
         loss: torch.Tensor,
-        stage: Literal["train", "val", "test"] | None,
+        stage: Literal['train', 'val', 'test'] | None,
     ) -> list[dict]:
         """Build a list of logging dicts for the scalar loss and its weight.
 
@@ -161,13 +161,13 @@ class Loss:
             weight.
         """
         loss_dict = {
-            "name": f"{stage}_{self.loss_name}_loss",
-            "value": loss,
-            "prog_bar": True,
+            'name': f'{stage}_{self.loss_name}_loss',
+            'value': loss,
+            'prog_bar': True,
         }
         weight_dict = {
-            "name": f"{self.loss_name}_weight",
-            "value": self.weight,
+            'name': f'{self.loss_name}_weight',
+            'value': self.weight,
         }
         return [loss_dict, weight_dict]
 
@@ -175,7 +175,7 @@ class Loss:
         self,
         *args: Any,
         **kwargs: Any,
-    ) -> tuple[Float[torch.Tensor, ""], list[dict]]:
+    ) -> tuple[Float[torch.Tensor, ''], list[dict]]:
         """Execute the full loss pipeline and return a scalar loss plus logging dicts.
 
         The standard pipeline is:
@@ -228,11 +228,11 @@ class HeatmapLoss(Loss):
 
     def remove_nans(
         self,
-        targets: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-        predictions: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
+        targets: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+        predictions: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
     ) -> tuple[
-        Float[torch.Tensor, "num_valid_keypoints heatmap_height heatmap_width"],
-        Float[torch.Tensor, "num_valid_keypoints heatmap_height heatmap_width"],
+        Float[torch.Tensor, 'num_valid_keypoints heatmap_height heatmap_width'],
+        Float[torch.Tensor, 'num_valid_keypoints heatmap_height heatmap_width'],
     ]:
         """Remove heatmap entries where all target pixels are zero (NaN/unlabeled keypoints).
 
@@ -248,8 +248,8 @@ class HeatmapLoss(Loss):
 
     @staticmethod
     def valid_mask(
-        targets: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-    ) -> Bool[torch.Tensor, "batch num_keypoints"]:
+        targets: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+    ) -> Bool[torch.Tensor, 'batch num_keypoints']:
         """Mark the (frame, keypoint) entries whose target heatmap is not all zeros.
 
         Args:
@@ -273,12 +273,12 @@ class HeatmapLoss(Loss):
 
     def __call__(
         self,
-        heatmaps_targ: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-        heatmaps_pred: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-        heatmaps_weights: Float[torch.Tensor, "batch num_keypoints"] | None = None,
-        stage: Literal["train", "val", "test"] | None = None,
+        heatmaps_targ: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+        heatmaps_pred: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+        heatmaps_weights: Float[torch.Tensor, 'batch num_keypoints'] | None = None,
+        stage: Literal['train', 'val', 'test'] | None = None,
         **kwargs: Any,
-    ) -> tuple[Float[torch.Tensor, ""], list[dict]]:
+    ) -> tuple[Float[torch.Tensor, ''], list[dict]]:
         """Compute the heatmap loss.
 
         Args:
@@ -307,7 +307,7 @@ class HeatmapLoss(Loss):
             weights = heatmaps_weights[self.valid_mask(heatmaps_targ)]
             weights = weights.reshape(-1, *([1] * (elementwise_loss.ndim - 1)))
             elementwise_loss = elementwise_loss * weights
-        scalar_loss = self.reduce_loss(elementwise_loss, method="mean")
+        scalar_loss = self.reduce_loss(elementwise_loss, method='mean')
         logs = self.log_loss(loss=scalar_loss, stage=stage)
 
         return scalar_loss, logs
@@ -316,7 +316,7 @@ class HeatmapLoss(Loss):
 class HeatmapMSELoss(HeatmapLoss):
     """MSE loss between heatmaps."""
 
-    loss_name = "heatmap_mse"
+    loss_name = 'heatmap_mse'
 
     def __init__(
         self,
@@ -336,9 +336,9 @@ class HeatmapMSELoss(HeatmapLoss):
 
     def compute_loss(
         self,
-        targets: Float[torch.Tensor, "batch_x_num_keypoints heatmap_height heatmap_width"],
-        predictions: Float[torch.Tensor, "batch_x_num_keypoints heatmap_height heatmap_width"],
-    ) -> Float[torch.Tensor, "batch_x_num_keypoints heatmap_height heatmap_width"]:
+        targets: Float[torch.Tensor, 'batch_x_num_keypoints heatmap_height heatmap_width'],
+        predictions: Float[torch.Tensor, 'batch_x_num_keypoints heatmap_height heatmap_width'],
+    ) -> Float[torch.Tensor, 'batch_x_num_keypoints heatmap_height heatmap_width']:
         """Compute pixel-wise MSE between target and predicted heatmaps.
 
         Multiplies by the number of heatmap pixels (h * w) to keep the loss magnitude
@@ -354,14 +354,14 @@ class HeatmapMSELoss(HeatmapLoss):
         h = targets.shape[1]
         w = targets.shape[2]
         # multiply by number of pixels in heatmap to standardize loss range
-        loss = F.mse_loss(targets, predictions, reduction="none") * h * w
+        loss = F.mse_loss(targets, predictions, reduction='none') * h * w
         return loss
 
 
 class HeatmapKLLoss(HeatmapLoss):
     """Kullback-Leibler loss between heatmaps."""
 
-    loss_name = "heatmap_kl"
+    loss_name = 'heatmap_kl'
 
     def __init__(
         self,
@@ -382,9 +382,9 @@ class HeatmapKLLoss(HeatmapLoss):
 
     def compute_loss(
         self,
-        targets: Float[torch.Tensor, "num_valid_keypoints heatmap_height heatmap_width"],
-        predictions: Float[torch.Tensor, "num_valid_keypoints heatmap_height heatmap_width"],
-    ) -> Float[torch.Tensor, "num_valid_keypoints"]:
+        targets: Float[torch.Tensor, 'num_valid_keypoints heatmap_height heatmap_width'],
+        predictions: Float[torch.Tensor, 'num_valid_keypoints heatmap_height heatmap_width'],
+    ) -> Float[torch.Tensor, 'num_valid_keypoints']:
         """Compute per-keypoint KL divergence between target and predicted heatmaps.
 
         Args:
@@ -397,7 +397,7 @@ class HeatmapKLLoss(HeatmapLoss):
         loss = self.loss(
             predictions.unsqueeze(0) + 1e-10,
             targets.unsqueeze(0) + 1e-10,
-            reduction="none",
+            reduction='none',
         )
         return loss[0]
 
@@ -405,7 +405,7 @@ class HeatmapKLLoss(HeatmapLoss):
 class HeatmapJSLoss(HeatmapLoss):
     """Jensen-Shannon loss between heatmaps."""
 
-    loss_name = "heatmap_js"
+    loss_name = 'heatmap_js'
 
     def __init__(
         self,
@@ -426,9 +426,9 @@ class HeatmapJSLoss(HeatmapLoss):
 
     def compute_loss(
         self,
-        targets: Float[torch.Tensor, "num_valid_keypoints heatmap_height heatmap_width"],
-        predictions: Float[torch.Tensor, "num_valid_keypoints heatmap_height heatmap_width"],
-    ) -> Float[torch.Tensor, "num_valid_keypoints"]:
+        targets: Float[torch.Tensor, 'num_valid_keypoints heatmap_height heatmap_width'],
+        predictions: Float[torch.Tensor, 'num_valid_keypoints heatmap_height heatmap_width'],
+    ) -> Float[torch.Tensor, 'num_valid_keypoints']:
         """Compute per-keypoint Jensen-Shannon divergence between target and predicted heatmaps.
 
         Args:
@@ -441,7 +441,7 @@ class HeatmapJSLoss(HeatmapLoss):
         loss = self.loss(
             predictions.unsqueeze(0) + 1e-10,
             targets.unsqueeze(0) + 1e-10,
-            reduction="none",
+            reduction='none',
         )
         return loss[0]
 
@@ -450,12 +450,12 @@ class PCALoss(Loss):
     """Penalize predictions that fall outside a low-dimensional subspace."""
 
     # define all valid loss names as class constants
-    LOSS_NAME_MULTIVIEW = "pca_multiview"
-    LOSS_NAME_SINGLEVIEW = "pca_singleview"
+    LOSS_NAME_MULTIVIEW = 'pca_multiview'
+    LOSS_NAME_SINGLEVIEW = 'pca_singleview'
 
     def __init__(
         self,
-        loss_name: Literal["pca_singleview", "pca_multiview"],
+        loss_name: Literal['pca_singleview', 'pca_multiview'],
         components_to_keep: int | float = 0.95,
         empirical_epsilon_percentile: float = 99.0,
         epsilon: float | None = None,
@@ -465,7 +465,7 @@ class PCALoss(Loss):
         data_module: BaseDataModule | UnlabeledDataModule | None = None,
         log_weight: float = 0.0,
         device: str | torch.device = _DEFAULT_TORCH_DEVICE,
-        centering_method: Literal["mean", "median"] | None = None,
+        centering_method: Literal['mean', 'median'] | None = None,
         **kwargs: Any,
     ) -> None:
         """Initialize PCALoss.
@@ -500,12 +500,12 @@ class PCALoss(Loss):
 
         # validate against class constants
         if loss_name not in (self.LOSS_NAME_MULTIVIEW, self.LOSS_NAME_SINGLEVIEW):
-            raise ValueError(f"Invalid loss_name: {loss_name}")
+            raise ValueError(f'Invalid loss_name: {loss_name}')
         self.loss_name = loss_name
 
-        if loss_name == "pca_multiview":
+        if loss_name == 'pca_multiview':
             if mirrored_column_matches is None:
-                raise ValueError("must provide mirrored_column_matches in data config")
+                raise ValueError('must provide mirrored_column_matches in data config')
 
         # the current data_module may contain datasets that are loaded using augmentations. the
         # data module is passed to KeypointPCA, which passes it to DataExtractor; with
@@ -536,7 +536,7 @@ class PCALoss(Loss):
             )
         else:
             # empirically compute epsilon, already converted to tensor
-            self.epsilon = self.pca.parameters["epsilon"] * empirical_epsilon_multiplier
+            self.epsilon = self.pca.parameters['epsilon'] * empirical_epsilon_multiplier
             logger.info(
                 f'using empirical epsilon={float(self.pca.parameters["epsilon"]):.3f}'
                 f' * multiplier={float(empirical_epsilon_multiplier):.3f}'
@@ -550,8 +550,8 @@ class PCALoss(Loss):
 
     def compute_loss(
         self,
-        predictions: Float[torch.Tensor, "num_samples sample_dim"],
-    ) -> Float[torch.Tensor, "num_samples _"]:
+        predictions: Float[torch.Tensor, 'num_samples sample_dim'],
+    ) -> Float[torch.Tensor, 'num_samples _']:
         """Compute per-sample PCA reprojection error.
 
         Args:
@@ -571,9 +571,9 @@ class PCALoss(Loss):
     def __call__(
         self,
         keypoints_pred: torch.Tensor,
-        stage: Literal["train", "val", "test"] | None = None,
+        stage: Literal['train', 'val', 'test'] | None = None,
         **kwargs: Any,
-    ) -> tuple[Float[torch.Tensor, ""], list[dict]]:
+    ) -> tuple[Float[torch.Tensor, ''], list[dict]]:
         """Compute the PCA loss for a batch of predicted keypoints.
 
         Args:
@@ -591,7 +591,7 @@ class PCALoss(Loss):
         keypoints_pred = self.pca._format_data(data_arr=keypoints_pred)
         elementwise_loss = self.compute_loss(predictions=keypoints_pred)
         epsilon_insensitive_loss = self.rectify_epsilon(loss=elementwise_loss)
-        scalar_loss = self.reduce_loss(epsilon_insensitive_loss, method="mean")
+        scalar_loss = self.reduce_loss(epsilon_insensitive_loss, method='mean')
         logs = self.log_loss(loss=scalar_loss, stage=stage)
         return scalar_loss, logs
 
@@ -603,7 +603,7 @@ class TemporalLoss(Loss):
 
     """
 
-    loss_name = "temporal"
+    loss_name = 'temporal'
 
     def __init__(
         self,
@@ -629,8 +629,8 @@ class TemporalLoss(Loss):
         self.prob_threshold = torch.tensor(prob_threshold, dtype=torch.float)
 
     def rectify_epsilon(
-        self, loss: Float[torch.Tensor, "batch_minus_one num_keypoints"]
-    ) -> Float[torch.Tensor, "batch_minus_one num_keypoints"]:
+        self, loss: Float[torch.Tensor, 'batch_minus_one num_keypoints']
+    ) -> Float[torch.Tensor, 'batch_minus_one num_keypoints']:
         """Rectify supporting a list of epsilons, one per bodypart.
         Not implemented in Loss class, because shapes of broadcasting may vary"""
         # self.epsilon is a tensor initialized in parent class
@@ -642,9 +642,9 @@ class TemporalLoss(Loss):
 
     def remove_nans(
         self,
-        loss: Float[torch.Tensor, "batch_minus_one num_keypoints"],
-        confidences: Float[torch.Tensor, "batch num_keypoints"],
-    ) -> Float[torch.Tensor, "batch_minus_one num_keypoints"]:
+        loss: Float[torch.Tensor, 'batch_minus_one num_keypoints'],
+        confidences: Float[torch.Tensor, 'batch num_keypoints'],
+    ) -> Float[torch.Tensor, 'batch_minus_one num_keypoints']:
         """Zero out temporal difference losses where either neighboring frame is low-confidence.
 
         Args:
@@ -673,8 +673,8 @@ class TemporalLoss(Loss):
 
     def compute_loss(
         self,
-        predictions: Float[torch.Tensor, "batch two_x_num_keypoints"],
-    ) -> Float[torch.Tensor, "batch_minus_one num_keypoints"]:
+        predictions: Float[torch.Tensor, 'batch two_x_num_keypoints'],
+    ) -> Float[torch.Tensor, 'batch_minus_one num_keypoints']:
         """Compute per-keypoint L2 temporal differences between consecutive frames.
 
         Args:
@@ -696,11 +696,11 @@ class TemporalLoss(Loss):
 
     def __call__(
         self,
-        keypoints_pred: Float[torch.Tensor, "batch two_x_num_keypoints"],
-        confidences: Float[torch.Tensor, "batch num_keypoints"] | None = None,
-        stage: Literal["train", "val", "test"] | None = None,
+        keypoints_pred: Float[torch.Tensor, 'batch two_x_num_keypoints'],
+        confidences: Float[torch.Tensor, 'batch num_keypoints'] | None = None,
+        stage: Literal['train', 'val', 'test'] | None = None,
         **kwargs: Any,
-    ) -> tuple[Float[torch.Tensor, ""], list[dict]]:
+    ) -> tuple[Float[torch.Tensor, ''], list[dict]]:
         """Compute the temporal loss for a batch of predicted keypoints.
 
         Args:
@@ -721,7 +721,7 @@ class TemporalLoss(Loss):
             else elementwise_loss
         )
         epsilon_insensitive_loss = self.rectify_epsilon(loss=clean_loss)
-        scalar_loss = self.reduce_loss(epsilon_insensitive_loss, method="mean")
+        scalar_loss = self.reduce_loss(epsilon_insensitive_loss, method='mean')
         logs = self.log_loss(loss=scalar_loss, stage=stage)
         return scalar_loss, logs
 
@@ -733,12 +733,12 @@ class TemporalHeatmapLoss(Loss):
 
     """
 
-    LOSS_NAME_MSE = "temporal_heatmap_mse"
-    LOSS_NAME_KL = "temporal_heatmap_kl"
+    LOSS_NAME_MSE = 'temporal_heatmap_mse'
+    LOSS_NAME_KL = 'temporal_heatmap_kl'
 
     def __init__(
         self,
-        loss_name: Literal["temporal_heatmap_mse", "temporal_heatmap_kl"],
+        loss_name: Literal['temporal_heatmap_mse', 'temporal_heatmap_kl'],
         data_module: BaseDataModule | UnlabeledDataModule | None = None,
         epsilon: float | list[float] = 0.0,
         prob_threshold: float = 0.0,
@@ -762,12 +762,12 @@ class TemporalHeatmapLoss(Loss):
         super().__init__(data_module=data_module, epsilon=epsilon, log_weight=log_weight)
 
         if loss_name not in (self.LOSS_NAME_MSE, self.LOSS_NAME_KL):
-            raise ValueError(f"Invalid loss_name: {loss_name}")
+            raise ValueError(f'Invalid loss_name: {loss_name}')
         self.loss_name = loss_name
 
-        if self.loss_name == "temporal_heatmap_mse":
+        if self.loss_name == 'temporal_heatmap_mse':
             self.hmloss = None
-        elif self.loss_name == "temporal_heatmap_kl":
+        elif self.loss_name == 'temporal_heatmap_kl':
             self.hmloss = kl_div_loss_2d
         else:
             raise NotImplementedError
@@ -775,8 +775,8 @@ class TemporalHeatmapLoss(Loss):
         self.prob_threshold = torch.tensor(prob_threshold, dtype=torch.float)
 
     def rectify_epsilon(
-        self, loss: Float[torch.Tensor, "batch_minus_one num_valid_keypoints"]
-    ) -> Float[torch.Tensor, "batch_minus_one num_valid_keypoints"]:
+        self, loss: Float[torch.Tensor, 'batch_minus_one num_valid_keypoints']
+    ) -> Float[torch.Tensor, 'batch_minus_one num_valid_keypoints']:
         """Rectify supporting a list of epsilons, one per bodypart.
         Not implemented in Loss class, because shapes of broadcasting may vary"""
         # self.epsilon is a tensor initialized in parent class
@@ -788,9 +788,9 @@ class TemporalHeatmapLoss(Loss):
 
     def remove_nans(
         self,
-        confidences: Float[torch.Tensor, "batch num_keypoints"],
-        loss: Float[torch.Tensor, "batch_minus_one num_keypoints"],
-    ) -> Float[torch.Tensor, "batch_minus_one num_keypoints"]:
+        confidences: Float[torch.Tensor, 'batch num_keypoints'],
+        loss: Float[torch.Tensor, 'batch_minus_one num_keypoints'],
+    ) -> Float[torch.Tensor, 'batch_minus_one num_keypoints']:
         """Zero out heatmap temporal difference losses where adjacent frames are low-confidence.
 
         Args:
@@ -815,8 +815,8 @@ class TemporalHeatmapLoss(Loss):
 
     def compute_loss(
         self,
-        predictions: Float[torch.Tensor, "batch num_valid_keypoints heatmap_height heatmap_width"],
-    ) -> Float[torch.Tensor, "batch_minus_one num_valid_keypoints"]:
+        predictions: Float[torch.Tensor, 'batch num_valid_keypoints heatmap_height heatmap_width'],
+    ) -> Float[torch.Tensor, 'batch_minus_one num_valid_keypoints']:
         """Compute per-keypoint temporal heatmap differences between consecutive frames.
 
         Args:
@@ -833,28 +833,28 @@ class TemporalHeatmapLoss(Loss):
         )
 
         for i in range(diffs.shape[0]):
-            if self.loss_name == "temporal_heatmap_mse":
+            if self.loss_name == 'temporal_heatmap_mse':
                 curr_mse = F.mse_loss(
-                    predictions[i], predictions[i + 1], reduction="none"
+                    predictions[i], predictions[i + 1], reduction='none'
                 ).reshape(predictions.shape[1], -1)
                 diffs[i] = torch.mean(curr_mse, dim=-1)
-            elif self.loss_name == "temporal_heatmap_kl":
+            elif self.loss_name == 'temporal_heatmap_kl':
                 assert self.hmloss is not None
                 diffs[i] = self.hmloss(
                     predictions[i].unsqueeze(0) + 1e-10,
                     predictions[i + 1].unsqueeze(0) + 1e-10,
-                    reduction="none",
+                    reduction='none',
                 )
 
         return diffs
 
     def __call__(
         self,
-        heatmaps_pred: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-        confidences: Float[torch.Tensor, "batch num_keypoints"],
-        stage: Literal["train", "val", "test"] | None = None,
+        heatmaps_pred: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+        confidences: Float[torch.Tensor, 'batch num_keypoints'],
+        stage: Literal['train', 'val', 'test'] | None = None,
         **kwargs: Any,
-    ) -> tuple[Float[torch.Tensor, ""], list[dict]]:
+    ) -> tuple[Float[torch.Tensor, ''], list[dict]]:
         """Compute the temporal heatmap loss for a batch of predicted heatmaps.
 
         Args:
@@ -871,7 +871,7 @@ class TemporalHeatmapLoss(Loss):
         # remove nan after loss is computed to get rid of diff vals with a bad heatmap
         clean_loss = self.remove_nans(confidences=confidences, loss=elementwise_loss)
         epsilon_insensitive_loss = self.rectify_epsilon(loss=clean_loss)
-        scalar_loss = self.reduce_loss(epsilon_insensitive_loss, method="mean")
+        scalar_loss = self.reduce_loss(epsilon_insensitive_loss, method='mean')
         logs = self.log_loss(loss=scalar_loss, stage=stage)
 
         return scalar_loss, logs
@@ -880,7 +880,7 @@ class TemporalHeatmapLoss(Loss):
 class RegressionMSELoss(Loss):
     """MSE loss between ground truth and predicted coordinates."""
 
-    loss_name = "regression"
+    loss_name = 'regression'
 
     def __init__(
         self,
@@ -902,11 +902,11 @@ class RegressionMSELoss(Loss):
 
     def remove_nans(
         self,
-        targets: Float[torch.Tensor, "batch two_x_num_keypoints"],
-        predictions: Float[torch.Tensor, "batch two_x_num_keypoints"],
+        targets: Float[torch.Tensor, 'batch two_x_num_keypoints'],
+        predictions: Float[torch.Tensor, 'batch two_x_num_keypoints'],
     ) -> tuple[
-        Float[torch.Tensor, "num_valid_keypoints"],
-        Float[torch.Tensor, "num_valid_keypoints"],
+        Float[torch.Tensor, 'num_valid_keypoints'],
+        Float[torch.Tensor, 'num_valid_keypoints'],
     ]:
         """Mask out NaN coordinate entries from targets and predictions.
 
@@ -924,9 +924,9 @@ class RegressionMSELoss(Loss):
 
     def compute_loss(
         self,
-        targets: Float[torch.Tensor, "batch_x_two_x_num_keypoints"],
-        predictions: Float[torch.Tensor, "batch_x_two_x_num_keypoints"],
-    ) -> Float[torch.Tensor, "batch_x_two_x_num_keypoints"]:
+        targets: Float[torch.Tensor, 'batch_x_two_x_num_keypoints'],
+        predictions: Float[torch.Tensor, 'batch_x_two_x_num_keypoints'],
+    ) -> Float[torch.Tensor, 'batch_x_two_x_num_keypoints']:
         """Compute element-wise MSE between target and predicted coordinates.
 
         Args:
@@ -936,16 +936,16 @@ class RegressionMSELoss(Loss):
         Returns:
             Element-wise squared error tensor.
         """
-        loss = F.mse_loss(targets, predictions, reduction="none")
+        loss = F.mse_loss(targets, predictions, reduction='none')
         return loss
 
     def __call__(
         self,
-        keypoints_targ: Float[torch.Tensor, "batch two_x_num_keypoints"],
-        keypoints_pred: Float[torch.Tensor, "batch two_x_num_keypoints"],
-        stage: Literal["train", "val", "test"] | None = None,
+        keypoints_targ: Float[torch.Tensor, 'batch two_x_num_keypoints'],
+        keypoints_pred: Float[torch.Tensor, 'batch two_x_num_keypoints'],
+        stage: Literal['train', 'val', 'test'] | None = None,
         **kwargs: Any,
-    ) -> tuple[Float[torch.Tensor, ""], list[dict]]:
+    ) -> tuple[Float[torch.Tensor, ''], list[dict]]:
         """Compute the regression MSE loss for a batch of predicted keypoints.
 
         Args:
@@ -963,7 +963,7 @@ class RegressionMSELoss(Loss):
         elementwise_loss = self.compute_loss(
             targets=clean_targets, predictions=clean_predictions
         )
-        scalar_loss = self.reduce_loss(elementwise_loss, method="mean")
+        scalar_loss = self.reduce_loss(elementwise_loss, method='mean')
         logs = self.log_loss(loss=scalar_loss, stage=stage)
 
         return scalar_loss, logs
@@ -979,7 +979,7 @@ class RegressionRMSELoss(RegressionMSELoss):
     config chooses. See ``BaseSupervisedTracker.rmse_loss`` and its use in ``evaluate_labeled``.
     """
 
-    loss_name = "rmse"
+    loss_name = 'rmse'
 
     def __init__(
         self,
@@ -1001,9 +1001,9 @@ class RegressionRMSELoss(RegressionMSELoss):
 
     def compute_loss(
         self,
-        targets: Float[torch.Tensor, "batch_x_two_x_num_keypoints"],
-        predictions: Float[torch.Tensor, "batch_x_two_x_num_keypoints"],
-    ) -> Float[torch.Tensor, "batch_x_num_keypoints"]:
+        targets: Float[torch.Tensor, 'batch_x_two_x_num_keypoints'],
+        predictions: Float[torch.Tensor, 'batch_x_two_x_num_keypoints'],
+    ) -> Float[torch.Tensor, 'batch_x_num_keypoints']:
         """Compute per-keypoint Euclidean distance between predicted and target coordinates.
 
         Args:
@@ -1015,14 +1015,14 @@ class RegressionRMSELoss(RegressionMSELoss):
         """
         targs = targets.reshape(-1, 2)
         preds = predictions.reshape(-1, 2)
-        loss = torch.mean(F.mse_loss(targs, preds, reduction="none"), dim=1)
+        loss = torch.mean(F.mse_loss(targs, preds, reduction='none'), dim=1)
         return torch.sqrt(loss)
 
 
 class PairwiseProjectionsLoss(Loss):
     """Penalize projections from each pair of cameras into 3D world space."""
 
-    loss_name = "supervised_pairwise_projections"
+    loss_name = 'supervised_pairwise_projections'
 
     def __init__(self, log_weight: float = 0.0, **kwargs: Any) -> None:
         """Initialize PairwiseProjectionsLoss.
@@ -1036,8 +1036,8 @@ class PairwiseProjectionsLoss(Loss):
 
     def remove_nans(
         self,
-        loss: Float[torch.Tensor, "batch cam_pairs num_keypoints"],
-    ) -> Float[torch.Tensor, "valid_losses"]:
+        loss: Float[torch.Tensor, 'batch cam_pairs num_keypoints'],
+    ) -> Float[torch.Tensor, 'valid_losses']:
         """Select only valid (non-NaN) loss entries.
 
         Args:
@@ -1058,9 +1058,9 @@ class PairwiseProjectionsLoss(Loss):
 
     def compute_loss(
         self,
-        targets: Float[torch.Tensor, "batch num_keypoints 3"],
-        predictions: Float[torch.Tensor, "batch cam_pairs num_keypoints 3"],
-    ) -> Float[torch.Tensor, "batch cam_pairs num_keypoints"]:
+        targets: Float[torch.Tensor, 'batch num_keypoints 3'],
+        predictions: Float[torch.Tensor, 'batch cam_pairs num_keypoints 3'],
+    ) -> Float[torch.Tensor, 'batch cam_pairs num_keypoints']:
         """Compute L2 distance between 3D target and per-camera-pair predicted 3D keypoints.
 
         Args:
@@ -1109,11 +1109,11 @@ class PairwiseProjectionsLoss(Loss):
 
     def __call__(
         self,
-        keypoints_targ_3d: Float[torch.Tensor, "batch num_keypoints 3"],
-        keypoints_pred_3d: Float[torch.Tensor, "batch cam_pairs num_keypoints 3"],
-        stage: Literal["train", "val", "test"] | None = None,
+        keypoints_targ_3d: Float[torch.Tensor, 'batch num_keypoints 3'],
+        keypoints_pred_3d: Float[torch.Tensor, 'batch cam_pairs num_keypoints 3'],
+        stage: Literal['train', 'val', 'test'] | None = None,
         **kwargs: Any,
-    ) -> tuple[Float[torch.Tensor, ""], list[dict]]:
+    ) -> tuple[Float[torch.Tensor, ''], list[dict]]:
         """Compute the pairwise projections loss.
 
         Args:
@@ -1144,7 +1144,7 @@ class PairwiseProjectionsLoss(Loss):
             predictions=keypoints_pred_3d,
         )
         clean_loss = self.remove_nans(loss=elementwise_loss)
-        scalar_loss = self.reduce_loss(clean_loss, method="mean")
+        scalar_loss = self.reduce_loss(clean_loss, method='mean')
 
         logs = self.log_loss(loss=scalar_loss, stage=stage)
 
@@ -1154,7 +1154,7 @@ class PairwiseProjectionsLoss(Loss):
 class ReprojectionHeatmapLoss(Loss):
     """Penalize error between predicted 2D->3D->2D->heatmap and ground truth heatmap."""
 
-    loss_name = "supervised_reprojection_heatmap_mse"
+    loss_name = 'supervised_reprojection_heatmap_mse'
 
     def __init__(
         self,
@@ -1188,9 +1188,9 @@ class ReprojectionHeatmapLoss(Loss):
 
     def remove_nans(
         self,
-        loss: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-        targets: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-    ) -> Float[torch.Tensor, "valid_losses"]:
+        loss: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+        targets: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+    ) -> Float[torch.Tensor, 'valid_losses']:
         """Select only valid (non-zero-target) loss entries.
 
         Args:
@@ -1219,9 +1219,9 @@ class ReprojectionHeatmapLoss(Loss):
 
     def compute_loss(
         self,
-        targets: Float[torch.Tensor, "batch_x_num_keypoints heatmap_height heatmap_width"],
-        predictions: Float[torch.Tensor, "batch_x_num_keypoints heatmap_height heatmap_width"],
-    ) -> Float[torch.Tensor, "batch_x_num_keypoints heatmap_height heatmap_width"]:
+        targets: Float[torch.Tensor, 'batch_x_num_keypoints heatmap_height heatmap_width'],
+        predictions: Float[torch.Tensor, 'batch_x_num_keypoints heatmap_height heatmap_width'],
+    ) -> Float[torch.Tensor, 'batch_x_num_keypoints heatmap_height heatmap_width']:
         """Compute pixel-wise MSE between reprojected and ground-truth heatmaps.
 
         Args:
@@ -1234,16 +1234,16 @@ class ReprojectionHeatmapLoss(Loss):
         h = targets.shape[1]
         w = targets.shape[2]
         # multiply by number of pixels in heatmap to standardize loss range
-        loss = F.mse_loss(targets, predictions, reduction="none") * h * w
+        loss = F.mse_loss(targets, predictions, reduction='none') * h * w
         return loss
 
     def __call__(
         self,
-        heatmaps_targ: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-        keypoints_pred_2d_reprojected: Float[torch.Tensor, "batch num_keypoints 2"],
-        stage: Literal["train", "val", "test"] | None = None,
+        heatmaps_targ: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+        keypoints_pred_2d_reprojected: Float[torch.Tensor, 'batch num_keypoints 2'],
+        stage: Literal['train', 'val', 'test'] | None = None,
         **kwargs: Any,
-    ) -> tuple[Float[torch.Tensor, ""], list[dict]]:
+    ) -> tuple[Float[torch.Tensor, ''], list[dict]]:
         """Compute the reprojection heatmap loss.
 
         Args:
@@ -1281,7 +1281,7 @@ class ReprojectionHeatmapLoss(Loss):
 
         elementwise_loss = self.compute_loss(targets=heatmaps_targ, predictions=heatmaps_pred)
         clean_loss = self.remove_nans(loss=elementwise_loss, targets=heatmaps_targ)
-        scalar_loss = self.reduce_loss(clean_loss, method="mean")
+        scalar_loss = self.reduce_loss(clean_loss, method='mean')
 
         logs = self.log_loss(loss=scalar_loss, stage=stage)
 

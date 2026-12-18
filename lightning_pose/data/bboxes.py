@@ -328,12 +328,12 @@ def slice_bbox_rows(bbox_df: pd.DataFrame, idx_start: int, seq_len: int) -> pd.D
 
 
 def crop_and_resize_frames(
-    frames: Float[torch.Tensor, "seq_len rgb h w"],
+    frames: Float[torch.Tensor, 'seq_len rgb h w'],
     bbox_rows: pd.DataFrame,
     resize_dims: list[int],
 ) -> tuple[
-    Float[torch.Tensor, "seq_len rgb h_out w_out"],
-    Float[torch.Tensor, "seq_len xyhw"],
+    Float[torch.Tensor, 'seq_len rgb h_out w_out'],
+    Float[torch.Tensor, 'seq_len xyhw'],
 ]:
     """Crop each frame to its per-frame bounding box and resize to a common size.
 
@@ -413,7 +413,7 @@ def full_frame_bbox(
     width: int,
     seq_len: int,
     device: torch.device | str,
-) -> Float[torch.Tensor, "seq_len xyhw"]:
+) -> Float[torch.Tensor, 'seq_len xyhw']:
     """Bbox covering an entire decoded frame (x=0, y=0, h=height, w=width), per frame.
 
     Args:

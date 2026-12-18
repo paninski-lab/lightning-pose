@@ -11,8 +11,8 @@ class ArgumentParser(argparse.ArgumentParser):
         """Initialize ArgumentParser with custom formatting and epilog."""
         super().__init__(
             formatter_class=_HelpFormatter,
-            epilog="documentation: \n"
-            "  https://lightning-pose.readthedocs.io/en/latest/source/user_guide/index.html",
+            epilog='documentation: \n'
+            '  https://lightning-pose.readthedocs.io/en/latest/source/user_guide/index.html',
             **kwargs,
         )
         self.is_sub_parser = False
@@ -25,7 +25,7 @@ class ArgumentParser(argparse.ArgumentParser):
             **kwargs: additional keyword arguments forwarded to the parent ``print_help``.
         """
         if with_welcome and not self.is_sub_parser:
-            print("Welcome to the lightning-pose CLI!\n")
+            print('Welcome to the lightning-pose CLI!\n')
         super().print_help(**kwargs)
 
     def error(self, message: str) -> None:  # type: ignore[override]
@@ -34,13 +34,13 @@ class ArgumentParser(argparse.ArgumentParser):
         Args:
             message: the error message to display in red.
         """
-        red = "\033[91m"
-        end = "\033[0m"
+        red = '\033[91m'
+        end = '\033[0m'
 
-        sys.stderr.write(red + f"error:\n{message}\n\n" + end)
+        sys.stderr.write(red + f'error:\n{message}\n\n' + end)
 
         width = shutil.get_terminal_size().columns
-        sys.stderr.write("-" * width + "\n")
+        sys.stderr.write('-' * width + '\n')
         self.print_help(with_welcome=False)
         sys.exit(2)
 
@@ -67,7 +67,7 @@ class _HelpFormatter(argparse.HelpFormatter):
             p_lines = textwrap.wrap(p, width, break_long_words=False, break_on_hyphens=False)
             # An empty paragraph should result in a newline.
             if not p_lines:
-                p_lines = [""]
+                p_lines = ['']
             lines.extend(p_lines)
         return lines
 
@@ -82,8 +82,8 @@ class _HelpFormatter(argparse.HelpFormatter):
         Returns:
             Filled text with each line prefixed by ``indent``.
         """
-        return "\n".join(indent + line for line in self._split_lines(text, width - len(indent)))
+        return '\n'.join(indent + line for line in self._split_lines(text, width - len(indent)))
 
     def _format_action(self, *args: Any, **kwargs: Any) -> str:
         """Modified to add a newline after each argument, for better readability."""
-        return super()._format_action(*args, **kwargs) + "\n"
+        return super()._format_action(*args, **kwargs) + '\n'

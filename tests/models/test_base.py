@@ -79,29 +79,29 @@ def test_adamw_weight_decay(optimizer_params: dict | None, expected_decay: float
     assert optimizer.param_groups[0]['weight_decay'] == expected_decay
 
 
-_TORCH_DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+_TORCH_DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
 
 BATCH_SIZE = 2
 HEIGHTS = [128, 256, 384]  # standard numbers, not going to bigger images due to memory
 WIDTHS = [120, 246, 380]  # similar but not square
 RESNET_BACKBONES: list[ALLOWED_BACKBONES] = [
-    "resnet18", "resnet34", "resnet50", "resnet101", "resnet152",
+    'resnet18', 'resnet34', 'resnet50', 'resnet101', 'resnet152',
 ]
 EFFICIENTNET_BACKBONES: list[ALLOWED_BACKBONES] = [
-    "efficientnet_b0", "efficientnet_b1", "efficientnet_b2",
+    'efficientnet_b0', 'efficientnet_b1', 'efficientnet_b2',
 ]
 VIT_BACKBONES: list[ALLOWED_BACKBONES] = [
-    "vits_dino",
-    "vitb_dino",
-    "vits_dinov2",
-    "vitb_dinov2",
+    'vits_dino',
+    'vitb_dino',
+    'vits_dinov2',
+    'vitb_dinov2',
     # "vits_dinov3",
     # "vitb_dinov3",
-    "vitb_imagenet",
-    "vitb_sam",
-    "vitt_sam2",
-    "vits_sam2",
-    "vitb_sam2",
+    'vitb_imagenet',
+    'vitb_sam',
+    'vitt_sam2',
+    'vits_sam2',
+    'vitb_sam2',
 ]
 
 RESNET_SHAPES: dict[str, dict[int, torch.Size]] = {
@@ -151,22 +151,22 @@ EFFICIENTNET_SHAPES: dict[str, dict[int, torch.Size]] = {
 }
 
 VIT_SHAPES: dict[str, dict[int, torch.Size]] = {
-    "vits_dino": {
+    'vits_dino': {
         128: torch.Size([BATCH_SIZE, 384, 8, 8]),
         256: torch.Size([BATCH_SIZE, 384, 16, 16]),
         384: torch.Size([BATCH_SIZE, 384, 24, 24]),
     },
-    "vitb_dino": {
+    'vitb_dino': {
         128: torch.Size([BATCH_SIZE, 768, 8, 8]),
         256: torch.Size([BATCH_SIZE, 768, 16, 16]),
         384: torch.Size([BATCH_SIZE, 768, 24, 24]),
     },
-    "vits_dinov2": {
+    'vits_dinov2': {
         128: torch.Size([BATCH_SIZE, 384, 8, 8]),
         256: torch.Size([BATCH_SIZE, 384, 16, 16]),
         384: torch.Size([BATCH_SIZE, 384, 24, 24]),
     },
-    "vitb_dinov2": {
+    'vitb_dinov2': {
         128: torch.Size([BATCH_SIZE, 768, 8, 8]),
         256: torch.Size([BATCH_SIZE, 768, 16, 16]),
         384: torch.Size([BATCH_SIZE, 768, 24, 24]),
@@ -181,27 +181,27 @@ VIT_SHAPES: dict[str, dict[int, torch.Size]] = {
     #     256: torch.Size([BATCH_SIZE, 768, 16, 16]),
     #     384: torch.Size([BATCH_SIZE, 768, 24, 24]),
     # },
-    "vitb_imagenet": {
+    'vitb_imagenet': {
         128: torch.Size([BATCH_SIZE, 768, 8, 8]),
         256: torch.Size([BATCH_SIZE, 768, 16, 16]),
         384: torch.Size([BATCH_SIZE, 768, 24, 24]),
     },
-    "vitb_sam": {
+    'vitb_sam': {
         128: torch.Size([BATCH_SIZE, 768, 8, 8]),
         256: torch.Size([BATCH_SIZE, 768, 16, 16]),
         384: torch.Size([BATCH_SIZE, 768, 24, 24]),
     },
-    "vitt_sam2": {
+    'vitt_sam2': {
         128: torch.Size([BATCH_SIZE, 768, 4, 4]),
         256: torch.Size([BATCH_SIZE, 768, 8, 8]),
         384: torch.Size([BATCH_SIZE, 768, 12, 12]),
     },
-    "vits_sam2": {
+    'vits_sam2': {
         128: torch.Size([BATCH_SIZE, 768, 4, 4]),
         256: torch.Size([BATCH_SIZE, 768, 8, 8]),
         384: torch.Size([BATCH_SIZE, 768, 12, 12]),
     },
-    "vitb_sam2": {
+    'vitb_sam2': {
         128: torch.Size([BATCH_SIZE, 896, 4, 4]),
         256: torch.Size([BATCH_SIZE, 896, 8, 8]),
         384: torch.Size([BATCH_SIZE, 896, 12, 12]),
@@ -209,10 +209,10 @@ VIT_SHAPES: dict[str, dict[int, torch.Size]] = {
 }
 
 
-@pytest.mark.parametrize("backbone", RESNET_BACKBONES)
+@pytest.mark.parametrize('backbone', RESNET_BACKBONES)
 def test_backbones_resnet(backbone):
     model = BaseFeatureExtractor(backbone=backbone).to(_TORCH_DEVICE)
-    resnet_v = int(backbone.replace("resnet", ""))
+    resnet_v = int(backbone.replace('resnet', ''))
     if resnet_v <= 34:  # last block is BasicBlock
         assert isinstance(
             list(model.backbone.children())[-3][-1],  # type: ignore[index]
@@ -228,7 +228,7 @@ def test_backbones_resnet(backbone):
     torch.cuda.empty_cache()
 
 
-@pytest.mark.parametrize("backbone", EFFICIENTNET_BACKBONES)
+@pytest.mark.parametrize('backbone', EFFICIENTNET_BACKBONES)
 def test_backbones_efficientnet(backbone):
     model = BaseFeatureExtractor(backbone=backbone).to(_TORCH_DEVICE)
     assert isinstance(
@@ -240,22 +240,22 @@ def test_backbones_efficientnet(backbone):
     torch.cuda.empty_cache()
 
 
-@pytest.mark.parametrize("backbone", VIT_BACKBONES)
+@pytest.mark.parametrize('backbone', VIT_BACKBONES)
 def test_backbones_vit(backbone):
     model = BaseFeatureExtractor(backbone=backbone).to(_TORCH_DEVICE)
-    if backbone == "vitb_sam":
+    if backbone == 'vitb_sam':
         from transformers.models.sam.modeling_sam import SamPatchEmbeddings
         assert isinstance(model.backbone.vision_encoder.patch_embed, SamPatchEmbeddings)  # type: ignore[attr-defined]
-    elif backbone in ("vitb_sam2", "vits_sam2", "vitt_sam2"):
+    elif backbone in ('vitb_sam2', 'vits_sam2', 'vitt_sam2'):
         from transformers.models.sam2.modeling_sam2 import Sam2PatchEmbeddings
         assert isinstance(model.backbone.vision_encoder.patch_embed, Sam2PatchEmbeddings)  # type: ignore[attr-defined]
-    elif backbone in ("vits_dino", "vitb_dino", "vitb_imagenet"):
+    elif backbone in ('vits_dino', 'vitb_dino', 'vitb_imagenet'):
         from transformers.models.vit.modeling_vit import ViTEmbeddings
         assert isinstance(model.backbone.vision_encoder.embeddings, ViTEmbeddings)  # type: ignore[attr-defined]
-    elif backbone in ("vits_dinov2", "vitb_dinov2"):
+    elif backbone in ('vits_dinov2', 'vitb_dinov2'):
         from transformers.models.dinov2.modeling_dinov2 import Dinov2Embeddings
         assert isinstance(model.backbone.vision_encoder.embeddings, Dinov2Embeddings)  # type: ignore[attr-defined]
-    elif backbone in ("vits_dinov3", "vitb_dinov3"):
+    elif backbone in ('vits_dinov3', 'vitb_dinov3'):
         from transformers.models.dinov3_vit.modeling_dinov3_vit import (
             Dinov3ViTEmbeddings,  # type: ignore[attr-defined]
         )
@@ -265,9 +265,9 @@ def test_backbones_vit(backbone):
     torch.cuda.empty_cache()
 
 
-@pytest.mark.parametrize("backbone", RESNET_BACKBONES)
+@pytest.mark.parametrize('backbone', RESNET_BACKBONES)
 def test_representation_shapes_resnet(backbone):
-    if _TORCH_DEVICE == "cuda":
+    if _TORCH_DEVICE == 'cuda':
         torch.cuda.empty_cache()
     model = BaseFeatureExtractor(backbone=backbone).to(_TORCH_DEVICE)
     for height, width in zip(HEIGHTS, WIDTHS, strict=True):
@@ -284,9 +284,9 @@ def test_representation_shapes_resnet(backbone):
     torch.cuda.empty_cache()
 
 
-@pytest.mark.parametrize("backbone", EFFICIENTNET_BACKBONES)
+@pytest.mark.parametrize('backbone', EFFICIENTNET_BACKBONES)
 def test_representation_shapes_efficientnet(backbone):
-    if _TORCH_DEVICE == "cuda":
+    if _TORCH_DEVICE == 'cuda':
         torch.cuda.empty_cache()
     model = BaseFeatureExtractor(backbone=backbone).to(_TORCH_DEVICE)
     for height, width in zip(HEIGHTS, WIDTHS, strict=True):
@@ -303,10 +303,10 @@ def test_representation_shapes_efficientnet(backbone):
     torch.cuda.empty_cache()
 
 
-@pytest.mark.parametrize("backbone", VIT_BACKBONES)
+@pytest.mark.parametrize('backbone', VIT_BACKBONES)
 def test_representation_shapes_vit(backbone):
     for height in HEIGHTS:
-        if _TORCH_DEVICE == "cuda":
+        if _TORCH_DEVICE == 'cuda':
             torch.cuda.empty_cache()
         model = BaseFeatureExtractor(backbone=backbone, image_size=height).to(_TORCH_DEVICE)
         fake_image_batch = torch.rand(

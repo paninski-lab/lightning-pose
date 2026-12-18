@@ -38,18 +38,18 @@ from lightning_pose.models import get_model
 from lightning_pose.utils.device import get_accelerator
 from lightning_pose.utils.predictions import PredictionHandler
 
-TOY_DATA_ROOT_DIR = str(lp.LP_ROOT_PATH / "data" / "mirror-mouse-example")
-TOY_MDATA_ROOT_DIR = str(lp.LP_ROOT_PATH / "data" / "mirror-mouse-example_split")
+TOY_DATA_ROOT_DIR = str(lp.LP_ROOT_PATH / 'data' / 'mirror-mouse-example')
+TOY_MDATA_ROOT_DIR = str(lp.LP_ROOT_PATH / 'data' / 'mirror-mouse-example_split')
 
 
 @pytest.fixture
 def video_list() -> list[str]:
-    return get_videos_in_dir(os.path.join(TOY_DATA_ROOT_DIR, "videos"))
+    return get_videos_in_dir(os.path.join(TOY_DATA_ROOT_DIR, 'videos'))
 
 
 @pytest.fixture
 def video_list_multiview() -> list[str]:
-    return get_videos_in_dir(os.path.join(TOY_MDATA_ROOT_DIR, "videos"))
+    return get_videos_in_dir(os.path.join(TOY_MDATA_ROOT_DIR, 'videos'))
 
 
 @pytest.fixture
@@ -65,7 +65,7 @@ def toy_mdata_dir() -> str:
 @pytest.fixture
 def cfg() -> DictConfig | ListConfig:
     """Load all toy data config file without hydra."""
-    config_file = lp.LP_ROOT_PATH / "scripts" / "configs" / "config_mirror-mouse-example.yaml"
+    config_file = lp.LP_ROOT_PATH / 'scripts' / 'configs' / 'config_mirror-mouse-example.yaml'
     cfg = OmegaConf.load(config_file)
     # make small batches so that we can run on a gpu with limited memory
     cfg.data.image_resize_dims.height = 128
@@ -73,7 +73,7 @@ def cfg() -> DictConfig | ListConfig:
     cfg.training.train_batch_size = 2
     cfg.training.val_batch_size = 4
     cfg.training.test_batch_size = 4
-    cfg.training.imgaug = "dlc"
+    cfg.training.imgaug = 'dlc'
     cfg.dali.base.train.sequence_length = 6
     cfg.dali.base.predict.sequence_length = 16
     return cfg
@@ -82,22 +82,22 @@ def cfg() -> DictConfig | ListConfig:
 @pytest.fixture
 def cfg_multiview() -> DictConfig | ListConfig:
     """Load all toy data config file without hydra."""
-    config_file = lp.LP_ROOT_PATH / "scripts" / "configs" / "config_mirror-mouse-example.yaml"
+    config_file = lp.LP_ROOT_PATH / 'scripts' / 'configs' / 'config_mirror-mouse-example.yaml'
     cfg = OmegaConf.load(config_file)
     # make small batches so that we can run on a gpu with limited memory
     cfg.training.train_batch_size = 2
     cfg.training.val_batch_size = 4
     cfg.training.test_batch_size = 4
-    cfg.training.imgaug = "dlc"
+    cfg.training.imgaug = 'dlc'
     cfg.dali.base.train.sequence_length = 6
     cfg.dali.base.predict.sequence_length = 16
-    cfg.data.data_dir = "${LP_ROOT_PATH:}/data/mirror-mouse-example_split"
+    cfg.data.data_dir = '${LP_ROOT_PATH:}/data/mirror-mouse-example_split'
     # unrelated to multiview: add some test coverage for CSV file as absolute path.
-    cfg.data.csv_file = ["${data.data_dir}/top.csv", "${data.data_dir}/bot.csv"]
-    cfg.data.view_names = ["top", "bot"]
+    cfg.data.csv_file = ['${data.data_dir}/top.csv', '${data.data_dir}/bot.csv']
+    cfg.data.view_names = ['top', 'bot']
     cfg.data.num_keypoints = 7
     cfg.data.keypoint_names = [
-        "paw1LH", "paw2LF", "paw3RF", "paw4RH", "tailBase", "tailMid", "nose",
+        'paw1LH', 'paw2LF', 'paw3RF', 'paw4RH', 'tailBase', 'tailMid', 'nose',
     ]
     cfg.data.columns_for_singleview_pca = [0, 1, 2, 3, 4, 5, 6]
     cfg.data.mirrored_column_matches = [0, 1, 2, 3, 4, 5, 6]
@@ -113,41 +113,41 @@ def create_multiview_dataset_if_not_exists() -> None:
     try:
         os.makedirs(split_dir, exist_ok=False)
     except FileExistsError:
-        print("Directory Exists! ", split_dir)
+        print('Directory Exists! ', split_dir)
         return None
 
     y_split = 168  # empirically found for the example video
 
     # copy and split labeled data
-    src_dir_ld = os.path.join(base_dir, "labeled-data")
+    src_dir_ld = os.path.join(base_dir, 'labeled-data')
 
-    dst_dir_ld = os.path.join(split_dir, "labeled-data")
-    for view in ["top", "bot"]:
-        view_dir = os.path.join(dst_dir_ld, f"example_{view}")
+    dst_dir_ld = os.path.join(split_dir, 'labeled-data')
+    for view in ['top', 'bot']:
+        view_dir = os.path.join(dst_dir_ld, f'example_{view}')
         os.makedirs(view_dir, exist_ok=True)
 
     frames = os.listdir(src_dir_ld)
     for frame in frames:
         frame_file = os.path.join(src_dir_ld, frame)
         img_raw = cv2.imread(frame_file)
-        assert img_raw is not None, f"failed to load image: {frame_file}"
+        assert img_raw is not None, f'failed to load image: {frame_file}'
         img = cv2.cvtColor(img_raw, cv2.COLOR_BGR2RGB)
 
         # split views and save
-        save_file = os.path.join(dst_dir_ld, "example_top", frame)
+        save_file = os.path.join(dst_dir_ld, 'example_top', frame)
         cv2.imwrite(save_file, img[:y_split])
-        save_file = os.path.join(dst_dir_ld, "example_bot", frame)
+        save_file = os.path.join(dst_dir_ld, 'example_bot', frame)
         cv2.imwrite(save_file, img[y_split:])
 
     # copy and split videos
-    src_dir_vids = os.path.join(base_dir, "videos")
-    dst_dir_vids = os.path.join(split_dir, "videos")
+    src_dir_vids = os.path.join(base_dir, 'videos')
+    dst_dir_vids = os.path.join(split_dir, 'videos')
     os.makedirs(dst_dir_vids, exist_ok=True)
     videos = os.listdir(src_dir_vids)
     for video in videos:
         src_vid = os.path.join(src_dir_vids, video)
-        dst_vid_top = os.path.join(dst_dir_vids, video.replace(".mp4", "_top.mp4"))
-        dst_vid_bot = os.path.join(dst_dir_vids, video.replace(".mp4", "_bot.mp4"))
+        dst_vid_top = os.path.join(dst_dir_vids, video.replace('.mp4', '_top.mp4'))
+        dst_vid_bot = os.path.join(dst_dir_vids, video.replace('.mp4', '_bot.mp4'))
         # a list (rather than a shell=True string) sidesteps quoting-dialect differences
         # between POSIX shells and cmd.exe -- subprocess handles argv quoting per-OS.
         ffmpeg_cmd = [
@@ -160,25 +160,25 @@ def create_multiview_dataset_if_not_exists() -> None:
         subprocess.run(ffmpeg_cmd, check=True)
 
     # copy and split CollectedData.csv
-    src_file = os.path.join(base_dir, "CollectedData.csv")
-    dst_file_top = os.path.join(split_dir, "top.csv")
-    dst_file_bot = os.path.join(split_dir, "bot.csv")
+    src_file = os.path.join(base_dir, 'CollectedData.csv')
+    dst_file_top = os.path.join(split_dir, 'top.csv')
+    dst_file_bot = os.path.join(split_dir, 'bot.csv')
 
     df_og = pd.read_csv(src_file, header=[0, 1, 2], index_col=0)
     # just take top view columns
-    df_top = df_og.filter(regex="_top")
+    df_top = df_og.filter(regex='_top')
     # just take bottom view columns
-    df_bot = df_og.filter(regex="_bot")
+    df_bot = df_og.filter(regex='_bot')
     for col in list(df_bot.columns):
-        df_bot.rename({col[1]: col[1].replace("_bot", "")})
+        df_bot.rename({col[1]: col[1].replace('_bot', '')})
     # subtract off split
-    df_bot.loc[:, df_bot.columns.get_level_values("coords") == "y"] -= y_split
+    df_bot.loc[:, df_bot.columns.get_level_values('coords') == 'y'] -= y_split
     # rename indices
     index_top = [
-        "/".join([d.split("/")[0], "example_top", d.split("/")[1]]) for d in df_top.index]
+        '/'.join([d.split('/')[0], 'example_top', d.split('/')[1]]) for d in df_top.index]
     df_top.index = index_top
     index_bot = [
-        "/".join([d.split("/")[0], "example_bot", d.split("/")[1]]) for d in df_bot.index]
+        '/'.join([d.split('/')[0], 'example_bot', d.split('/')[1]]) for d in df_bot.index]
     df_bot.index = index_bot
     # save
 
@@ -189,19 +189,19 @@ def create_multiview_dataset_if_not_exists() -> None:
     df_bot = pd.read_csv(dst_file_bot, header=[0], index_col=0)
 
     for col in df_top.columns:
-        if any(df_top[col] == "obs_top"):
+        if any(df_top[col] == 'obs_top'):
             df_top.drop(columns=[col], inplace=True)
 
     for col in df_bot.columns:
-        if any(df_bot[col] == "obsHigh_bot"):
+        if any(df_bot[col] == 'obsHigh_bot'):
             df_bot.drop(columns=[col], inplace=True)
 
     for col in df_bot.columns:
-        if any(df_bot[col] == "obsLow_bot"):
+        if any(df_bot[col] == 'obsLow_bot'):
             df_bot.drop(columns=[col], inplace=True)
 
-    df_top.replace("_top", "", inplace=True, regex=True)
-    df_bot.replace("_bot", "", inplace=True, regex=True)
+    df_top.replace('_top', '', inplace=True, regex=True)
+    df_bot.replace('_bot', '', inplace=True, regex=True)
 
     df_top.to_csv(dst_file_top)
     df_bot.to_csv(dst_file_bot)
@@ -219,7 +219,7 @@ def base_dataset(cfg, imgaug_transform) -> Generator[BaseTrackingDataset, None, 
 
     # setup
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "regression"
+    cfg_tmp.model.model_type = 'regression'
     base_dataset = cast(BaseTrackingDataset, get_dataset(
         cfg_tmp, data_dir=TOY_DATA_ROOT_DIR, imgaug_transform=imgaug_transform
     ))
@@ -238,7 +238,7 @@ def heatmap_dataset(cfg, imgaug_transform) -> Generator[HeatmapDataset, None, No
 
     # setup
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap"
+    cfg_tmp.model.model_type = 'heatmap'
     heatmap_dataset = cast(HeatmapDataset, get_dataset(
         cfg_tmp, data_dir=TOY_DATA_ROOT_DIR, imgaug_transform=imgaug_transform
     ))
@@ -259,7 +259,7 @@ def multiview_heatmap_dataset(
     """Create a dataset for heatmap models from toy data."""
     # setup
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap"
+    cfg_tmp.model.model_type = 'heatmap'
     multiview_heatmap_dataset = cast(MultiviewHeatmapDataset, get_dataset(
         cfg_tmp, data_dir=TOY_MDATA_ROOT_DIR, imgaug_transform=imgaug_transform
     ))
@@ -278,7 +278,7 @@ def heatmap_dataset_context(cfg, imgaug_transform) -> Generator[HeatmapDataset, 
 
     # setup
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap_mhcrnn"
+    cfg_tmp.model.model_type = 'heatmap_mhcrnn'
     heatmap_dataset = cast(HeatmapDataset, get_dataset(
         cfg_tmp, data_dir=TOY_DATA_ROOT_DIR, imgaug_transform=imgaug_transform
     ))
@@ -300,7 +300,7 @@ def multiview_heatmap_dataset_context(
 
     # setup
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap_mhcrnn"
+    cfg_tmp.model.model_type = 'heatmap_mhcrnn'
     heatmap_dataset = cast(HeatmapDataset, get_dataset(
         cfg_tmp, data_dir=TOY_MDATA_ROOT_DIR, imgaug_transform=imgaug_transform
     ))
@@ -415,11 +415,11 @@ def base_data_module_combined(cfg, base_dataset) -> Generator[UnlabeledDataModul
 
     # setup
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.losses_to_use = ["temporal"]
+    cfg_tmp.model.losses_to_use = ['temporal']
     data_module = get_data_module(
         cfg_tmp,
         dataset=base_dataset,
-        video_dir=os.path.join(TOY_DATA_ROOT_DIR, "videos"),
+        video_dir=os.path.join(TOY_DATA_ROOT_DIR, 'videos'),
     )
     assert isinstance(data_module, UnlabeledDataModule)
 
@@ -440,11 +440,11 @@ def heatmap_data_module_combined(
 
     # setup
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.losses_to_use = ["temporal"]  # trigger semi-supervised data module
+    cfg_tmp.model.losses_to_use = ['temporal']  # trigger semi-supervised data module
     data_module = get_data_module(
         cfg_tmp,
         dataset=heatmap_dataset,
-        video_dir=os.path.join(TOY_DATA_ROOT_DIR, "videos"),
+        video_dir=os.path.join(TOY_DATA_ROOT_DIR, 'videos'),
     )
     assert isinstance(data_module, UnlabeledDataModule)
 
@@ -465,11 +465,11 @@ def multiview_heatmap_data_module_combined(
 
     # setup
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.losses_to_use = ["pca_multiview"]  # trigger semi-supervised data module
+    cfg_tmp.model.losses_to_use = ['pca_multiview']  # trigger semi-supervised data module
     data_module = get_data_module(
         cfg_tmp,
         dataset=multiview_heatmap_dataset,
-        video_dir=os.path.join(cfg_multiview.data.data_dir, "videos"),
+        video_dir=os.path.join(cfg_multiview.data.data_dir, 'videos'),
     )
     assert isinstance(data_module, UnlabeledDataModule)
 
@@ -490,11 +490,11 @@ def heatmap_data_module_combined_context(
 
     # setup
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.losses_to_use = ["temporal"]  # trigger semi-supervised data module
+    cfg_tmp.model.losses_to_use = ['temporal']  # trigger semi-supervised data module
     data_module = get_data_module(
         cfg_tmp,
         dataset=heatmap_dataset_context,
-        video_dir=os.path.join(TOY_DATA_ROOT_DIR, "videos"),
+        video_dir=os.path.join(TOY_DATA_ROOT_DIR, 'videos'),
     )
     assert isinstance(data_module, UnlabeledDataModule)
     # data_module.setup()  # already done in UnlabeledDataModule constructor
@@ -516,11 +516,11 @@ def multiview_heatmap_data_module_combined_context(
 
     # setup
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.losses_to_use = ["pca_multiview"]  # trigger semi-supervised data module
+    cfg_tmp.model.losses_to_use = ['pca_multiview']  # trigger semi-supervised data module
     data_module = get_data_module(
         cfg_tmp,
         dataset=multiview_heatmap_dataset_context,
-        video_dir=os.path.join(cfg_multiview.data.data_dir, "videos"),
+        video_dir=os.path.join(cfg_multiview.data.data_dir, 'videos'),
     )
     assert isinstance(data_module, UnlabeledDataModule)
     # data_module.setup()  # already done in UnlabeledDataModule constructor
@@ -540,8 +540,8 @@ def video_dataloader(cfg, base_dataset, video_list):
 
     # setup
     vid_pred_class = PrepareDALI(
-        train_stage="predict",
-        model_type="base",
+        train_stage='predict',
+        model_type='base',
         dali_config=cfg.dali,
         filenames=video_list,
         resize_dims=[base_dataset.height, base_dataset.width],
@@ -567,8 +567,8 @@ def video_dataloader_multiview(
 
     # setup
     vid_pred_class = PrepareDALI(
-        train_stage="predict",
-        model_type="base",
+        train_stage='predict',
+        model_type='base',
         dali_config=cfg_multiview.dali,
         # Important: This will be a list of lists for multiview.
         # This will trigger dali to return multiview batches to predict_step.
@@ -628,11 +628,11 @@ def run_model_test(tmp_path) -> Callable:
         model = get_model(cfg=cfg, data_module=data_module, loss_factories=loss_factories)
 
         try:
-            print("====")
-            print("model: ", type(model))
+            print('====')
+            print('model: ', type(model))
             print(type(model).__bases__)
-            print("backbone: ", type(model.backbone))
-            print("====")
+            print('backbone: ', type(model.backbone))
+            print('====')
             # train model for a couple epochs
             trainer.fit(model=model, datamodule=data_module)
 
