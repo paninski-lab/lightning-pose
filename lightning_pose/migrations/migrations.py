@@ -1,6 +1,6 @@
 """Migration runner that applies all pending data migrations in sequence."""
 
-from . import rename_time_directories
+from lightning_pose.migrations import rename_time_directories
 
 MIGRATIONS = [
     rename_time_directories,
