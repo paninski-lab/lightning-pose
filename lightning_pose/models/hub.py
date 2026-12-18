@@ -20,7 +20,15 @@ from lightning_pose.models import checkpoint
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['ALIASES', 'HF_ORG', 'MODELS', 'canonical_name', 'download', 'known_names']
+__all__ = [
+    'ALIASES',
+    'HF_ORG',
+    'MODELS',
+    'canonical_name',
+    'download',
+    'known_names',
+    'output_dir_for',
+]
 
 HF_ORG = 'paninski-lab'
 
@@ -50,6 +58,28 @@ def canonical_name(name: str) -> str | None:
     """The canonical name of a model, or None if ``name`` is not a published model or alias."""
     name = ALIASES.get(name, name)
     return name if name in MODELS else None
+
+
+def output_dir_for(name: str, output_dir: str | Path) -> Path:
+    """The directory a published model writes to: ``output_dir/<canonical name>``.
+
+    The canonical name is appended so that outputs record which model made them, even when
+    ``name`` is an alias such as ``mightymouse`` that later points at a newer model.
+
+    Args:
+        name: canonical name or alias, see :func:`known_names`.
+        output_dir: the directory the user asked for.
+
+    Returns:
+        ``output_dir`` with the canonical name of the model appended.
+
+    Raises:
+        ValueError: if ``name`` is not a published model or alias.
+    """
+    canonical = canonical_name(name)
+    if canonical is None:
+        raise ValueError(f'unknown model "{name}"; published models: {known_names()}')
+    return Path(output_dir) / canonical
 
 
 def download(name: str) -> Path:

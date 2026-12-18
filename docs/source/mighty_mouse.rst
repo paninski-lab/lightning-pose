@@ -33,7 +33,9 @@ The model is downloaded from the `Hugging Face Hub <https://huggingface.co/panin
 first time it is used and cached, so later runs work offline. Downloading it does not need any
 Hugging Face account or access request. ``--output-dir`` is required: it is where the predictions
 are written, since the downloaded files are never written to. Predictions are saved as
-``<output_dir>/video_preds/<video_filename>.csv``, in the same format as for models you train
+``<output_dir>/<model_name>/video_preds/<video_filename>.csv``, where ``<model_name>`` is the
+full name the model resolved to (for ``mightymouse``, currently ``mightymouse-v14-base``), so
+the folder records which version made them. They are in the same format as for models you train
 yourself; see the :ref:`inference guide <inference>` and the :ref:`CLI reference <cli-predict>` for
 the other options, and for how to read the output.
 
@@ -76,11 +78,12 @@ To build Mighty Mouse into your own pipeline, load it with
     result["keypoints"]    # (42, 2): x, y in the frame's coordinates
     result["confidence"]   # (42,)
 
-    # or a whole video, written to output_dir/video_preds/
+    # or a whole video, written to predictions/mightymouse-v14-base/video_preds/
     model.predict_on_video_file("video.mp4")
 
 ``predict_frame`` needs no ``output_dir``; without one, ``from_pretrained`` warns, and methods
-that write files raise unless they are given an ``output_dir`` of their own. The numbers from
+that write files raise unless they are given an ``output_dir`` of their own (used as given, with
+no model name added). The numbers from
 ``predict_frame`` differ slightly from those of ``predict_on_video_file``, which reads video
 differently, so do not mix the two in quantitative analysis.
 

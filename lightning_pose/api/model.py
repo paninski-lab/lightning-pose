@@ -208,10 +208,12 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 names the currently recommended version, which can change between Lightning
                 Pose releases; use the full name (``"mightymouse-v14-base"``) to pin one
                 model. See :func:`lightning_pose.models.hub.known_names`.
-            output_dir: where predictions and exports are written. The downloaded files are
-                never written to, so without it the model can run ``predict_frame`` but
-                anything that writes a file raises, unless that call is given its own
-                ``output_dir``.
+            output_dir: where predictions and exports are written, inside a subdirectory named
+                after the model, e.g. ``output_dir/mightymouse-v14-base/`` for
+                ``"mightymouse"``, so the outputs record which version made them. The
+                downloaded files are never written to, so without it the model can run
+                ``predict_frame`` but anything that writes a file raises, unless that call is
+                given its own ``output_dir`` (which is used as given).
             precision: precision to run inference at; see `Model.from_dir`.
 
         Returns:
@@ -232,7 +234,10 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         """
         from lightning_pose.models import hub
 
-        model = Model.from_dir2(hub.download(name), precision=precision, output_dir=output_dir)
+        model_dir = hub.download(name)
+        if output_dir is not None:
+            output_dir = hub.output_dir_for(name, output_dir)
+        model = Model.from_dir2(model_dir, precision=precision, output_dir=output_dir)
         if output_dir is None:
             warnings.warn(
                 f'no output_dir given for "{name}": its downloaded files are not written to, so '

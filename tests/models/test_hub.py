@@ -51,3 +51,19 @@ class TestDownload:
     def test_unknown_name_raises(self):
         with pytest.raises(ValueError, match='unknown model'):
             hub.download('nope')
+
+
+class TestOutputDirFor:
+    """Test the function output_dir_for."""
+
+    def test_appends_canonical_name(self, tmp_path):
+        assert hub.output_dir_for('mightymouse-v14-base', tmp_path) == (
+            tmp_path / 'mightymouse-v14-base'
+        )
+
+    def test_alias_resolves_to_canonical_name(self, tmp_path):
+        assert hub.output_dir_for('mightymouse', tmp_path) == tmp_path / hub.ALIASES['mightymouse']
+
+    def test_unknown_name_raises(self, tmp_path):
+        with pytest.raises(ValueError, match='unknown model'):
+            hub.output_dir_for('not-a-model', tmp_path)
