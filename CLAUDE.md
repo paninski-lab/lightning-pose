@@ -53,6 +53,7 @@ foo(
 
 ### Misc
 - Use `pathlib.Path` instead of `os` for path handling
+- Use American English spelling everywhere (code, comments, docstrings, docs, commit messages): center, color, normalize, initialize, behavior, neighbor, labeling, grayscale
 - Use f-strings for all string interpolation, including `logger` calls and `print` statements — never `%s` formatting or `.format()`
 
 ## Testing
