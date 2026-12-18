@@ -391,10 +391,11 @@ def generate_bbox(
     """Compute bounding boxes from model predictions and save to a CSV file.
 
     Anchor keypoints with non-finite coordinates or likelihood below ``confidence_thresh`` are
-    ignored. Frames left with too few usable anchors (fewer than two for ``crop_ratio``, none
-    for a fixed size) get a fallback box, which depends on the kind of input: the previous
-    frame's box for a video (``video_file``), the full frame for labeled frames (``data_dir``).
-    One of the two is only needed if such frames occur.
+    ignored. Frames left with too few usable anchors (see
+    :func:`lightning_pose.data.bboxes.usable_keypoints_to_bboxes`) get a fallback box, which
+    depends on the kind of input: the previous frame's box for a video (``video_file``), the
+    full frame for labeled frames (``data_dir``). One of the two is only needed if such frames
+    occur.
 
     Args:
         input_preds_file: path to the predictions CSV produced by ``litpose predict``.

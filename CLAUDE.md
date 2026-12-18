@@ -396,6 +396,26 @@ consecutive DALI windows overlap by 4 frames to share context).
 
 ### Bbox / Cropzoom (`docs/source/user_guide_advanced/cropzoom_pipeline.rst`)
 
+**One rule for keypoints → boxes**: `usable_keypoints_to_bboxes` (`data/bboxes.py`) is the single
+implementation behind both the offline `create_bbox` flow (`utils/cropzoom.py::_compute_bbox_df`)
+and the online `KeypointBboxStage` (`pipelines/stages.py`), so the two cannot drift. A keypoint is
+*usable* if its coordinates are finite and its confidence is at least `confidence_thresh` (default
+0 = every finite keypoint). A frame is *valid* if it has enough usable keypoints: `MIN_ANCHORS`
+(2) for `crop_ratio`, since a span needs two points, and 1 for a fixed `crop_size`, which only
+needs a center (both capped by the number of anchors configured). Invalid frames get a
+placeholder box that the caller replaces with a fallback:
+- video frames (offline `_fill_invalid_bboxes(video_file=...)` and `KeypointBboxStage`): the
+  previous frame's box, or the full frame before the first valid one;
+- labeled frames (`_fill_invalid_bboxes(data_dir=...)`): the full frame of that image, with a
+  warning listing the image paths (full-frame boxes can be far larger than typical crops).
+
+Change the rule only in `usable_keypoints_to_bboxes`. The user-facing wording lives in one place,
+`TOO_FEW_ANCHORS` in `cli/bbox_args.py` (a test checks it against `MIN_ANCHORS`); other
+docstrings point at the function instead of restating the numbers. The `--confidence_thresh` and
+`--detector_confidence_thresh` options are both built by `add_confidence_thresh_arg`, which
+requires a value in [0, 1], so add any shared bbox CLI option to `cli/bbox_args.py` rather than
+to the individual commands.
+
 **CSV format**: columns `x`, `y`, `h`, `w` (top-left corner and size in pixels), one row per
 frame. The index column is ignored on read.
 

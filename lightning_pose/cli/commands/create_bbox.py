@@ -11,8 +11,9 @@ from omegaconf import OmegaConf
 
 from lightning_pose.cli import types
 from lightning_pose.cli.bbox_args import (
+    TOO_FEW_ANCHORS,
     add_bbox_sizing_args,
-    confidence_thresh_type,
+    add_confidence_thresh_arg,
     resolve_bbox_sizing,
 )
 
@@ -62,8 +63,8 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
             By default every finite anchor keypoint is used, however low its confidence.  With
             ``--confidence_thresh``, anchors below the threshold are ignored, exactly as with
             ``litpose predict --detector_confidence_thresh``, so training crops match the crops
-            used at inference.  A frame left with too few usable anchors (fewer than 2 with
-            --crop_ratio, none with --crop_size) gets the previous frame's box (videos) or the
+            used at inference.  A frame left with too few usable anchors ({TOO_FEW_ANCHORS})
+            gets the previous frame's box (videos) or the
             full frame (labeled frames).
 
             For an end-to-end usage example, see the user guide:
@@ -91,18 +92,10 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
         ' their contained *.mp4 files)',
     )
     add_bbox_sizing_args(parser)
-    parser.add_argument(
+    add_confidence_thresh_arg(
+        parser,
         '--confidence_thresh',
-        type=confidence_thresh_type,
-        default=0.0,
-        help=(
-            'ignore anchor keypoints whose detector confidence is below this value when'
-            ' computing the box; a frame left with too few anchors (fewer than 2 with'
-            ' --crop_ratio, none with --crop_size) gets the previous'
-            " frame's box (videos) or the full frame (labeled frames). Must be in [0, 1]."
-            " Default: 0, which uses"
-            ' every anchor keypoint regardless of confidence.'
-        ),
+        fallback="gets the previous frame's box (videos) or the full frame (labeled frames)",
     )
     return parser
 

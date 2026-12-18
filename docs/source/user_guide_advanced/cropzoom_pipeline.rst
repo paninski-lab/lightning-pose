@@ -241,9 +241,9 @@ Prediction on videos
         To treat low-confidence keypoints as missing (for example, a beak that is hidden when
         the bird faces away from the camera), set ``--detector_confidence_thresh``. Anchor
         keypoints below the threshold are then dropped, and the box is centred on and sized
-        from the remaining ones. A frame left with too few usable anchor keypoints (fewer than 2 with
-        ``--crop_ratio``, none with ``--crop_size``) reuses the previous frame's box (the full
-        frame, if there is no previous box).
+        from the remaining ones. A frame left with too few usable anchor keypoints
+        reuses the previous frame's box (the full frame, if there is no previous box); see
+        `Detector confidence`_ for how many anchors are needed.
       - Full-resolution frames are held in memory while they are cropped, and both models
         are loaded at once. If inference runs out of GPU memory, lower ``--batch_size``
         (default 16 for this command).
