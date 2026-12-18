@@ -854,7 +854,7 @@ class TestApply3DTransforms:
         image = np.tile(np.arange(128, dtype=np.uint8), (128, 1))
         Image.fromarray(image).save(tmp_path / "img.png")
         for view, points in zip(views, pixels, strict=True):
-            pd.DataFrame([points.ravel()], index=["img.png"], columns=columns).to_csv(
+            pd.DataFrame([points.ravel()], index=pd.Index(["img.png"]), columns=columns).to_csv(
                 tmp_path / f"{view}.csv"
             )
         dataset = MultiviewHeatmapDataset(
