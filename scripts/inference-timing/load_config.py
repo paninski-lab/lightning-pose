@@ -20,7 +20,7 @@ import yaml
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--config", required=True, help="Path to a timing_config.yaml file.")
+    p.add_argument('--config', required=True, help='Path to a timing_config.yaml file.')
     return p.parse_args(argv)
 
 
@@ -34,11 +34,11 @@ def panel_lines(panels):
     string run_benchmark.sh's per-combination loop already expects."""
     lines = []
     for panel in panels:
-        label = panel["label"]
-        model_dir = panel["model_dir"]
-        dataset_dir = panel.get("dataset_dir") or ""
-        video_paths = ",".join(panel["video_paths"])
-        lines.append(f"{label}|{model_dir}|{dataset_dir}|{video_paths}")
+        label = panel['label']
+        model_dir = panel['model_dir']
+        dataset_dir = panel.get('dataset_dir') or ''
+        video_paths = ','.join(panel['video_paths'])
+        lines.append(f'{label}|{model_dir}|{dataset_dir}|{video_paths}')
     return lines
 
 
@@ -46,24 +46,24 @@ def main(argv=None):
     args = parse_args(argv)
     cfg = load_config(args.config)
 
-    panels = panel_lines(cfg["panels"])
-    variants = cfg["sweep"]["variants"]
-    decoders = cfg["sweep"]["decoders"]
-    timing = cfg.get("timing", {})
-    output = cfg.get("output", {})
-    export = cfg.get("export", {})
+    panels = panel_lines(cfg['panels'])
+    variants = cfg['sweep']['variants']
+    decoders = cfg['sweep']['decoders']
+    timing = cfg.get('timing', {})
+    output = cfg.get('output', {})
+    export = cfg.get('export', {})
 
-    print("MODEL_PANELS=(" + " ".join(shlex.quote(p) for p in panels) + ")")
-    print("VARIANTS=(" + " ".join(shlex.quote(v) for v in variants) + ")")
-    print("DECODERS=(" + " ".join(shlex.quote(d) for d in decoders) + ")")
+    print('MODEL_PANELS=(' + ' '.join(shlex.quote(p) for p in panels) + ')')
+    print('VARIANTS=(' + ' '.join(shlex.quote(v) for v in variants) + ')')
+    print('DECODERS=(' + ' '.join(shlex.quote(d) for d in decoders) + ')')
     print(f"NUM_WARMUP={shlex.quote(str(timing.get('num_warmup', 1)))}")
     print(f"NUM_REPEATS={shlex.quote(str(timing.get('num_repeats', 3)))}")
-    default_output_dir = Path("~/inference_timing_results").expanduser()
+    default_output_dir = Path('~/inference_timing_results').expanduser()
     print(f"OUTPUT_DIR={shlex.quote(str(output.get('dir') or default_output_dir))}")
     print(f"GPU_LABEL={shlex.quote(str(output.get('gpu_label') or ''))}")
     print(f"MAX_BATCH_SIZE={shlex.quote(str(export.get('max_batch_size', 8)))}")
     print(f"OPT_BATCH_SIZE={shlex.quote(str(export.get('opt_batch_size', 1)))}")
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

@@ -46,7 +46,7 @@ class TestBuildParser:
 
     def test_main_no_args_exits(self):
         with pytest.raises(SystemExit) as exc_info:
-            sys.argv = ["litpose"]
+            sys.argv = ['litpose']
             main()
         assert exc_info.value.code == 1
 

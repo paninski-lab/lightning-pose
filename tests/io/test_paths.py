@@ -121,27 +121,27 @@ class TestReturnAbsolutePath:
 
 
 def test_get_context_img_paths():
-    assert get_context_img_paths(Path("a/b/c/img_2.png")) == [
-        Path("a/b/c/img_0.png"),
-        Path("a/b/c/img_1.png"),
-        Path("a/b/c/img_2.png"),
-        Path("a/b/c/img_3.png"),
-        Path("a/b/c/img_4.png"),
+    assert get_context_img_paths(Path('a/b/c/img_2.png')) == [
+        Path('a/b/c/img_0.png'),
+        Path('a/b/c/img_1.png'),
+        Path('a/b/c/img_2.png'),
+        Path('a/b/c/img_3.png'),
+        Path('a/b/c/img_4.png'),
     ]
 
-    assert get_context_img_paths(Path("a/b/c/img_0200.png")) == [
-        Path("a/b/c/img_0198.png"),
-        Path("a/b/c/img_0199.png"),
-        Path("a/b/c/img_0200.png"),
-        Path("a/b/c/img_0201.png"),
-        Path("a/b/c/img_0202.png"),
+    assert get_context_img_paths(Path('a/b/c/img_0200.png')) == [
+        Path('a/b/c/img_0198.png'),
+        Path('a/b/c/img_0199.png'),
+        Path('a/b/c/img_0200.png'),
+        Path('a/b/c/img_0201.png'),
+        Path('a/b/c/img_0202.png'),
     ]
 
-    # Test negative indices floored to 0.
-    assert get_context_img_paths(Path("a/b/c/img_1.png")) == [
-        Path("a/b/c/img_0.png"),
-        Path("a/b/c/img_0.png"),
-        Path("a/b/c/img_1.png"),
-        Path("a/b/c/img_2.png"),
-        Path("a/b/c/img_3.png"),
+    # test negative indices floored to 0.
+    assert get_context_img_paths(Path('a/b/c/img_1.png')) == [
+        Path('a/b/c/img_0.png'),
+        Path('a/b/c/img_0.png'),
+        Path('a/b/c/img_1.png'),
+        Path('a/b/c/img_2.png'),
+        Path('a/b/c/img_3.png'),
     ]

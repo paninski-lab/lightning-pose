@@ -27,7 +27,7 @@ from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.data.datatypes import MultiviewPredictionResult, PredictionResult
 from lightning_pose.io.images import IMAGE_SUFFIXES, list_image_files
 from lightning_pose.io.paths import PREDICTIONS_CSV_NAME
-from lightning_pose.io.video import (
+from lightning_pose.io.videos import (
     labeled_video_name,
     match_videos_to_views,
     prediction_csv_name,
@@ -44,25 +44,25 @@ from lightning_pose.utils.predictions import (
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
 
-# The subset of PyTorch Lightning's own _PRECISION_INPUT that we actually use.
-# Narrower than plain str so a value returned from here type-checks directly
+# the subset of PyTorch Lightning's own _PRECISION_INPUT that we actually use.
+# narrower than plain str so a value returned from here type-checks directly
 # against pl.Trainer(precision=...).
-_PLPrecision = Literal["32-true", "16-mixed", "bf16-mixed"]
+_PLPrecision = Literal['32-true', '16-mixed', 'bf16-mixed']
 
-# Internal-only: maps our user-facing precision strings to the strings
+# internal-only: maps our user-facing precision strings to the strings
 # PyTorch Lightning's Trainer(precision=...) actually expects.
 _PRECISION_TO_PL: dict[_Precision, _PLPrecision] = {
-    "fp32": "32-true",
-    "fp16": "16-mixed",
-    "bf16": "bf16-mixed",
+    'fp32': '32-true',
+    'fp16': '16-mixed',
+    'bf16': 'bf16-mixed',
 }
 
-# Maps our precision strings to the torch dtype used for ``torch.autocast`` in
+# maps our precision strings to the torch dtype used for ``torch.autocast`` in
 # code paths that don't go through a ``pl.Trainer`` (e.g. ``Model.predict_frame``).
 # "fp32" needs no entry -- no autocast.
 _PRECISION_TO_AUTOCAST_DTYPE: dict[_Precision, torch.dtype] = {
-    "fp16": torch.float16,
-    "bf16": torch.bfloat16,
+    'fp16': torch.float16,
+    'bf16': torch.bfloat16,
 }
 
 
@@ -120,7 +120,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
     model: ALLOWED_MODELS | None = None
 
-    precision: _Precision = "fp32"
+    precision: _Precision = 'fp32'
     """Precision used for inference: ``"fp32"``, ``"fp16"``, or ``"bf16"``
     (same strings as the ``litpose predict --precision`` CLI flag). Does not
     affect the checkpoint on disk."""
@@ -129,20 +129,20 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
     """Whether ``compile()`` has been called. Guards against double-wrapping
     ``forward`` on repeat calls."""
 
-    _runtime: _Runtime = "eager"
+    _runtime: _Runtime = 'eager'
     """Which inference runtime backs ``forward``: ``"eager"`` (the loaded
     PyTorch checkpoint) or ``"onnx"`` (an ONNX Runtime session). Set by
     ``from_dir(runtime=...)``; not user-assignable after construction."""
 
-    # Just a constant we can use as a default value for kwargs,
+    # just a constant we can use as a default value for kwargs,
     # to differentiate between user omitting a kwarg, vs explicitly passing None.
-    UNSPECIFIED = "unspecified"
+    UNSPECIFIED = 'unspecified'
 
     @staticmethod
     def from_dir(
         model_dir: str | Path,
-        precision: _Precision = "fp32",
-        runtime: _Runtime = "eager",
+        precision: _Precision = 'fp32',
+        runtime: _Runtime = 'eager',
         onnx_precision: _OnnxPrecision | None = None,
         output_dir: str | Path | None = None,
     ) -> Model:
@@ -199,7 +199,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
     def from_pretrained(
         name: str,
         output_dir: str | Path | None = None,
-        precision: _Precision = "fp32",
+        precision: _Precision = 'fp32',
     ) -> Model:
         """Create a `Model` from a pre-trained model published on the Hugging Face Hub.
 
@@ -255,8 +255,8 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
     def from_dir2(
         model_dir: str | Path,
         hydra_overrides: list[str] | None = None,
-        precision: _Precision = "fp32",
-        runtime: _Runtime = "eager",
+        precision: _Precision = 'fp32',
+        runtime: _Runtime = 'eager',
         onnx_precision: _OnnxPrecision | None = None,
         output_dir: str | Path | None = None,
     ) -> Model:
@@ -268,24 +268,24 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         if hydra_overrides is not None:
             import hydra
 
-            with hydra.initialize_config_dir(version_base="1.1", config_dir=str(model_dir)):
-                cfg = hydra.compose(config_name="config", overrides=hydra_overrides)
+            with hydra.initialize_config_dir(version_base='1.1', config_dir=str(model_dir)):
+                cfg = hydra.compose(config_name='config', overrides=hydra_overrides)
                 config = ModelConfig(cfg)
         else:
-            config = ModelConfig.from_yaml_file(model_dir / "config.yaml")
+            config = ModelConfig.from_yaml_file(model_dir / 'config.yaml')
 
         model = Model(model_dir, config, precision=precision, output_dir=output_dir)
 
-        if runtime == "eager":
+        if runtime == 'eager':
             return model
-        elif runtime == "onnx":
+        elif runtime == 'onnx':
             model._attach_onnx_runtime(onnx_precision)
             return model
-        elif runtime == "tensorrt":
+        elif runtime == 'tensorrt':
             model._attach_tensorrt_runtime(onnx_precision)
             return model
         else:
-            supported = ", ".join(repr(r) for r in get_args(_Runtime))
+            supported = ', '.join(repr(r) for r in get_args(_Runtime))
             raise ValueError(
                 f"Unsupported runtime: '{runtime}'. Use one of {supported}."
             )
@@ -294,7 +294,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         self,
         model_dir: str | Path,
         config: ModelConfig,
-        precision: _Precision = "fp32",
+        precision: _Precision = 'fp32',
         output_dir: str | Path | None = None,
     ) -> None:
         """Initialize a Model from a directory and a pre-loaded config.
@@ -342,7 +342,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
     def image_preds_dir(self) -> Path:
         """Return the directory where image/CSV predictions are saved."""
-        return self._output_path() / "image_preds"
+        return self._output_path() / 'image_preds'
 
     def image_preds_dir_for(self, path: str | Path) -> Path:
         """Return the directory :meth:`predict_on_images` writes to for ``path``.
@@ -358,27 +358,27 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
     def video_preds_dir(self) -> Path:
         """Return the directory where video predictions are saved."""
-        return self._output_path() / "video_preds"
+        return self._output_path() / 'video_preds'
 
     def labeled_videos_dir(self) -> Path:
         """Return the directory where prediction-annotated videos are saved."""
-        return self._output_path() / "video_preds" / "labeled_videos"
+        return self._output_path() / 'video_preds' / 'labeled_videos'
 
     def cropped_data_dir(self) -> Path:
         """Return the directory where cropzoom-cropped images are saved."""
-        return self._output_path() / "cropped_images"
+        return self._output_path() / 'cropped_images'
 
     def cropped_videos_dir(self) -> Path:
         """Return the directory where cropzoom-cropped videos are saved."""
-        return self._output_path() / "cropped_videos"
+        return self._output_path() / 'cropped_videos'
 
     def exports_onnx_dir(self) -> Path:
         """Return the directory where ONNX exports are saved."""
-        return self._output_path() / "exports_onnx"
+        return self._output_path() / 'exports_onnx'
 
     def exports_trt_dir(self) -> Path:
         """Return the directory where TensorRT engine caches are saved."""
-        return self._output_path() / "exports_trt"
+        return self._output_path() / 'exports_trt'
 
     def cropped_csv_file_path(self, csv_file_path: str | Path) -> Path:
         """Return the path where a cropzoom-adjusted CSV file will be saved.
@@ -390,7 +390,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             path of the form ``{output_dir}/image_preds/{csv_name}/cropped_{csv_name}``.
         """
         csv_file_path = Path(csv_file_path)
-        return self.image_preds_dir() / csv_file_path.name / ("cropped_" + csv_file_path.name)
+        return self.image_preds_dir() / csv_file_path.name / ('cropped_' + csv_file_path.name)
 
     def predict_frame(
         self,
@@ -450,36 +450,36 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         # --- Input validation ---
         if frame_rgb.dtype != np.uint8:
             raise ValueError(
-                f"frame_rgb must be uint8, got {frame_rgb.dtype}. "
-                "Convert with frame.astype(np.uint8) if values are in [0, 255]."
+                f'frame_rgb must be uint8, got {frame_rgb.dtype}. '
+                'Convert with frame.astype(np.uint8) if values are in [0, 255].'
             )
 
         is_context_input = frame_rgb.ndim == 4
         if is_context_input:
             if frame_rgb.shape[3] != 3:
                 raise ValueError(
-                    f"frame_rgb must be (T, H, W, 3), got shape {frame_rgb.shape}"
+                    f'frame_rgb must be (T, H, W, 3), got shape {frame_rgb.shape}'
                 )
         elif frame_rgb.ndim == 3:
             if frame_rgb.shape[2] != 3:
                 raise ValueError(
-                    f"frame_rgb must be (H, W, 3), got shape {frame_rgb.shape}"
+                    f'frame_rgb must be (H, W, 3), got shape {frame_rgb.shape}'
                 )
         else:
             raise ValueError(
-                f"frame_rgb must be (H, W, 3) or (T, H, W, 3), "
-                f"got {frame_rgb.ndim}D array with shape {frame_rgb.shape}"
+                f'frame_rgb must be (H, W, 3) or (T, H, W, 3), '
+                f'got {frame_rgb.ndim}D array with shape {frame_rgb.shape}'
             )
 
         if frame_rgb.size == 0:
-            raise ValueError("frame_rgb is empty")
+            raise ValueError('frame_rgb is empty')
 
         is_context_model = self.model.do_context
         if is_context_model and not is_context_input:
             raise ValueError(
-                "Context model requires frame_rgb of shape (T, H, W, 3) "
-                "where T is the temporal context length (typically 5). "
-                "Use predict_on_video_file for single-frame input."
+                'Context model requires frame_rgb of shape (T, H, W, 3) '
+                'where T is the temporal context length (typically 5). '
+                'Use predict_on_video_file for single-frame input.'
             )
 
         # --- Crop ---
@@ -487,11 +487,11 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             bx, by, bw, bh = bbox
             if bx < 0 or by < 0:
                 raise ValueError(
-                    f"bbox origin must be non-negative, got x={bx}, y={by}"
+                    f'bbox origin must be non-negative, got x={bx}, y={by}'
                 )
             if bw <= 0 or bh <= 0:
                 raise ValueError(
-                    f"bbox width and height must be positive, got w={bw}, h={bh}"
+                    f'bbox width and height must be positive, got w={bw}, h={bh}'
                 )
             if is_context_input:
                 crop = frame_rgb[:, by:by + bh, bx:bx + bw]
@@ -499,10 +499,10 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 crop = frame_rgb[by:by + bh, bx:bx + bw]
             if crop.size == 0:
                 raise ValueError(
-                    f"bbox (x={bx}, y={by}, w={bw}, h={bh}) produces an empty "
-                    f"crop on frame of shape {frame_rgb.shape}"
+                    f'bbox (x={bx}, y={by}, w={bw}, h={bh}) produces an empty '
+                    f'crop on frame of shape {frame_rgb.shape}'
                 )
-            # Use actual crop dims for remap -- numpy clips silently when
+            # use actual crop dims for remap -- numpy clips silently when
             # bbox extends beyond frame boundaries.
             if is_context_input:
                 actual_h, actual_w = crop.shape[1], crop.shape[2]
@@ -538,7 +538,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         tensor_t = tensor_t.to(device)
 
         # --- Build batch dict ---
-        # Bbox in LP format: [x, y, height, width]
+        # bbox in LP format: [x, y, height, width]
         if bbox is not None:
             bbox_lp = torch.tensor(
                 [[bx, by, actual_h, actual_w]], dtype=torch.float32, device=device,
@@ -554,11 +554,11 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
         num_kp = self.model.num_keypoints
         batch_dict = {
-            "images": tensor_t,
-            "keypoints": torch.zeros(1, num_kp * 2, dtype=torch.float32, device=device),
-            "bbox": bbox_lp,
-            "idxs": torch.zeros(1, dtype=torch.long, device=device),
-            "heatmaps": torch.zeros(1, num_kp, 1, 1, dtype=torch.float32, device=device),
+            'images': tensor_t,
+            'keypoints': torch.zeros(1, num_kp * 2, dtype=torch.float32, device=device),
+            'bbox': bbox_lp,
+            'idxs': torch.zeros(1, dtype=torch.long, device=device),
+            'heatmaps': torch.zeros(1, num_kp, 1, 1, dtype=torch.float32, device=device),
         }
 
         # --- Inference via get_loss_inputs_labeled ---
@@ -573,19 +573,19 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
 
         # --- Extract predictions ---
         # .float() before .numpy(): numpy has no bfloat16, which autocast can return
-        kp_pred = result["keypoints_pred"]
-        has_confidence = "confidences" in result
+        kp_pred = result['keypoints_pred']
+        has_confidence = 'confidences' in result
 
         if is_context_model:
-            # Context model's get_loss_inputs_labeled concatenates [sf; mf] along batch dim
+            # context model's get_loss_inputs_labeled concatenates [sf; mf] along batch dim
             n = kp_pred.shape[0] // 2
             kp_sf = kp_pred[:n].reshape(n, -1, 2)
             kp_mf = kp_pred[n:].reshape(n, -1, 2)
             # RegressionTracker.__init__ strips do_context, so is_context_model here always
             # implies a heatmap MHCRNN tracker, whose loss inputs always include confidences.
-            conf_sf = result["confidences"][:n]  # type: ignore[typeddict-item]
-            conf_mf = result["confidences"][n:]  # type: ignore[typeddict-item]
-            # Merge: pick higher-confidence prediction per keypoint. torch.where rather than
+            conf_sf = result['confidences'][:n]  # type: ignore[typeddict-item]
+            conf_mf = result['confidences'][n:]  # type: ignore[typeddict-item]
+            # merge: pick higher-confidence prediction per keypoint. torch.where rather than
             # assignment, since these are inference-mode tensors that cannot be updated in place
             mf_better = conf_mf > conf_sf
             kp_sf = torch.where(mf_better.unsqueeze(-1), kp_mf, kp_sf)
@@ -593,18 +593,18 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             kp = kp_sf[0].float().cpu().numpy().astype(np.float32)
             conf = conf_merged[0].float().cpu().numpy().astype(np.float32)
         elif has_confidence:
-            # Heatmap model — keypoints already in original frame coords
+            # heatmap model — keypoints already in original frame coords
             # (get_loss_inputs_labeled calls model_to_frame_batch internally)
             kp = kp_pred[0].float().cpu().numpy().reshape(-1, 2).astype(np.float32)
-            conf = result["confidences"][0].float().cpu().numpy().astype(np.float32)
+            conf = result['confidences'][0].float().cpu().numpy().astype(np.float32)
         else:
-            # Regression model — get_loss_inputs_labeled does not call
+            # regression model — get_loss_inputs_labeled does not call
             # model_to_frame_batch, so we apply the remap ourselves.
             kp_pred = model_to_frame_batch(batch_dict, kp_pred, in_place=False)  # type: ignore[arg-type]
             kp = kp_pred[0].float().cpu().numpy().reshape(-1, 2).astype(np.float32)
             conf = np.ones(num_kp, dtype=np.float32)
 
-        return {"keypoints": kp, "confidence": conf}
+        return {'keypoints': kp, 'confidence': conf}
 
     def predict_on_label_csv(
         self,
@@ -643,7 +643,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             ... )
         """
         self._load()
-        # Convert this to absolute, because if relative, downstream will
+        # convert this to absolute, because if relative, downstream will
         # assume its relative to the data_dir.
         csv_file = Path(csv_file).absolute()
         root_dir = self.config.cfg.data.data_dir if data_dir is None else data_dir
@@ -763,22 +763,22 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         """
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        # Point predict_dataset to the csv_file and data_dir.
+        # point predict_dataset to the csv_file and data_dir.
         # HACK: For true multi-view model, trick predict_dataset and compute_metrics
         # into thinking this is a single-view model.
         cfg_overrides: dict[str, Any] = {
-            "data": {
-                "data_dir": str(data_dir),
-                "csv_file": str(csv_file),
-                "bbox_file": str(bbox_file) if bbox_file is not None else None,
+            'data': {
+                'data_dir': str(data_dir),
+                'csv_file': str(csv_file),
+                'bbox_file': str(bbox_file) if bbox_file is not None else None,
             }
         }
         if supervised_only:
-            cfg_overrides["model"] = {"losses_to_use": []}
+            cfg_overrides['model'] = {'losses_to_use': []}
 
-        # Avoid annotating set=train/val/test for CSV file other than the training CSV file.
+        # avoid annotating set=train/val/test for CSV file other than the training CSV file.
         if not add_train_val_test_set:
-            cfg_overrides.update({"train_prob": 1, "val_prob": 0, "train_frames": 1})
+            cfg_overrides.update({'train_prob': 1, 'val_prob': 0, 'train_frames': 1})
 
         # open_dict: cfg_overrides may introduce keys (e.g. data.bbox_file) that are
         # absent from configs saved by older LP versions -- merging those into a
@@ -846,30 +846,30 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 f'got {len(csv_file_per_view)}'
             )
 
-        # Convert this to absolute, because if relative, downstream will
+        # convert this to absolute, because if relative, downstream will
         # assume its relative to the data_dir.
         csv_file_per_view = [Path(f).absolute() for f in csv_file_per_view]
 
         if data_dir is None:
             data_dir = self.config.cfg.data.data_dir
 
-        # Point predict_dataset to the csv_file and data_dir.
+        # point predict_dataset to the csv_file and data_dir.
         cfg_overrides: dict[str, Any] = {
-            "data": {
-                "data_dir": str(data_dir),
-                "csv_file": [str(p) for p in csv_file_per_view],
+            'data': {
+                'data_dir': str(data_dir),
+                'csv_file': [str(p) for p in csv_file_per_view],
             }
         }
         if camera_params_file:
-            cfg_overrides["data"]["camera_params_file"] = camera_params_file
+            cfg_overrides['data']['camera_params_file'] = camera_params_file
         if bbox_file_per_view:
-            cfg_overrides["data"]["bbox_file"] = [str(p) for p in bbox_file_per_view]
+            cfg_overrides['data']['bbox_file'] = [str(p) for p in bbox_file_per_view]
         else:
-            cfg_overrides["data"]["bbox_file"] = None
+            cfg_overrides['data']['bbox_file'] = None
 
-        # Avoid annotating set=train/val/test for CSV file other than the training CSV file.
+        # avoid annotating set=train/val/test for CSV file other than the training CSV file.
         if not add_train_val_test_set:
-            cfg_overrides.update({"train_prob": 1, "val_prob": 0, "train_frames": 1})
+            cfg_overrides.update({'train_prob': 1, 'val_prob': 0, 'train_frames': 1})
 
         # open_dict: see predict_on_label_csv for why this guards against struct-mode
         # ConfigAttributeError on configs saved by older LP versions.
@@ -885,7 +885,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             output_dir.mkdir(parents=True, exist_ok=True)
             preds_files.append(output_dir / PREDICTIONS_CSV_NAME)
 
-        # Outputs dict[str, pd.DataFrame] because inputs indicate multiview.
+        # outputs dict[str, pd.DataFrame] because inputs indicate multiview.
         view_to_df_dict = predict_dataset(
             model=self, data_module=data_module_pred, preds_file=preds_files, cfg=cfg_pred,
         )
@@ -964,7 +964,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             output_dir = self.video_preds_dir()
 
         elif output_dir is None:
-            raise NotImplementedError("Currently we must save predictions")
+            raise NotImplementedError('Currently we must save predictions')
 
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -986,7 +986,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 preds_df=df,
                 output_mp4_file=labeled_mp4_file,
                 confidence_thresh_for_vid=self.cfg.eval.confidence_thresh_for_vid,
-                colormap=self.cfg.eval.get("colormap", "cool"),
+                colormap=self.cfg.eval.get('colormap', 'cool'),
                 bbox_df=pd.read_csv(bbox_file, index_col=0) if bbox_file is not None else None,
             )
 
@@ -1073,12 +1073,12 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             output_dir = self.video_preds_dir()
 
         elif output_dir is None:
-            raise NotImplementedError("Currently we must save predictions")
+            raise NotImplementedError('Currently we must save predictions')
 
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        # Arranges video_file_per_view to be in the same order as cfg.data.view_names.
+        # arranges video_file_per_view to be in the same order as cfg.data.view_names.
         _view_to_video_file: dict[str, Path] = match_videos_to_views(
             video_file_per_view, view_names
         )
@@ -1110,7 +1110,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                     preds_df=preds_df,
                     output_mp4_file=labeled_mp4_file,
                     confidence_thresh_for_vid=self.cfg.eval.confidence_thresh_for_vid,
-                    colormap=self.cfg.eval.get("colormap", "cool"),
+                    colormap=self.cfg.eval.get('colormap', 'cool'),
                 )
 
         data_module = _build_datamodule_pred(self.cfg)

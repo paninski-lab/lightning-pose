@@ -178,7 +178,7 @@ def mix_targets(
     batch, num_keypoints = heatmaps_labels.shape[:2]
     if heatmaps_teacher.shape[-2:] != heatmaps_labels.shape[-2:]:
         raise ValueError(
-            f'teacher heatmaps are {tuple(heatmaps_teacher.shape[-2:])} but the student\'s '
+            f"teacher heatmaps are {tuple(heatmaps_teacher.shape[-2:])} but the student's "
             f'targets are {tuple(heatmaps_labels.shape[-2:])}; the models must use the same '
             f'image size and downsample factor'
         )

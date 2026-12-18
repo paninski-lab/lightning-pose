@@ -6,7 +6,7 @@ from omegaconf import DictConfig
 from lightning_pose.train import train
 
 
-@hydra.main(config_path="configs", config_name="config_mirror-mouse-example")
+@hydra.main(config_path='configs', config_name='config_mirror-mouse-example')
 def train_model(cfg: DictConfig):
     """Main fitting function, accessed from command line.
 
@@ -36,5 +36,5 @@ def train_model(cfg: DictConfig):
     train(cfg)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     train_model()

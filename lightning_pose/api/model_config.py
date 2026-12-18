@@ -11,7 +11,7 @@ from omegaconf import DictConfig, ListConfig, OmegaConf, open_dict
 
 from lightning_pose.data.datasets import has_calibration_files
 from lightning_pose.io.paths import return_absolute_path
-from lightning_pose.io.video import (
+from lightning_pose.io.videos import (
     group_videos_by_session,
     list_video_files,
     normalize_video_paths,
@@ -99,10 +99,10 @@ class ModelConfig:
         Args:
             cfg: OmegaConf config, typically produced by Hydra or `OmegaConf.load`.
         """
-        # Patch keypoint_names with keypoints in case the user
+        # patch keypoint_names with keypoints in case the user
         # is predicting on an LP App's model.
         # https://github.com/paninski-lab/lightning-pose/issues/268
-        if "keypoints" in cfg.data and "keypoint_names" not in cfg.data:
+        if 'keypoints' in cfg.data and 'keypoint_names' not in cfg.data:
             with open_dict(cfg.data):
                 cfg.data.keypoint_names = cfg.data.keypoints
                 del cfg.data.keypoints
@@ -126,10 +126,10 @@ class ModelConfig:
             ValueError: if ``view_names`` is set but contains only one entry, which is
                 invalid — single-view models should omit ``view_names`` entirely.
         """
-        if self.cfg.data.get("view_names") is None:
+        if self.cfg.data.get('view_names') is None:
             return False
         if len(self.cfg.data.view_names) == 1:
-            raise ValueError("view_names should not be specified if there is only one view.")
+            raise ValueError('view_names should not be specified if there is only one view.')
         return True
 
     def test_video_files_singleview(self) -> list[Path]:
@@ -143,7 +143,7 @@ class ModelConfig:
         Raises:
             AssertionError: if called on a multi-view model.
         """
-        assert self.is_single_view(), "Use test_video_files_multiview for multi-view"
+        assert self.is_single_view(), 'Use test_video_files_multiview for multi-view'
         files = normalize_video_paths(return_absolute_path(self.cfg.eval.test_videos_directory))
         return [Path(f) for f in files]
 
@@ -359,24 +359,24 @@ class ModelConfig:
             f"training.imgaug must be 'dlc' when losses.{loss_name} is active"
         )
         assert self.cfg.training.get('imgaug_3d') is True, (
-            f"training.imgaug_3d must be true when losses.{loss_name} is active"
+            f'training.imgaug_3d must be true when losses.{loss_name} is active'
         )
         has_cam_params = bool(
             self.cfg.data.get('camera_params_file')
             or has_calibration_files(self.cfg.data.data_dir)
         )
         assert has_cam_params, (
-            f"losses.{loss_name} is active but no camera parameters were found: set "
-            "data.camera_params_file, or provide a calibration.toml (or "
-            "calibrations/<session>.toml) at data.data_dir for auto-discovery. Without "
-            "camera parameters this loss is silently never added at train time."
+            f'losses.{loss_name} is active but no camera parameters were found: set '
+            'data.camera_params_file, or provide a calibration.toml (or '
+            'calibrations/<session>.toml) at data.data_dir for auto-discovery. Without '
+            'camera parameters this loss is silently never added at train time.'
         )
 
     def _validate_model(self) -> None:
         """Validate the ``model`` config section.
 
         Checks:
-        - ``model_type`` is a recognised value.
+        - ``model_type`` is a recognized value.
         - Multi-view models use ``heatmap_multiview_transformer``.
         - When ``losses.supervised_reprojection_heatmap_mse`` or
           ``losses.supervised_pairwise_projections`` is active, see
@@ -392,7 +392,7 @@ class ModelConfig:
         )
 
         if self.is_multi_view():
-            # Too strict; doesn't allow single-view models to be trained on multi-view data
+            # too strict; doesn't allow single-view models to be trained on multi-view data
             # assert model_type == 'heatmap_multiview_transformer', (
             #     f"multi-view models require model.model_type = 'heatmap_multiview_transformer', "
             #     f"got '{model_type}'"
@@ -413,7 +413,7 @@ class ModelConfig:
         Checks:
         - For each loss listed in ``model.losses_to_use``, if a ``log_weight`` is
           configured it must be a numeric value (int or float); a string or other type
-          would silently produce wrong training behaviour.
+          would silently produce wrong training behavior.
 
         Raises:
             AssertionError: if any check fails.

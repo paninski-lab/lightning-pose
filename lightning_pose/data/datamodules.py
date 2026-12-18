@@ -39,7 +39,7 @@ from lightning_pose.data.utils import (
     compute_num_train_frames,
     split_sizes_from_probabilities,
 )
-from lightning_pose.io.video import normalize_video_paths
+from lightning_pose.io.videos import normalize_video_paths
 
 logger = logging.getLogger(__name__)
 
@@ -95,11 +95,11 @@ class BaseDataModule(pl.LightningDataModule):
         if num_workers is not None:
             self.num_workers = num_workers
         else:
-            slurm_cpus = os.getenv("SLURM_CPUS_PER_TASK")
+            slurm_cpus = os.getenv('SLURM_CPUS_PER_TASK')
             if slurm_cpus:
                 self.num_workers = int(slurm_cpus)
             else:
-                # Fallback to os.cpu_count()
+                # fallback to os.cpu_count()
                 self.num_workers = os.cpu_count() or 0
         self.train_probability = train_probability
         self.val_probability = val_probability
@@ -321,7 +321,7 @@ class UnlabeledDataModule(BaseDataModule):
         test_probability: float | None = None,
         train_frames: float | None = None,
         torch_seed: int = 42,
-        imgaug: Literal["default", "dlc", "dlc-top-down"] = "default",
+        imgaug: Literal['default', 'dlc', 'dlc-top-down'] = 'default',
     ) -> None:
         """Data module that contains labeled and unlabeled data loaders.
 
@@ -372,8 +372,8 @@ class UnlabeledDataModule(BaseDataModule):
         """Sets up the unlabeled data loader."""
         from lightning_pose.data.video.dali import PrepareDALI  # avoids cpu-only ImportError
         dali_prep = PrepareDALI(
-            train_stage="train",
-            model_type="context" if self.dataset.do_context else "base",
+            train_stage='train',
+            model_type='context' if self.dataset.do_context else 'base',
             filenames=self.filenames,
             resize_dims=[self.dataset.height, self.dataset.width],
             dali_config=self.dali_config,
@@ -398,10 +398,10 @@ class UnlabeledDataModule(BaseDataModule):
         # CombinedLoader mode="max_size_cycle" works in concert with
         # `trainer.limit_train_batches`. Assuming unlabeled data is plentiful,
         # it will cycle through labeled data until limit_train_batches.
-        # We set limit_train_batches such that it exhausts all labeled data
+        # we set limit_train_batches such that it exhausts all labeled data
         # in an epoch, or it cycles for a minimum of 10 batches.
         #
-        # The reason to have a minimum number of batches is so that when labeled data is
+        # the reason to have a minimum number of batches is so that when labeled data is
         # scarce, the model sees more unlabeled data per epoch instead of just stopping
         # (empirically better).
-        return CombinedLoader(loader, mode="max_size_cycle")
+        return CombinedLoader(loader, mode='max_size_cycle')

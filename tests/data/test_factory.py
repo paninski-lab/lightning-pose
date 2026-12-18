@@ -453,7 +453,7 @@ class TestGetDataset:
         assert mock_init.call_args.kwargs.get('bbox_path') == bbox_file
 
     def test_invalid_model_type_raises(self, cfg, toy_data_dir, imgaug_transform):
-        """get_dataset raises NotImplementedError for an unrecognised model type."""
+        """get_dataset raises NotImplementedError for an unrecognized model type."""
         cfg_tmp = copy.deepcopy(cfg)
         cfg_tmp.model.model_type = 'invalid_type'
         with pytest.raises(NotImplementedError):

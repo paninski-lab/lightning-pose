@@ -39,15 +39,15 @@ class HeatmapTracker(BaseSupervisedTracker):
         num_keypoints: int,
         num_targets: int | None = None,
         loss_factory: LossFactory | None = None,
-        backbone: ALLOWED_BACKBONES = "resnet50",
+        backbone: ALLOWED_BACKBONES = 'resnet50',
         downsample_factor: Literal[1, 2, 3] = 2,
         pretrained: bool = True,
         torch_seed: int = 123,
-        optimizer: str = "Adam",
+        optimizer: str = 'Adam',
         optimizer_params: DictConfig | ListConfig | dict | None = None,
-        lr_scheduler: str = "multisteplr",
+        lr_scheduler: str = 'multisteplr',
         lr_scheduler_params: DictConfig | ListConfig | dict | None = None,
-        head: Literal["heatmap_cnn", "heatmap_cnn_nonlinear"] = "heatmap_cnn",
+        head: Literal['heatmap_cnn', 'heatmap_cnn_nonlinear'] = 'heatmap_cnn',
         **kwargs: Any,
     ) -> None:
         """Initialize a heatmap-based pose estimation model with conv or transformer backbone.
@@ -92,12 +92,12 @@ class HeatmapTracker(BaseSupervisedTracker):
         self.downsample_factor = downsample_factor
 
         # initialize model head
-        if head == "heatmap_cnn":
+        if head == 'heatmap_cnn':
             head_class = HeatmapHead
-        elif head == "heatmap_cnn_nonlinear":
+        elif head == 'heatmap_cnn_nonlinear':
             head_class = HeatmapNonlinearHead
         else:
-            raise NotImplementedError(f"{head} is not a valid heatmap head")
+            raise NotImplementedError(f'{head} is not a valid heatmap head')
         self.head = head_class(
             backbone_arch=backbone,
             in_channels=self.num_fc_input_features,
@@ -114,15 +114,15 @@ class HeatmapTracker(BaseSupervisedTracker):
         # also, "loss_factory" and "loss_factory_unsupervised" cannot be pickled
         # (loss_factory_unsupervised might come from SemiSupervisedHeatmapTracker.__super__().
         # otherwise it's ignored, important so that it doesn't try to pickle the dali loaders)
-        self.save_hyperparameters(ignore=["loss_factory", "loss_factory_unsupervised"])
+        self.save_hyperparameters(ignore=['loss_factory', 'loss_factory_unsupervised'])
 
     def forward(
         self,
         images: (
-            Float[torch.Tensor, "batch channels image_height image_width"]
-            | Float[torch.Tensor, "batch views channels image_height image_width"]
+            Float[torch.Tensor, 'batch channels image_height image_width']
+            | Float[torch.Tensor, 'batch views channels image_height image_width']
         ),
-    ) -> Float[torch.Tensor, "num_valid_outputs num_keypoints heatmap_height heatmap_width"]:
+    ) -> Float[torch.Tensor, 'num_valid_outputs num_keypoints heatmap_height heatmap_width']:
         """Forward pass through the network."""
         # we get one representation for each desired output.
         shape = images.shape
@@ -150,22 +150,22 @@ class HeatmapTracker(BaseSupervisedTracker):
     ) -> HeatmapTrackerLabeledOutputsDict:
         """Return predicted heatmaps and their softmaxes (estimated keypoints)."""
         # images -> heatmaps
-        predicted_heatmaps = self.forward(batch_dict["images"])
+        predicted_heatmaps = self.forward(batch_dict['images'])
         # heatmaps -> keypoints
         predicted_keypoints, confidence = self.head.run_subpixelmaxima(predicted_heatmaps)
         # bounding box coords -> original image coords
         predicted_keypoints = model_to_frame_batch(batch_dict, predicted_keypoints)
-        target_keypoints = model_to_frame_batch(batch_dict, batch_dict["keypoints"])
+        target_keypoints = model_to_frame_batch(batch_dict, batch_dict['keypoints'])
         out: HeatmapTrackerLabeledOutputsDict = {
-            "heatmaps_targ": batch_dict["heatmaps"],
-            "heatmaps_pred": predicted_heatmaps,
-            "keypoints_targ": target_keypoints,
-            "keypoints_pred": predicted_keypoints,
-            "confidences": confidence,
+            'heatmaps_targ': batch_dict['heatmaps'],
+            'heatmaps_pred': predicted_heatmaps,
+            'keypoints_targ': target_keypoints,
+            'keypoints_pred': predicted_keypoints,
+            'confidences': confidence,
         }
         # optional per-(frame, keypoint) weights, set by whatever replaced the targets
-        if "heatmaps_weights" in batch_dict:
-            out["heatmaps_weights"] = batch_dict["heatmaps_weights"]
+        if 'heatmaps_weights' in batch_dict:
+            out['heatmaps_weights'] = batch_dict['heatmaps_weights']
         return out
 
     def predict_step(
@@ -189,12 +189,12 @@ class HeatmapTracker(BaseSupervisedTracker):
         > predictions = trainer.predict(model, data_loader)
 
         """
-        if "images" in batch_dict.keys():  # can't do isinstance(o, c) on TypedDicts
+        if 'images' in batch_dict.keys():  # can't do isinstance(o, c) on TypedDicts
             # labeled image dataloaders
-            images = batch_dict["images"]  # type: ignore[typeddict-item]
+            images = batch_dict['images']  # type: ignore[typeddict-item]
         else:
             # unlabeled dali video dataloaders
-            images = batch_dict["frames"]  # type: ignore[typeddict-item]
+            images = batch_dict['frames']  # type: ignore[typeddict-item]
         # images -> heatmaps
         predicted_heatmaps = self.forward(images)
         # heatmaps -> keypoints
@@ -220,18 +220,18 @@ class HeatmapTracker(BaseSupervisedTracker):
         lora_ids = {id(p) for p in lora}
         params = [
             {
-                "params": [p for p in self.backbone.parameters() if id(p) not in lora_ids],
-                "lr": 0,
-                "name": "backbone",
+                'params': [p for p in self.backbone.parameters() if id(p) not in lora_ids],
+                'lr': 0,
+                'name': 'backbone',
             },
-            {"params": self.head.parameters(), "name": "head"},
+            {'params': self.head.parameters(), 'name': 'head'},
         ]
         if lora:
             # third group: trained from step 1 at its own lr (default: the global lr); the
             # unfreeze callback only ramps group 0, which now holds the frozen base weights
-            group = {"params": lora, "name": "lora"}
+            group = {'params': lora, 'name': 'lora'}
             if self.lora_lr is not None:
-                group["lr"] = self.lora_lr
+                group['lr'] = self.lora_lr
             params.append(group)
         return params
 
@@ -244,13 +244,13 @@ class SemiSupervisedHeatmapTracker(SemiSupervisedTrackerMixin, HeatmapTracker):
         num_keypoints: int,
         loss_factory: LossFactory | None = None,
         loss_factory_unsupervised: LossFactory | None = None,
-        backbone: ALLOWED_BACKBONES = "resnet50",
+        backbone: ALLOWED_BACKBONES = 'resnet50',
         downsample_factor: Literal[1, 2, 3] = 2,
         pretrained: bool = True,
         torch_seed: int = 123,
-        optimizer: str = "Adam",
+        optimizer: str = 'Adam',
         optimizer_params: DictConfig | ListConfig | dict | None = None,
-        lr_scheduler: str = "multisteplr",
+        lr_scheduler: str = 'multisteplr',
         lr_scheduler_params: DictConfig | ListConfig | dict | None = None,
         **kwargs: Any,
     ) -> None:
@@ -298,20 +298,20 @@ class SemiSupervisedHeatmapTracker(SemiSupervisedTrackerMixin, HeatmapTracker):
     ) -> HeatmapTrackerUnlabeledOutputsDict:
         """Return predicted heatmaps and their softmaxes (estimated keypoints)."""
         # images -> heatmaps
-        pred_heatmaps = self.forward(batch_dict["frames"])
+        pred_heatmaps = self.forward(batch_dict['frames'])
         # heatmaps -> keypoints
         pred_keypoints_augmented, confidence = self.head.run_subpixelmaxima(pred_heatmaps)
         # undo augmentation if needed
         pred_keypoints = undo_affine_transform_batch(
             keypoints_augmented=pred_keypoints_augmented,
-            transforms=batch_dict["transforms"],
-            is_multiview=batch_dict["is_multiview"],
+            transforms=batch_dict['transforms'],
+            is_multiview=batch_dict['is_multiview'],
         )
         # keypoints -> original image coords keypoints
         pred_keypoints = model_to_frame_batch(batch_dict, pred_keypoints)
         return {
-            "heatmaps_pred": pred_heatmaps,  # if augmented, augmented heatmaps
-            "keypoints_pred": pred_keypoints,  # if augmented, original keypoints
-            "keypoints_pred_augmented": pred_keypoints_augmented,  # match pred_heatmaps
-            "confidences": confidence,
+            'heatmaps_pred': pred_heatmaps,  # if augmented, augmented heatmaps
+            'keypoints_pred': pred_keypoints,  # if augmented, original keypoints
+            'keypoints_pred_augmented': pred_keypoints_augmented,  # match pred_heatmaps
+            'confidences': confidence,
         }

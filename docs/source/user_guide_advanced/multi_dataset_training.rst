@@ -68,7 +68,7 @@ Model and optimization
      - Learning-rate milestones in optimizer steps. With ``training.sampling_temperature``
        the epoch length varies, so the milestones are applied at those exact steps. Without a
        sampler they are converted to epochs (rounded up to whole epochs) when training starts.
-       Explicit epoch ``milestones`` always keep their epoch behaviour.
+       Explicit epoch ``milestones`` always keep their epoch behavior.
    * - ``training.unfreezing_ramp``
      - ``geometric``
      - How the backbone learning rate rises from 10 % to 100 % after ``training.unfreezing_step``.
@@ -135,7 +135,7 @@ the adapters.
      - ``null``
      - ``{rank: 16, alpha: 2*rank, targets: [q_proj, k_proj, v_proj, o_proj, up_proj,
        down_proj], lr: null}``: freeze the backbone and train low-rank adapters on the named
-       linear layers (zero-initialised, so training starts from the loaded model). The
+       linear layers (zero-initialized, so training starts from the loaded model). The
        adapters are trained from the first step at ``lr`` (default: the global rate). Saved
        checkpoints contain the adapters and reload with the same block.
    * - ``training.teacher``

@@ -15,11 +15,11 @@ class TestResolve:
 
     def test_no_checkpoints(self, tmp_path: Path):
         """No checkpoint files found."""
-        base_path = tmp_path / "project"
-        model_name = "my_model"
-        logging_dir_name = "tb_logs"
+        base_path = tmp_path / 'project'
+        model_name = 'my_model'
+        logging_dir_name = 'tb_logs'
 
-        (base_path / logging_dir_name / model_name / "version_0" / "checkpoints").mkdir(
+        (base_path / logging_dir_name / model_name / 'version_0' / 'checkpoints').mkdir(
             parents=True
         )
 
@@ -28,24 +28,24 @@ class TestResolve:
 
     def test_one_best_checkpoint(self, tmp_path: Path):
         """Exactly one "best" checkpoint found in the latest version."""
-        base_path = tmp_path / "project"
-        model_name = "my_model"
-        logging_dir_name = "tb_logs"
+        base_path = tmp_path / 'project'
+        model_name = 'my_model'
+        logging_dir_name = 'tb_logs'
 
-        # Create older version checkpoints
-        (base_path / logging_dir_name / model_name / "version_0" / "checkpoints").mkdir(
+        # create older version checkpoints
+        (base_path / logging_dir_name / model_name / 'version_0' / 'checkpoints').mkdir(
             parents=True
         )
-        (base_path / logging_dir_name / model_name / "version_0"
-         / "checkpoints" / "epoch=10-step=100.ckpt").touch()
+        (base_path / logging_dir_name / model_name / 'version_0'
+         / 'checkpoints' / 'epoch=10-step=100.ckpt').touch()
 
-        # Create latest version checkpoints with one best
+        # create latest version checkpoints with one best
         latest_version_path = (
-            base_path / logging_dir_name / model_name / "version_1" / "checkpoints"
+            base_path / logging_dir_name / model_name / 'version_1' / 'checkpoints'
         )
         latest_version_path.mkdir(parents=True)
-        (latest_version_path / "epoch=5-step=50.ckpt").touch()
-        expected_ckpt = latest_version_path / "epoch=12-step=120-best.ckpt"
+        (latest_version_path / 'epoch=5-step=50.ckpt').touch()
+        expected_ckpt = latest_version_path / 'epoch=12-step=120-best.ckpt'
         expected_ckpt.touch()
 
         result = checkpoint.resolve(base_path, model_name, logging_dir_name)
@@ -53,16 +53,16 @@ class TestResolve:
 
     def test_multiple_best_checkpoints(self, tmp_path: Path, caplog):
         """Multiple "best" checkpoints found in the latest version."""
-        base_path = tmp_path / "project"
-        model_name = "my_model"
-        logging_dir_name = "tb_logs"
+        base_path = tmp_path / 'project'
+        model_name = 'my_model'
+        logging_dir_name = 'tb_logs'
 
         latest_version_path = (
-            base_path / logging_dir_name / model_name / "version_1" / "checkpoints"
+            base_path / logging_dir_name / model_name / 'version_1' / 'checkpoints'
         )
         latest_version_path.mkdir(parents=True)
-        (latest_version_path / "epoch=5-step=50-best.ckpt").touch()
-        expected_ckpt = latest_version_path / "epoch=12-step=120-best.ckpt"
+        (latest_version_path / 'epoch=5-step=50-best.ckpt').touch()
+        expected_ckpt = latest_version_path / 'epoch=12-step=120-best.ckpt'
         expected_ckpt.touch()
 
         with caplog.at_level(logging.WARNING):
@@ -73,26 +73,26 @@ class TestResolve:
 
     def test_highest_step_count(self, tmp_path: Path, caplog):
         """No "best" checkpoint, but multiple checkpoints, pick the one with highest step."""
-        base_path = tmp_path / "project"
-        model_name = "my_model"
-        logging_dir_name = "tb_logs"
+        base_path = tmp_path / 'project'
+        model_name = 'my_model'
+        logging_dir_name = 'tb_logs'
 
-        # Create older version checkpoints
-        (base_path / logging_dir_name / model_name / "version_0" / "checkpoints").mkdir(
+        # create older version checkpoints
+        (base_path / logging_dir_name / model_name / 'version_0' / 'checkpoints').mkdir(
             parents=True
         )
-        (base_path / logging_dir_name / model_name / "version_0"
-         / "checkpoints" / "epoch=10-step=100.ckpt").touch()
+        (base_path / logging_dir_name / model_name / 'version_0'
+         / 'checkpoints' / 'epoch=10-step=100.ckpt').touch()
 
-        # Create latest version checkpoints without a best, but with varying steps
+        # create latest version checkpoints without a best, but with varying steps
         latest_version_path = (
-            base_path / logging_dir_name / model_name / "version_1" / "checkpoints"
+            base_path / logging_dir_name / model_name / 'version_1' / 'checkpoints'
         )
         latest_version_path.mkdir(parents=True)
-        (latest_version_path / "epoch=5-step=50.ckpt").touch()
-        expected_ckpt = latest_version_path / "epoch=12-step=120.ckpt"
-        (latest_version_path / "epoch=12-step=120.ckpt").touch()
-        (latest_version_path / "epoch=11-step=110.ckpt").touch()
+        (latest_version_path / 'epoch=5-step=50.ckpt').touch()
+        expected_ckpt = latest_version_path / 'epoch=12-step=120.ckpt'
+        (latest_version_path / 'epoch=12-step=120.ckpt').touch()
+        (latest_version_path / 'epoch=11-step=110.ckpt').touch()
 
         with caplog.at_level(logging.WARNING):
             result = checkpoint.resolve(base_path, model_name, logging_dir_name)
@@ -101,23 +101,23 @@ class TestResolve:
 
     def test_single_checkpoint_no_best(self, tmp_path: Path, caplog):
         """No "best" checkpoint, and only one checkpoint file in the latest version."""
-        base_path = tmp_path / "project"
-        model_name = "my_model"
-        logging_dir_name = "tb_logs"
+        base_path = tmp_path / 'project'
+        model_name = 'my_model'
+        logging_dir_name = 'tb_logs'
 
-        # Create older version checkpoints
-        (base_path / logging_dir_name / model_name / "version_0" / "checkpoints").mkdir(
+        # create older version checkpoints
+        (base_path / logging_dir_name / model_name / 'version_0' / 'checkpoints').mkdir(
             parents=True
         )
-        (base_path / logging_dir_name / model_name / "version_0"
-         / "checkpoints" / "epoch=10-step=100.ckpt").touch()
+        (base_path / logging_dir_name / model_name / 'version_0'
+         / 'checkpoints' / 'epoch=10-step=100.ckpt').touch()
 
-        # Create latest version with only one checkpoint, no best
+        # create latest version with only one checkpoint, no best
         latest_version_path = (
-            base_path / logging_dir_name / model_name / "version_1" / "checkpoints"
+            base_path / logging_dir_name / model_name / 'version_1' / 'checkpoints'
         )
         latest_version_path.mkdir(parents=True)
-        expected_ckpt = latest_version_path / "epoch=5-step=50.ckpt"
+        expected_ckpt = latest_version_path / 'epoch=5-step=50.ckpt'
         expected_ckpt.touch()
 
         with caplog.at_level(logging.WARNING):
@@ -127,35 +127,35 @@ class TestResolve:
 
     def test_cannot_parse_step(self, tmp_path: Path, caplog):
         """No "best" checkpoint, multiple checkpoints, but step count cannot be parsed."""
-        base_path = tmp_path / "project"
-        model_name = "my_model"
-        logging_dir_name = "tb_logs"
+        base_path = tmp_path / 'project'
+        model_name = 'my_model'
+        logging_dir_name = 'tb_logs'
 
-        # Create latest version with multiple checkpoints, no best, and unparsable steps
+        # create latest version with multiple checkpoints, no best, and unparsable steps
         latest_version_path = (
-            base_path / logging_dir_name / model_name / "version_1" / "checkpoints"
+            base_path / logging_dir_name / model_name / 'version_1' / 'checkpoints'
         )
         latest_version_path.mkdir(parents=True)
-        (latest_version_path / "model_v1_A.ckpt").touch()
-        (latest_version_path / "model_v1_B.ckpt").touch()
+        (latest_version_path / 'model_v1_A.ckpt').touch()
+        (latest_version_path / 'model_v1_B.ckpt').touch()
 
         with caplog.at_level(logging.WARNING):
-            with pytest.raises(ValueError, match="cannot parse step counts to determine latest"):
+            with pytest.raises(ValueError, match='cannot parse step counts to determine latest'):
                 checkpoint.resolve(base_path, model_name, logging_dir_name)
         assert any("No 'best' checkpoint found" in r.message for r in caplog.records)
 
     def test_custom_logging_dir_name(self, tmp_path: Path):
         """Different `logging_dir_name`."""
-        base_path = tmp_path / "project"
-        model_name = "my_model"
-        logging_dir_name = "my_custom_logs"
+        base_path = tmp_path / 'project'
+        model_name = 'my_model'
+        logging_dir_name = 'my_custom_logs'
 
-        # Create directory structure with custom logging_dir_name
+        # create directory structure with custom logging_dir_name
         latest_version_path = (
-            base_path / logging_dir_name / model_name / "version_0" / "checkpoints"
+            base_path / logging_dir_name / model_name / 'version_0' / 'checkpoints'
         )
         latest_version_path.mkdir(parents=True)
-        expected_ckpt = latest_version_path / "epoch=1-step=10-best.ckpt"
+        expected_ckpt = latest_version_path / 'epoch=1-step=10-best.ckpt'
         expected_ckpt.touch()
 
         result = checkpoint.resolve(base_path, model_name, logging_dir_name)

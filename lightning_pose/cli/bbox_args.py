@@ -44,7 +44,7 @@ def add_bbox_sizing_args(parser: argparse.ArgumentParser | Any) -> None:
         type=int,
         default=None,
         help=(
-            'fixed square bounding box side length in pixels, centred on the per-frame mean'
+            'fixed square bounding box side length in pixels, centered on the per-frame mean'
             ' of the anchor keypoints. Mutually exclusive with --crop_ratio.'
         ),
     )

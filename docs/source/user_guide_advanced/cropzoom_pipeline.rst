@@ -94,7 +94,7 @@ animal.  The two options are mutually exclusive; if neither is provided,
         litpose create_bbox $MODEL_DIR/$DETECTOR_MODEL data/videos/test_vid.mp4 --crop_ratio 2.0
 
 ``--crop_size``
-    Produces a fixed square bounding box of the given pixel size, centred on the
+    Produces a fixed square bounding box of the given pixel size, centered on the
     per-frame mean of the detected keypoints. Use this when the animal occupies a
     roughly consistent region of the frame and you want uniform crop dimensions.
 
@@ -108,7 +108,7 @@ Detector confidence
 By default every anchor keypoint with a finite position is used, however low the detector's
 confidence in it. If the detector never learned a keypoint, its position is noise and inflates
 the box. ``--confidence_thresh`` ignores anchor keypoints whose confidence is below the given
-value; the box is then centred on and sized from the remaining ones:
+value; the box is then centered on and sized from the remaining ones:
 
 .. code-block:: bash
 
@@ -240,7 +240,7 @@ Prediction on videos
         so the same detector gives the same boxes whether you run one command or several.
         To treat low-confidence keypoints as missing (for example, a beak that is hidden when
         the bird faces away from the camera), set ``--detector_confidence_thresh``. Anchor
-        keypoints below the threshold are then dropped, and the box is centred on and sized
+        keypoints below the threshold are then dropped, and the box is centered on and sized
         from the remaining ones. A frame left with too few usable anchor keypoints
         reuses the previous frame's box (the full frame, if there is no previous box); see
         `Detector confidence`_ for how many anchors are needed.

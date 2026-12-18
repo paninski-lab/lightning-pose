@@ -62,26 +62,26 @@ class TestPredictOnLabelCsv:
         """Singleview model writes predictions and per-metric error CSVs."""
         model = _setup_test_model(tmp_path, request)
 
-        model.predict_on_label_csv(Path(toy_data_dir) / "CollectedData.csv")
+        model.predict_on_label_csv(Path(toy_data_dir) / 'CollectedData.csv')
 
-        assert (model.image_preds_dir() / "CollectedData.csv" / "predictions.csv").is_file()
+        assert (model.image_preds_dir() / 'CollectedData.csv' / 'predictions.csv').is_file()
         assert (
-            model.image_preds_dir() / "CollectedData.csv" / "predictions_pixel_error.csv"
+            model.image_preds_dir() / 'CollectedData.csv' / 'predictions_pixel_error.csv'
         ).is_file()
         assert (
             model.image_preds_dir()
-            / "CollectedData.csv"
-            / "predictions_pca_singleview_error.csv"
+            / 'CollectedData.csv'
+            / 'predictions_pca_singleview_error.csv'
         ).is_file()
 
     def test_predict_on_label_csv_with_multiview_model(self, tmp_path, request, toy_mdata_dir):
         """Multiview model can predict on a single-view CSV."""
         model = _setup_test_model(tmp_path, request, multiview=True)
 
-        model.predict_on_label_csv(Path(toy_mdata_dir) / "top.csv")
+        model.predict_on_label_csv(Path(toy_mdata_dir) / 'top.csv')
 
-        assert (model.image_preds_dir() / "top.csv" / "predictions.csv").is_file()
-        assert (model.image_preds_dir() / "top.csv" / "predictions_pixel_error.csv").is_file()
+        assert (model.image_preds_dir() / 'top.csv' / 'predictions.csv').is_file()
+        assert (model.image_preds_dir() / 'top.csv' / 'predictions_pixel_error.csv').is_file()
 
     def test_predict_on_label_csv_multiview(self, tmp_path, request, toy_mdata_dir):
         """predict_on_label_csv_multiview writes predictions for all views."""
@@ -89,15 +89,15 @@ class TestPredictOnLabelCsv:
 
         model.predict_on_label_csv_multiview(
             [
-                Path(toy_mdata_dir) / "top.csv",
-                Path(toy_mdata_dir) / "bot.csv",
+                Path(toy_mdata_dir) / 'top.csv',
+                Path(toy_mdata_dir) / 'bot.csv',
             ]
         )
 
-        assert (model.image_preds_dir() / "top.csv" / "predictions.csv").is_file()
-        assert (model.image_preds_dir() / "top.csv" / "predictions_pixel_error.csv").is_file()
-        assert (model.image_preds_dir() / "bot.csv" / "predictions.csv").is_file()
-        assert (model.image_preds_dir() / "bot.csv" / "predictions_pixel_error.csv").is_file()
+        assert (model.image_preds_dir() / 'top.csv' / 'predictions.csv').is_file()
+        assert (model.image_preds_dir() / 'top.csv' / 'predictions_pixel_error.csv').is_file()
+        assert (model.image_preds_dir() / 'bot.csv' / 'predictions.csv').is_file()
+        assert (model.image_preds_dir() / 'bot.csv' / 'predictions_pixel_error.csv').is_file()
 
     def test_predict_on_label_csv_struct_mode_missing_bbox_file(
         self, tmp_path, request, toy_data_dir
@@ -109,18 +109,18 @@ class TestPredictOnLabelCsv:
         cfg_overrides, which always sets data.bbox_file, then raised ConfigAttributeError
         before predict_on_label_csv's OmegaConf.merge was wrapped in open_dict.
         """
-        dataset_name = "test_model_mirror_mouse"
+        dataset_name = 'test_model_mirror_mouse'
         fetch_test_data_if_needed(request.path.parent, dataset_name)
         tmp_model_dir = tmp_path / dataset_name
         shutil.copytree(request.path.parent / dataset_name, tmp_model_dir)
-        assert "bbox_file" not in Model.from_dir(tmp_model_dir).cfg.data
+        assert 'bbox_file' not in Model.from_dir(tmp_model_dir).cfg.data
 
         model = Model.from_dir2(tmp_model_dir, hydra_overrides=[])
         assert OmegaConf.is_struct(model.cfg)
 
-        model.predict_on_label_csv(Path(toy_data_dir) / "CollectedData.csv")
+        model.predict_on_label_csv(Path(toy_data_dir) / 'CollectedData.csv')
 
-        assert (model.image_preds_dir() / "CollectedData.csv" / "predictions.csv").is_file()
+        assert (model.image_preds_dir() / 'CollectedData.csv' / 'predictions.csv').is_file()
 
 
 class TestPredictOnVideoFile:
@@ -131,18 +131,18 @@ class TestPredictOnVideoFile:
         """Singleview model writes prediction CSVs and optionally a labeled video."""
         model = _setup_test_model(tmp_path, request)
 
-        model.predict_on_video_file(Path(toy_data_dir) / "videos" / "test_vid.mp4")
+        model.predict_on_video_file(Path(toy_data_dir) / 'videos' / 'test_vid.mp4')
 
-        assert (model.video_preds_dir() / "test_vid.csv").is_file()
-        assert (model.video_preds_dir() / "test_vid_temporal_norm.csv").is_file()
-        assert (model.video_preds_dir() / "test_vid_pca_singleview_error.csv").is_file()
+        assert (model.video_preds_dir() / 'test_vid.csv').is_file()
+        assert (model.video_preds_dir() / 'test_vid_temporal_norm.csv').is_file()
+        assert (model.video_preds_dir() / 'test_vid_pca_singleview_error.csv').is_file()
         assert not model.labeled_videos_dir().exists()
 
         model.predict_on_video_file(
-            Path(toy_data_dir) / "videos" / "test_vid.mp4",
+            Path(toy_data_dir) / 'videos' / 'test_vid.mp4',
             generate_labeled_video=True,
         )
-        assert (model.labeled_videos_dir() / "test_vid_labeled.mp4").is_file()
+        assert (model.labeled_videos_dir() / 'test_vid_labeled.mp4').is_file()
 
     @pytest.mark.gpu
     def test_predict_on_video_file_with_multiview_model(self, tmp_path, request, toy_mdata_dir):
@@ -150,13 +150,13 @@ class TestPredictOnVideoFile:
         model = _setup_test_model(tmp_path, request, multiview=True)
 
         model.predict_on_video_file(
-            Path(toy_mdata_dir) / "videos" / "test_vid_top.mp4",
+            Path(toy_mdata_dir) / 'videos' / 'test_vid_top.mp4',
             generate_labeled_video=True,
         )
 
-        assert (model.video_preds_dir() / "test_vid_top.csv").is_file()
-        assert (model.video_preds_dir() / "test_vid_top_temporal_norm.csv").is_file()
-        assert (model.labeled_videos_dir() / "test_vid_top_labeled.mp4").is_file()
+        assert (model.video_preds_dir() / 'test_vid_top.csv').is_file()
+        assert (model.video_preds_dir() / 'test_vid_top_temporal_norm.csv').is_file()
+        assert (model.labeled_videos_dir() / 'test_vid_top_labeled.mp4').is_file()
 
     def test_predict_on_video_file_bbox_file_forwarded(self, tmp_path):
         """bbox_file is forwarded to predict_video when provided."""
@@ -210,18 +210,18 @@ class TestPredictOnVideoFile:
 
         model.predict_on_video_file_multiview(
             [
-                Path(toy_mdata_dir) / "videos" / "test_vid_top.mp4",
-                Path(toy_mdata_dir) / "videos" / "test_vid_bot.mp4",
+                Path(toy_mdata_dir) / 'videos' / 'test_vid_top.mp4',
+                Path(toy_mdata_dir) / 'videos' / 'test_vid_bot.mp4',
             ],
             generate_labeled_video=True,
         )
 
-        assert (model.video_preds_dir() / "test_vid_top.csv").is_file()
-        assert (model.video_preds_dir() / "test_vid_top.csv").is_file()
-        assert (model.video_preds_dir() / "test_vid_top_temporal_norm.csv").is_file()
-        assert (model.video_preds_dir() / "test_vid_bot_temporal_norm.csv").is_file()
-        assert (model.labeled_videos_dir() / "test_vid_top_labeled.mp4").is_file()
-        assert (model.labeled_videos_dir() / "test_vid_bot_labeled.mp4").is_file()
+        assert (model.video_preds_dir() / 'test_vid_top.csv').is_file()
+        assert (model.video_preds_dir() / 'test_vid_top.csv').is_file()
+        assert (model.video_preds_dir() / 'test_vid_top_temporal_norm.csv').is_file()
+        assert (model.video_preds_dir() / 'test_vid_bot_temporal_norm.csv').is_file()
+        assert (model.labeled_videos_dir() / 'test_vid_top_labeled.mp4').is_file()
+        assert (model.labeled_videos_dir() / 'test_vid_bot_labeled.mp4').is_file()
 
     def test_predict_on_video_file_multiview_bbox_files_in_view_order(self, tmp_path):
         """bbox files stay paired with their videos when the videos are given out of order."""
@@ -334,11 +334,11 @@ class TestPredictFrame:
         frame = np.random.randint(0, 255, (256, 256, 3), dtype=np.uint8)
         result = model.predict_frame(frame)
 
-        assert "keypoints" in result
-        assert "confidence" in result
+        assert 'keypoints' in result
+        assert 'confidence' in result
 
-        kp = result["keypoints"]
-        conf = result["confidence"]
+        kp = result['keypoints']
+        conf = result['confidence']
 
         assert kp.dtype == np.float32
         assert conf.dtype == np.float32
@@ -360,20 +360,20 @@ class TestPredictFrame:
         pass still runs normally) to confirm the context manager is engaged with
         the correct dtype -- not just that the fp16 code path runs without error.
         """
-        model = _setup_test_model(tmp_path, request, precision="fp16")
+        model = _setup_test_model(tmp_path, request, precision='fp16')
 
         frame = np.random.randint(0, 255, (256, 256, 3), dtype=np.uint8)
-        with patch("torch.autocast", wraps=torch.autocast) as mock_autocast:
+        with patch('torch.autocast', wraps=torch.autocast) as mock_autocast:
             result = model.predict_frame(frame)
 
         mock_autocast.assert_called_once()
-        assert mock_autocast.call_args.kwargs["dtype"] == torch.float16
+        assert mock_autocast.call_args.kwargs['dtype'] == torch.float16
 
-        assert "keypoints" in result
-        assert "confidence" in result
-        assert result["keypoints"].dtype == np.float32
-        assert result["confidence"].dtype == np.float32
-        assert result["keypoints"].shape[0] > 0
+        assert 'keypoints' in result
+        assert 'confidence' in result
+        assert result['keypoints'].dtype == np.float32
+        assert result['confidence'].dtype == np.float32
+        assert result['keypoints'].shape[0] > 0
 
     @pytest.mark.gpu
     def test_predict_frame_fp32_precision_skips_autocast(self, tmp_path, request):
@@ -381,7 +381,7 @@ class TestPredictFrame:
         model = _setup_test_model(tmp_path, request)  # default precision="fp32"
 
         frame = np.random.randint(0, 255, (256, 256, 3), dtype=np.uint8)
-        with patch("torch.autocast", wraps=torch.autocast) as mock_autocast:
+        with patch('torch.autocast', wraps=torch.autocast) as mock_autocast:
             model.predict_frame(frame)
 
         mock_autocast.assert_not_called()
@@ -395,8 +395,8 @@ class TestPredictFrame:
         bbox = (100, 50, 200, 150)  # (x, y, w, h)
         result = model.predict_frame(frame, bbox=bbox)
 
-        kp = result["keypoints"]
-        conf = result["confidence"]
+        kp = result['keypoints']
+        conf = result['confidence']
 
         assert kp.dtype == np.float32
         assert conf.dtype == np.float32
@@ -420,8 +420,8 @@ class TestPredictFrame:
         bbox = (500, 100, 200, 150)
         result = model.predict_frame(frame, bbox=bbox)
 
-        kp = result["keypoints"]
-        conf = result["confidence"]
+        kp = result['keypoints']
+        conf = result['confidence']
 
         assert kp.dtype == np.float32
         assert conf.dtype == np.float32
@@ -510,32 +510,32 @@ class TestModelErrors:
             with pytest.raises(RuntimeError, match='model failed to load'):
                 model.predict_frame(np.zeros((256, 256, 3), dtype=np.uint8))
 
-        # Wrong dtype (float32 instead of uint8)
+        # wrong dtype (float32 instead of uint8)
         float_frame = np.random.rand(256, 256, 3).astype(np.float32)
         with pytest.raises(ValueError, match='must be uint8'):
             model.predict_frame(float_frame)
 
-        # Wrong shape (grayscale -- missing channel dim)
+        # wrong shape (grayscale -- missing channel dim)
         gray_frame = np.random.randint(0, 255, (256, 256), dtype=np.uint8)
         with pytest.raises(ValueError, match=r'must be \(H, W, 3\)'):
             model.predict_frame(gray_frame)
 
-        # Wrong shape (RGBA -- 4 channels)
+        # wrong shape (RGBA -- 4 channels)
         rgba_frame = np.random.randint(0, 255, (256, 256, 4), dtype=np.uint8)
         with pytest.raises(ValueError, match=r'must be \(H, W, 3\)'):
             model.predict_frame(rgba_frame)
 
         frame = np.random.randint(0, 255, (256, 256, 3), dtype=np.uint8)
 
-        # Negative bbox origin
+        # negative bbox origin
         with pytest.raises(ValueError, match='non-negative'):
             model.predict_frame(frame, bbox=(-10, 0, 50, 50))
 
-        # Zero-width bbox
+        # zero-width bbox
         with pytest.raises(ValueError, match='must be positive'):
             model.predict_frame(frame, bbox=(10, 10, 0, 50))
 
-        # Bbox completely off-frame (empty crop)
+        # bbox completely off-frame (empty crop)
         with pytest.raises(ValueError, match='empty crop'):
             model.predict_frame(frame, bbox=(1000, 1000, 50, 50))
 

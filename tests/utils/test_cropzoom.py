@@ -128,7 +128,7 @@ class TestComputeBboxDfConfidence:
     def test_nan_anchor_is_ignored_at_default_threshold(self, pred_df):
         """A NaN anchor is dropped even with no threshold, rather than giving a garbage box."""
         bbox_df = _compute_bbox_df(pred_df, [], crop_ratio=1.0)
-        # frame 1 uses a and b only: span 10, centre 5
+        # frame 1 uses a and b only: span 10, center 5
         assert bbox_df.loc['f1'].tolist() == [0, 0, 10, 10]
         assert bbox_df.dtypes.eq(np.int64).all()
 
@@ -291,16 +291,16 @@ def compare_directories(dir1: Path, dir2: Path) -> int | dict:
     """
     num_matches = 0
     empty_results = {
-        "mismatch": [],
-        "errors": [],
-        "left_only": [],
-        "right_only": [],
+        'mismatch': [],
+        'errors': [],
+        'left_only': [],
+        'right_only': [],
     }
     results = copy.deepcopy(empty_results)
 
     dircmp_result = filecmp.dircmp(dir1, dir2)
 
-    # Compare common files
+    # compare common files
     for common_file in dircmp_result.common_files:
         # fails on mp4s because metadata is different, no quick fix
         if common_file.find('.mp4') > -1:
@@ -316,23 +316,23 @@ def compare_directories(dir1: Path, dir2: Path) -> int | dict:
         if match:
             num_matches += 1
         else:
-            results["mismatch"].append(common_file)
+            results['mismatch'].append(common_file)
 
-    # Recursively compare subdirectories
+    # recursively compare subdirectories
     for sub_dir in dircmp_result.common_dirs:
         sub_results = compare_directories(dir1 / sub_dir, dir2 / sub_dir)
         if isinstance(sub_results, int):
             num_matches += sub_results
         else:
-            results["mismatch"].extend(sub_results["mismatch"])
-            results["errors"].extend(sub_results["errors"])
-            results["left_only"].extend(sub_results["left_only"])
-            results["right_only"].extend(sub_results["right_only"])
+            results['mismatch'].extend(sub_results['mismatch'])
+            results['errors'].extend(sub_results['errors'])
+            results['left_only'].extend(sub_results['left_only'])
+            results['right_only'].extend(sub_results['right_only'])
 
-    # Add files unique to each directory and any errors
-    results["errors"].extend(dircmp_result.common_funny)
-    results["left_only"].extend(dircmp_result.left_only)
-    results["right_only"].extend(dircmp_result.right_only)
+    # add files unique to each directory and any errors
+    results['errors'].extend(dircmp_result.common_funny)
+    results['left_only'].extend(dircmp_result.left_only)
+    results['right_only'].extend(dircmp_result.right_only)
 
     if results == empty_results:
         return num_matches

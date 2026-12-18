@@ -25,7 +25,7 @@ from omegaconf import DictConfig, OmegaConf
 from PIL import Image
 
 from lightning_pose.io.labels import parse_label_csv
-from lightning_pose.io.video import has_videos as _has_videos
+from lightning_pose.io.videos import has_videos as _has_videos
 from lightning_pose.utils.device import missing_semi_supervised_requirement
 
 logger = logging.getLogger(__name__)
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 # look like a multi-view one
 _IGNORED_CSV_SUFFIXES = ('_full', '_new', '_test')
 
-# App-managed project config (see docs/source/directory_structure_reference/
+# app-managed project config (see docs/source/directory_structure_reference/
 # project_yaml_file_format.rst), stored at `DATA_DIR/project.yaml`. When present, its
 # `view_names` key is the source of truth for single- vs multi-view -- see
 # `_read_project_yaml_view_names`.

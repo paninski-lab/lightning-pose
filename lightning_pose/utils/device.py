@@ -12,9 +12,9 @@ logger = logging.getLogger(__name__)
 
 # to ignore imports for sphinx-autoapidoc
 __all__ = [
-    "get_accelerator",
-    "missing_semi_supervised_requirement",
-    "require_cuda_for_semi_supervised",
+    'get_accelerator',
+    'missing_semi_supervised_requirement',
+    'require_cuda_for_semi_supervised',
 ]
 
 
@@ -30,9 +30,9 @@ def get_accelerator() -> str:
         ``"gpu"`` if a CUDA device is available, else ``"cpu"``.
     """
     if torch.cuda.is_available():
-        return "gpu"
-    logger.info("no CUDA device found, using CPU accelerator")
-    return "cpu"
+        return 'gpu'
+    logger.info('no CUDA device found, using CPU accelerator')
+    return 'cpu'
 
 
 def _probe_dali() -> ImportError | None:
@@ -44,7 +44,7 @@ def _probe_dali() -> ImportError | None:
     return None
 
 
-def missing_semi_supervised_requirement() -> Literal["cuda", "dali"] | None:
+def missing_semi_supervised_requirement() -> Literal['cuda', 'dali'] | None:
     """Return what this machine lacks for semi-supervised training, or None if nothing.
 
     Returns:
@@ -52,9 +52,9 @@ def missing_semi_supervised_requirement() -> Literal["cuda", "dali"] | None:
         ``nvidia.dali`` package isn't importable (e.g. native Windows), else None.
     """
     if not torch.cuda.is_available():
-        return "cuda"
+        return 'cuda'
     if _probe_dali() is not None:
-        return "dali"
+        return 'dali'
     return None
 
 
@@ -89,16 +89,16 @@ def require_cuda_for_semi_supervised(losses_to_use: ListConfig | list | None) ->
     losses = list(losses_to_use) if losses_to_use is not None else []
 
     missing = missing_semi_supervised_requirement()
-    if missing == "cuda":
+    if missing == 'cuda':
         raise RuntimeError(
-            f"semi-supervised training requires an NVIDIA GPU with CUDA -- "
-            f"model.losses_to_use={losses} need DALI to stream unlabeled video frames, and "
-            "no CUDA device was detected on this machine. Either train a supervised-only "
-            "model by removing these from model.losses_to_use, or run this on a Linux "
-            "machine with an NVIDIA GPU."
+            f'semi-supervised training requires an NVIDIA GPU with CUDA -- '
+            f'model.losses_to_use={losses} need DALI to stream unlabeled video frames, and '
+            'no CUDA device was detected on this machine. Either train a supervised-only '
+            'model by removing these from model.losses_to_use, or run this on a Linux '
+            'machine with an NVIDIA GPU.'
         )
 
-    if missing == "dali":
+    if missing == 'dali':
         raise RuntimeError(
             f"semi-supervised training requires the nvidia-dali package -- "
             f"model.losses_to_use={losses} need DALI to stream unlabeled video frames, and "

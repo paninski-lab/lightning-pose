@@ -147,19 +147,19 @@ class TestGenerateHeatmaps:
     def test_keep_gradients(self):
         """Test that gradients flow through keypoints when keep_gradients=True."""
 
-        # Create mock data
+        # create mock data
         im_height = 256
         im_width = 256
         output_height = 64
         output_width = 64
 
-        # Create keypoints that require gradients
+        # create keypoints that require gradients
         keypts_with_grad = torch.tensor([
             [[32.0, 64.0], [128.0, 96.0], [200.0, 150.0], [100.0, 200.0]],  # batch 1
             [[64.0, 32.0], [160.0, 120.0], [180.0, 180.0], [120.0, 220.0]]  # batch 2
         ], dtype=torch.float32, requires_grad=True)
 
-        # Generate heatmaps with gradients enabled
+        # generate heatmaps with gradients enabled
         heatmap_torch = generate_heatmaps(
             keypts_with_grad,
             height=im_height,
@@ -168,16 +168,16 @@ class TestGenerateHeatmaps:
             keep_gradients=True,
         )
 
-        # Compute a simple loss and backpropagate
+        # compute a simple loss and backpropagate
         loss = torch.sum(heatmap_torch)
         loss.backward()
 
-        # Check that gradients exist and are finite
+        # check that gradients exist and are finite
         assert keypts_with_grad.grad is not None, 'No gradients computed for keypoints'
         assert torch.isfinite(keypts_with_grad.grad).all(), 'Gradients contain NaN or inf values'
         assert not torch.all(keypts_with_grad.grad == 0), 'All gradients are zero'
 
-        # Test the opposite: gradients should NOT flow when keep_gradients=False
+        # test the opposite: gradients should NOT flow when keep_gradients=False
         keypts_no_grad = torch.tensor([
             [[32.0, 64.0], [128.0, 96.0], [200.0, 150.0], [100.0, 200.0]],  # batch 1
             [[64.0, 32.0], [160.0, 120.0], [180.0, 180.0], [120.0, 220.0]]  # batch 2
@@ -191,12 +191,12 @@ class TestGenerateHeatmaps:
             keep_gradients=False,
         )
 
-        # Check that the heatmap doesn't require gradients (computation graph is detached)
+        # check that the heatmap doesn't require gradients (computation graph is detached)
         assert not heatmap_no_grad.requires_grad, \
             'Heatmap should not require gradients when keep_gradients=False'
 
-        # Since heatmap_no_grad doesn't require gradients, we can't call backward on it
-        # Instead, verify that the original keypoints have no gradients after this operation
+        # since heatmap_no_grad doesn't require gradients, we can't call backward on it
+        # instead, verify that the original keypoints have no gradients after this operation
         # (they shouldn't since the computation was detached)
         assert keypts_no_grad.grad is None, 'Original keypoints should have no gradients yet'
 
@@ -382,7 +382,7 @@ class TestGenerateHeatmaps:
         H, W = 32, 32
         uniform_heatmap = torch.ones(H, W) / (H * W)
 
-        # Case 1: NaN coordinates with vis=1
+        # case 1: NaN coordinates with vis=1
         keypoints_nan = torch.tensor([[[float('nan'), float('nan')]]])
         vis = torch.tensor([[1]])
         result_nan = generate_heatmaps(
@@ -390,7 +390,7 @@ class TestGenerateHeatmaps:
         )
         assert torch.allclose(result_nan[0, 0], uniform_heatmap)
 
-        # Case 2: valid coordinates with vis=1 — coords are ignored, still uniform
+        # case 2: valid coordinates with vis=1 — coords are ignored, still uniform
         keypoints_valid = torch.tensor([[[64.0, 64.0]]])
         result_valid = generate_heatmaps(
             keypoints_valid, height=128, width=128, output_shape=(H, W), visibility=vis,
@@ -403,7 +403,7 @@ class TestGenerateHeatmaps:
         H, W = 32, 32
         zero_heatmap = torch.zeros(H, W)
 
-        # Case 1: NaN coordinates with vis=0
+        # case 1: NaN coordinates with vis=0
         keypoints_nan = torch.tensor([[[float('nan'), float('nan')]]])
         vis = torch.tensor([[0]])
         result_nan = generate_heatmaps(
@@ -411,7 +411,7 @@ class TestGenerateHeatmaps:
         )
         assert torch.allclose(result_nan[0, 0], zero_heatmap)
 
-        # Case 2: valid coordinates with vis=0 — coords are ignored, still zeros
+        # case 2: valid coordinates with vis=0 — coords are ignored, still zeros
         keypoints_valid = torch.tensor([[[64.0, 64.0]]])
         result_valid = generate_heatmaps(
             keypoints_valid, height=128, width=128, output_shape=(H, W), visibility=vis,

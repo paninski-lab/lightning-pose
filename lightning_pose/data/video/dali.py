@@ -87,10 +87,10 @@ def video_pipe(
     initial_fill: int = 16,
     normalization_mean: list[float] = _IMAGENET_MEAN,
     normalization_std: list[float] = _IMAGENET_STD,
-    name: str = "reader",
+    name: str = 'reader',
     step: int = 1,
     pad_last_batch: bool = False,
-    imgaug: str = "default",
+    imgaug: str = 'default',
     skip_vfr_check: bool = True,
     reader_seed: int = 123456,
     # arguments consumed by decorator:
@@ -143,7 +143,7 @@ def video_pipe(
     orig_size_list = []
     for f, filename_list in enumerate(filenames_2d):
         video = fn.readers.video(
-            device="gpu",
+            device='gpu',
             filenames=filename_list,
             random_shuffle=random_shuffle,
             sequence_length=sequence_length,
@@ -151,9 +151,9 @@ def video_pipe(
             pad_sequences=pad_sequences,
             initial_fill=initial_fill,
             normalized=False,
-            name=f"{name}_{f}",
+            name=f'{name}_{f}',
             dtype=types.DALIDataType.FLOAT,
-            pad_last_batch=pad_last_batch,  # Important for context loaders
+            pad_last_batch=pad_last_batch,  # important for context loaders
             file_list_include_preceding_frame=True,  # to get rid of dali warnings
             skip_vfr_check=skip_vfr_check,
             # explicit, identical seed across views keeps multiview readers synchronized;
@@ -163,7 +163,7 @@ def video_pipe(
         orig_size = video.shape(device='gpu')  # type: ignore[union-attr]
         if resize_dims:
             video = fn.resize(video, size=resize_dims)  # type: ignore[arg-type]
-        if imgaug == "dlc" or imgaug == "dlc-top-down":
+        if imgaug == 'dlc' or imgaug == 'dlc-top-down':
             assert resize_dims is not None
             size = (resize_dims[0] / 2, resize_dims[1] / 2)
             center = size  # / 2
@@ -196,7 +196,7 @@ def video_pipe(
         # permute dimensions and normalize to imagenet statistics
         frames = fn.crop_mirror_normalize(
             video,
-            output_layout="FCHW",
+            output_layout='FCHW',
             mean=normalization_mean,
             std=normalization_std,
         )
@@ -236,7 +236,7 @@ class LitDaliWrapper(DALIGenericIterator):
     def __init__(
         self,
         *args: Any,
-        eval_mode: Literal["train", "predict"],
+        eval_mode: Literal['train', 'predict'],
         num_iters: int = 1,
         do_context: bool = False,
         bbox_df: pd.DataFrame | list[pd.DataFrame] | None = None,
@@ -371,12 +371,12 @@ class PrepareDALI:
 
     def __init__(
         self,
-        train_stage: Literal["predict", "train"],
-        model_type: Literal["base", "context"],
+        train_stage: Literal['predict', 'train'],
+        model_type: Literal['base', 'context'],
         filenames: list[str] | list[list[str]],
         resize_dims: list[int] | None,
         dali_config: dict | DictConfig | ListConfig | None = None,
-        imgaug: str | None = "default",
+        imgaug: str | None = 'default',
         num_threads: int = 1,
         bbox_df: pd.DataFrame | list[pd.DataFrame] | None = None,
     ) -> None:
@@ -434,18 +434,18 @@ class PrepareDALI:
         # frame counts of view 0, per session; reused below for `self.frame_count`
         view0_frame_counts = list(map(count_frames, filenames_2d[0]))
 
-        # For multiview, the per-view DALI readers share a seed so they shuffle to the same
+        # for multiview, the per-view DALI readers share a seed so they shuffle to the same
         # sequence index. That only keeps the views frame-synchronized if every session has the
         # same number of frames across all views (and the same number of sessions per view).
-        # Otherwise the readers silently drift apart, so fail loudly here instead.
+        # otherwise the readers silently drift apart, so fail loudly here instead.
         if self.multiview:
             num_sessions = len(filenames_2d[0])
             for view_idx, view_list in enumerate(filenames_2d):
                 if len(view_list) != num_sessions:
                     raise ValueError(
-                        f"View {view_idx} has {len(view_list)} video(s) but view 0 has "
-                        f"{num_sessions}; all views must have the same number of sessions for "
-                        "synchronized multiview loading."
+                        f'View {view_idx} has {len(view_list)} video(s) but view 0 has '
+                        f'{num_sessions}; all views must have the same number of sessions for '
+                        'synchronized multiview loading.'
                     )
             for session_idx in range(num_sessions):
                 counts = [view0_frame_counts[session_idx]] + [
@@ -453,14 +453,14 @@ class PrepareDALI:
                     for view_idx in range(1, len(filenames_2d))
                 ]
                 if len(set(counts)) != 1:
-                    details = ", ".join(
-                        f"{filenames_2d[view_idx][session_idx]}={counts[view_idx]}"
+                    details = ', '.join(
+                        f'{filenames_2d[view_idx][session_idx]}={counts[view_idx]}'
                         for view_idx in range(len(filenames_2d))
                     )
                     raise ValueError(
-                        "Mismatched frame counts across views for the same session; multiview "
-                        "video readers would desynchronize. Frame counts: "
-                        f"{details}"
+                        'Mismatched frame counts across views for the same session; multiview '
+                        'video readers would desynchronize. Frame counts: '
+                        f'{details}'
                     )
 
         self.train_stage = train_stage
@@ -485,34 +485,34 @@ class PrepareDALI:
         # "how many times should we enumerate the data loader?"
         # sum across vids
         pipe_dict = self._pipe_dict[self.train_stage][self.model_type]
-        if self.model_type == "base":
-            return int(np.ceil(self.frame_count / (pipe_dict["sequence_length"])))
-        elif self.model_type == "context":
-            if pipe_dict["step"] == 1:  # 0-5, 1-6, 2-7, 3-8, 4-9 ...
-                return int(np.ceil(self.frame_count / (pipe_dict["batch_size"])))
-            elif pipe_dict["step"] == pipe_dict["sequence_length"]:
+        if self.model_type == 'base':
+            return int(np.ceil(self.frame_count / (pipe_dict['sequence_length'])))
+        elif self.model_type == 'context':
+            if pipe_dict['step'] == 1:  # 0-5, 1-6, 2-7, 3-8, 4-9 ...
+                return int(np.ceil(self.frame_count / (pipe_dict['batch_size'])))
+            elif pipe_dict['step'] == pipe_dict['sequence_length']:
                 # taking the floor because during training we don't care about missing the last
                 # non-full batch. we prefer having fewer batches but valid.
                 return int(
                     np.floor(
-                        self.frame_count / (pipe_dict["batch_size"] * pipe_dict["sequence_length"])
+                        self.frame_count / (pipe_dict['batch_size'] * pipe_dict['sequence_length'])
                     )
                 )
-            elif (pipe_dict["batch_size"] == 1) and (
-                pipe_dict["step"] == (pipe_dict["sequence_length"] - 4)
+            elif (pipe_dict['batch_size'] == 1) and (
+                pipe_dict['step'] == (pipe_dict['sequence_length'] - 4)
             ):
                 # the case of prediction with a single sequence at a time and internal model
                 # reshapes
-                if pipe_dict["step"] <= 0:
+                if pipe_dict['step'] <= 0:
                     raise ValueError(
-                        "step cannot be 0, please modify "
-                        "cfg.dali.context.predict.sequence_length to be > 4"
+                        'step cannot be 0, please modify '
+                        'cfg.dali.context.predict.sequence_length to be > 4'
                     )
                 # remove the first sequence
-                data_except_first_batch = self.frame_count - pipe_dict["sequence_length"]
+                data_except_first_batch = self.frame_count - pipe_dict['sequence_length']
                 # calculate how many "step"s are needed to get at least to the end
                 # count back the first sequence
-                num_iters = int(np.ceil(data_except_first_batch / pipe_dict["step"])) + 1
+                num_iters = int(np.ceil(data_except_first_batch / pipe_dict['step'])) + 1
                 return num_iters
             else:
                 raise NotImplementedError
@@ -535,90 +535,90 @@ class PrepareDALI:
         ``resize_dims`` stored on the wrapper.
         """
         assert self.dali_config is not None
-        # When running with multiple GPUs, the LOCAL_RANK variable correctly
+        # when running with multiple GPUs, the LOCAL_RANK variable correctly
         # contains the DDP Local Rank, which is also the cuda device index.
-        device_id = int(os.environ.get("LOCAL_RANK", "0"))
+        device_id = int(os.environ.get('LOCAL_RANK', '0'))
 
         dict_args = {
-            "predict": {"context": {}, "base": {}},
-            "train": {"context": {}, "base": {}},
+            'predict': {'context': {}, 'base': {}},
+            'train': {'context': {}, 'base': {}},
         }
-        gen_cfg = self.dali_config.get("general", {"seed": 123456})  # type: ignore[arg-type]
-        # Multi-GPU strategy is to have each GPU randomize differently. The same value seeds every
+        gen_cfg = self.dali_config.get('general', {'seed': 123456})  # type: ignore[arg-type]
+        # multi-GPU strategy is to have each GPU randomize differently. The same value seeds every
         # per-view reader (`reader_seed`) so that multiview readers shuffle identically and stay
         # frame-synchronized within a pipeline.
-        pipeline_seed = gen_cfg["seed"] + device_id
+        pipeline_seed = gen_cfg['seed'] + device_id
 
         # base (vanilla single-frame model), train pipe args
-        base_train_cfg = self.dali_config["base"]["train"]  # type: ignore[arg-type]
-        dict_args["train"]["base"] = {
-            "filenames": filenames,
-            "resize_dims": self.resize_dims,
-            "sequence_length": base_train_cfg["sequence_length"],
-            "step": base_train_cfg["sequence_length"],
-            "batch_size": 1,
-            "seed": pipeline_seed,
-            "reader_seed": pipeline_seed,
-            "num_threads": self.num_threads,
-            "device_id": device_id,
-            "random_shuffle": True,
-            "imgaug": imgaug,
+        base_train_cfg = self.dali_config['base']['train']  # type: ignore[arg-type]
+        dict_args['train']['base'] = {
+            'filenames': filenames,
+            'resize_dims': self.resize_dims,
+            'sequence_length': base_train_cfg['sequence_length'],
+            'step': base_train_cfg['sequence_length'],
+            'batch_size': 1,
+            'seed': pipeline_seed,
+            'reader_seed': pipeline_seed,
+            'num_threads': self.num_threads,
+            'device_id': device_id,
+            'random_shuffle': True,
+            'imgaug': imgaug,
         }
 
         # base (vanilla single-frame model), predict pipe args
-        base_pred_cfg = self.dali_config["base"]["predict"]  # type: ignore[arg-type]
-        dict_args["predict"]["base"] = {
-            "filenames": filenames,
-            "resize_dims": self.resize_dims,
-            "sequence_length": base_pred_cfg["sequence_length"],
-            "step": base_pred_cfg["sequence_length"],
-            "batch_size": 1,
-            "seed": pipeline_seed,
-            "reader_seed": pipeline_seed,
-            "num_threads": self.num_threads,
-            "device_id": device_id,
-            "random_shuffle": False,
-            "name": "reader",
-            "pad_sequences": True,
-            "imgaug": "default",  # no imgaug when predicting
+        base_pred_cfg = self.dali_config['base']['predict']  # type: ignore[arg-type]
+        dict_args['predict']['base'] = {
+            'filenames': filenames,
+            'resize_dims': self.resize_dims,
+            'sequence_length': base_pred_cfg['sequence_length'],
+            'step': base_pred_cfg['sequence_length'],
+            'batch_size': 1,
+            'seed': pipeline_seed,
+            'reader_seed': pipeline_seed,
+            'num_threads': self.num_threads,
+            'device_id': device_id,
+            'random_shuffle': False,
+            'name': 'reader',
+            'pad_sequences': True,
+            'imgaug': 'default',  # no imgaug when predicting
         }
 
         # context (five-frame) model, predict pipe args
-        context_pred_cfg = self.dali_config["context"]["predict"]  # type: ignore[index]
-        dict_args["predict"]["context"] = {
-            "filenames": filenames,
-            "resize_dims": self.resize_dims,
-            "sequence_length": context_pred_cfg["sequence_length"],
-            "step": context_pred_cfg["sequence_length"] - 4,
-            "batch_size": 1,
-            "num_threads": self.num_threads,
-            "device_id": device_id,
-            "random_shuffle": False,
-            "name": "reader",
-            "seed": pipeline_seed,
-            "reader_seed": pipeline_seed,
-            "pad_sequences": True,
+        context_pred_cfg = self.dali_config['context']['predict']  # type: ignore[index]
+        dict_args['predict']['context'] = {
+            'filenames': filenames,
+            'resize_dims': self.resize_dims,
+            'sequence_length': context_pred_cfg['sequence_length'],
+            'step': context_pred_cfg['sequence_length'] - 4,
+            'batch_size': 1,
+            'num_threads': self.num_threads,
+            'device_id': device_id,
+            'random_shuffle': False,
+            'name': 'reader',
+            'seed': pipeline_seed,
+            'reader_seed': pipeline_seed,
+            'pad_sequences': True,
             # "pad_last_batch": True,
-            "imgaug": "default",  # no imgaug when predicting
+            'imgaug': 'default',  # no imgaug when predicting
         }
 
         # context (five-frame) model, train pipe args
         # grab a single sequence of frames, will resize into 5-frame chunks at the
         # representation level inside BaseFeatureExtractor
         # note: reusing the batch size argument
-        context_train_cfg = self.dali_config["context"]["train"]  # type: ignore[index]
-        dict_args["train"]["context"] = {
-            "filenames": filenames,
-            "resize_dims": self.resize_dims,
-            "sequence_length": context_train_cfg["batch_size"],
-            "step": context_train_cfg["batch_size"],
-            "batch_size": 1,
-            "seed": pipeline_seed,
-            "reader_seed": pipeline_seed,
-            "num_threads": self.num_threads,
-            "device_id": device_id,
-            "random_shuffle": True,
-            "imgaug": imgaug,
+        context_train_cfg = self.dali_config['context']['train']  # type: ignore[index]
+        dict_args['train']['context'] = {
+            'filenames': filenames,
+            'resize_dims': self.resize_dims,
+            'sequence_length': context_train_cfg['batch_size'],
+            'step': context_train_cfg['batch_size'],
+            'batch_size': 1,
+            'seed': pipeline_seed,
+            'reader_seed': pipeline_seed,
+            'num_threads': self.num_threads,
+            'device_id': device_id,
+            'random_shuffle': True,
+            'imgaug': imgaug,
         }
         # our floor above should prevent us from getting to the very final batch.
 
@@ -662,59 +662,59 @@ class PrepareDALI:
           the end of the video rather than cycling back to the start.
         """
         dict_args = {
-            "predict": {"context": {}, "base": {}},
-            "train": {"context": {}, "base": {}},
+            'predict': {'context': {}, 'base': {}},
+            'train': {'context': {}, 'base': {}},
         }
 
         if self.multiview:
             # video pipeline returns a big tuple: frame, transforms, and frame size for each view
             output_map = \
-                [f"frames_{i}" for i in range(len(self.filenames))] \
-                + [f"transforms_{i}" for i in range(len(self.filenames))] \
-                + [f"frame_size_{i}" for i in range(len(self.filenames))]
+                [f'frames_{i}' for i in range(len(self.filenames))] \
+                + [f'transforms_{i}' for i in range(len(self.filenames))] \
+                + [f'frame_size_{i}' for i in range(len(self.filenames))]
         else:
-            output_map = ["frames", "transforms", "frame_size"]
+            output_map = ['frames', 'transforms', 'frame_size']
 
         # base models (single-frame)
-        dict_args["train"]["base"] = {
-            "num_iters": self.num_iters,
-            "eval_mode": "train",
-            "do_context": False,
-            "output_map": output_map,
-            "last_batch_policy": LastBatchPolicy.PARTIAL,
-            "auto_reset": True,
+        dict_args['train']['base'] = {
+            'num_iters': self.num_iters,
+            'eval_mode': 'train',
+            'do_context': False,
+            'output_map': output_map,
+            'last_batch_policy': LastBatchPolicy.PARTIAL,
+            'auto_reset': True,
         }
-        dict_args["predict"]["base"] = {
-            "num_iters": self.num_iters,
-            "eval_mode": "predict",
-            "do_context": False,
-            "output_map": output_map,
-            "last_batch_policy": LastBatchPolicy.FILL,
-            "last_batch_padded": False,
-            "auto_reset": False,
+        dict_args['predict']['base'] = {
+            'num_iters': self.num_iters,
+            'eval_mode': 'predict',
+            'do_context': False,
+            'output_map': output_map,
+            'last_batch_policy': LastBatchPolicy.FILL,
+            'last_batch_padded': False,
+            'auto_reset': False,
             # if we have multiple readers, if we select only 1 here there's an error
-            "reader_name": "reader_0" if not self.multiview else None,
+            'reader_name': 'reader_0' if not self.multiview else None,
         }
 
         # 5-frame context models
-        dict_args["train"]["context"] = {
-            "num_iters": self.num_iters,
-            "eval_mode": "train",
-            "do_context": True,
-            "output_map": output_map,
-            "last_batch_policy": LastBatchPolicy.PARTIAL,
-            "auto_reset": True,
+        dict_args['train']['context'] = {
+            'num_iters': self.num_iters,
+            'eval_mode': 'train',
+            'do_context': True,
+            'output_map': output_map,
+            'last_batch_policy': LastBatchPolicy.PARTIAL,
+            'auto_reset': True,
         }  # taken from datamodules.py. only difference is that we need to do context
-        dict_args["predict"]["context"] = {
-            "num_iters": self.num_iters,
-            "eval_mode": "predict",
-            "do_context": True,
-            "output_map": output_map,
-            "last_batch_policy": LastBatchPolicy.FILL,  # LastBatchPolicy.PARTIAL,
-            "last_batch_padded": False,
-            "auto_reset": False,
+        dict_args['predict']['context'] = {
+            'num_iters': self.num_iters,
+            'eval_mode': 'predict',
+            'do_context': True,
+            'output_map': output_map,
+            'last_batch_policy': LastBatchPolicy.FILL,  # LastBatchPolicy.PARTIAL,
+            'last_batch_padded': False,
+            'auto_reset': False,
             # if we have multiple readers, if we select only 1 here there's an error
-            "reader_name": "reader_0" if not self.multiview else None,
+            'reader_name': 'reader_0' if not self.multiview else None,
         }
 
         return dict_args

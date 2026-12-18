@@ -13,7 +13,7 @@ from lightning_pose.models.heads.heatmap import (
 
 class TestMakeUpsamplingLayers:
 
-    @pytest.mark.parametrize("n_layers", [1, 2, 3])
+    @pytest.mark.parametrize('n_layers', [1, 2, 3])
     def test_basic_parameters(self, n_layers):
         """Test with different numbers of layers."""
         model = make_upsampling_layers(
@@ -73,8 +73,8 @@ class TestMakeUpsamplingLayers:
         output = model(x)
 
         # PixelShuffle reduces channels by 4 and doubles spatial dims
-        # Then each ConvTranspose2d doubles spatial dims
-        # Total upsampling: 2 * 2^3 = 16x
+        # then each ConvTranspose2d doubles spatial dims
+        # total upsampling: 2 * 2^3 = 16x
         expected_h = h * 2 * (2 ** 3)  # 128
         expected_w = w * 2 * (2 ** 3)  # 128
 
@@ -123,7 +123,7 @@ class TestUpsample:
 
 class TestRunSubpixelMaxima:
 
-    @pytest.mark.parametrize("downsample_factor", [1, 2])
+    @pytest.mark.parametrize('downsample_factor', [1, 2])
     def test_interior_points(self, downsample_factor):
 
         # test with multiple peaks to verify consistent scaling
@@ -155,7 +155,7 @@ class TestRunSubpixelMaxima:
         )
         assert confidences[0, 1] == torch.tensor(1.0)
 
-    @pytest.mark.parametrize("downsample_factor", [1, 2])
+    @pytest.mark.parametrize('downsample_factor', [1, 2])
     def test_boundary_points(self, downsample_factor):
 
         # test with multiple peaks to verify consistent scaling
@@ -225,7 +225,7 @@ class TestHeatmapHead:
     def basic_head(self):
         """Create a basic HeatmapHead instance for testing."""
         return HeatmapHead(
-            backbone_arch="resnet50",
+            backbone_arch='resnet50',
             in_channels=256,
             out_channels=17,
             deconv_out_channels=32,
@@ -235,7 +235,7 @@ class TestHeatmapHead:
 
     def test_initialization(self, basic_head):
         """Test that HeatmapHead initializes with correct attributes."""
-        assert basic_head.backbone_arch == "resnet50"
+        assert basic_head.backbone_arch == 'resnet50'
         assert basic_head.in_channels == 256
         assert basic_head.out_channels == 17
         assert basic_head.deconv_out_channels == 32
@@ -275,7 +275,7 @@ class TestHeatmapHead:
     def test_forward_without_softmax(self):
         """Test that output is not normalized when final_softmax=False."""
         head = HeatmapHead(
-            backbone_arch="resnet50",
+            backbone_arch='resnet50',
             in_channels=128,
             out_channels=10,
             downsample_factor=2,
@@ -294,7 +294,7 @@ class TestHeatmapHead:
         """Test initialization with different downsample factors."""
         for downsample_factor in [1, 2, 3]:
             head = HeatmapHead(
-                backbone_arch="resnet50",
+                backbone_arch='resnet50',
                 in_channels=256,
                 out_channels=17,
                 downsample_factor=downsample_factor,
@@ -306,7 +306,7 @@ class TestHeatmapHead:
     def test_vit_backbone_architecture(self):
         """Test that ViT backbone reduces number of layers by 1."""
         head_vit = HeatmapHead(
-            backbone_arch="vitb_imagenet",
+            backbone_arch='vitb_imagenet',
             in_channels=128,
             out_channels=17,
             downsample_factor=2,
@@ -314,7 +314,7 @@ class TestHeatmapHead:
         )
 
         head_resnet = HeatmapHead(
-            backbone_arch="resnet50",
+            backbone_arch='resnet50',
             in_channels=128,
             out_channels=17,
             downsample_factor=2,

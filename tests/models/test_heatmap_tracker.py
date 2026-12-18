@@ -16,7 +16,7 @@ def test_supervised_heatmap(
     """Test the initialization and training of a supervised heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap"
+    cfg_tmp.model.model_type = 'heatmap'
     cfg_tmp.model.losses_to_use = []
 
     run_model_test(
@@ -38,8 +38,8 @@ def test_supervised_heatmap_vitb_sam(
     """Test the initialization and training of a supervised heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap"
-    cfg_tmp.model.backbone = "vitb_sam"
+    cfg_tmp.model.model_type = 'heatmap'
+    cfg_tmp.model.backbone = 'vitb_sam'
     cfg_tmp.model.losses_to_use = []
 
     run_model_test(
@@ -61,8 +61,8 @@ def test_supervised_heatmap_vits_sam2(
     """Test the initialization and training of a supervised heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap"
-    cfg_tmp.model.backbone = "vits_sam2"
+    cfg_tmp.model.model_type = 'heatmap'
+    cfg_tmp.model.backbone = 'vits_sam2'
     cfg_tmp.model.losses_to_use = []
 
     run_model_test(
@@ -84,8 +84,8 @@ def test_supervised_heatmap_vitb_imagenet(
     """Test the initialization and training of a supervised heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap"
-    cfg_tmp.model.backbone = "vitb_imagenet"
+    cfg_tmp.model.model_type = 'heatmap'
+    cfg_tmp.model.backbone = 'vitb_imagenet'
     cfg_tmp.model.losses_to_use = []
 
     run_model_test(
@@ -107,8 +107,8 @@ def test_supervised_heatmap_vits_dino(
     """Test the initialization and training of a supervised heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap"
-    cfg_tmp.model.backbone = "vits_dino"
+    cfg_tmp.model.model_type = 'heatmap'
+    cfg_tmp.model.backbone = 'vits_dino'
     cfg_tmp.model.losses_to_use = []
 
     run_model_test(
@@ -130,8 +130,8 @@ def test_supervised_heatmap_vits_dinov2(
     """Test the initialization and training of a supervised heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap"
-    cfg_tmp.model.backbone = "vits_dinov2"
+    cfg_tmp.model.model_type = 'heatmap'
+    cfg_tmp.model.backbone = 'vits_dinov2'
     cfg_tmp.model.losses_to_use = []
 
     run_model_test(
@@ -153,11 +153,11 @@ def test_supervised_heatmap_vits_dinov3(
     """Test the initialization and training of a supervised heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap"
-    cfg_tmp.model.backbone = "vits_dinov3"
+    cfg_tmp.model.model_type = 'heatmap'
+    cfg_tmp.model.backbone = 'vits_dinov3'
     cfg_tmp.model.losses_to_use = []
 
-    # Check if we have HuggingFace auth
+    # check if we have HuggingFace auth
     has_hf_auth = False
     try:
         from huggingface_hub import get_token
@@ -176,7 +176,7 @@ def test_supervised_heatmap_vits_dinov3(
         )
     else:
         # CI or no auth - should raise proper error
-        with pytest.raises(RuntimeError, match="Cannot access gated model"):
+        with pytest.raises(RuntimeError, match='Cannot access gated model'):
             run_model_test(
                 cfg=cfg_tmp,
                 data_module=heatmap_data_module,
@@ -196,7 +196,7 @@ def test_supervised_multiview_heatmap(
     """Test the initialization and training of a supervised heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap"
+    cfg_tmp.model.model_type = 'heatmap'
     cfg_tmp.model.losses_to_use = []
 
     run_model_test(
@@ -218,8 +218,8 @@ def test_semisupervised_heatmap_temporal_pcasingleview(
     """Test the initialization and training of a semi-supervised heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "heatmap"
-    cfg_tmp.model.losses_to_use = ["temporal", "pca_singleview"]
+    cfg_tmp.model.model_type = 'heatmap'
+    cfg_tmp.model.losses_to_use = ['temporal', 'pca_singleview']
 
     run_model_test(
         cfg=cfg_tmp,
@@ -240,8 +240,8 @@ def test_semisupervised_multiview_heatmap_multiview(
     """Test the initialization and training of a semi-supervised multiview heatmap model."""
 
     cfg_tmp = copy.deepcopy(cfg_multiview)
-    cfg_tmp.model.model_type = "heatmap"
-    cfg_tmp.model.losses_to_use = ["pca_multiview"]
+    cfg_tmp.model.model_type = 'heatmap'
+    cfg_tmp.model.losses_to_use = ['pca_multiview']
 
     run_model_test(
         cfg=cfg_tmp,

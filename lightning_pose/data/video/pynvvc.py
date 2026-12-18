@@ -103,18 +103,18 @@ def is_pynvvc_available(video_path: str, gpu_id: int = 0) -> bool:
         logged at ``warning`` with the underlying exception message included.
     """
     try:
-        # Same reason as the module-level TYPE_CHECKING import above -- not on a
+        # same reason as the module-level TYPE_CHECKING import above -- not on a
         # CI-reachable index. Also lazy at runtime to avoid ImportError on cpu-only
         # installs.
         import PyNvVideoCodec as nvc  # pyright: ignore[reportMissingImports]
     except Exception:
-        logger.debug("PyNvVideoCodec is not installed", exc_info=True)
+        logger.debug('PyNvVideoCodec is not installed', exc_info=True)
         return False
 
     try:
         decoder = nvc.SimpleDecoder(video_path, gpu_id=gpu_id, use_device_memory=True)
     except Exception:
-        logger.debug("pynvvc decoder construction failed", exc_info=True)
+        logger.debug('pynvvc decoder construction failed', exc_info=True)
         return False
 
     try:
@@ -177,7 +177,7 @@ class LitPynvvcWrapper(LitPredictWrapperBase):
             bbox_df: see ``LitPredictWrapperBase``.
             gpu_id: CUDA device index to decode on.
         """
-        # Same reason as the module-level TYPE_CHECKING import above -- not on a
+        # same reason as the module-level TYPE_CHECKING import above -- not on a
         # CI-reachable index. Also lazy at runtime to avoid ImportError on cpu-only
         # installs.
         import PyNvVideoCodec as nvc  # pyright: ignore[reportMissingImports]
@@ -236,7 +236,7 @@ class LitPynvvcWrapper(LitPredictWrapperBase):
     def _read_views(self) -> list[torch.Tensor]:
         """Read the next window of every view and advance the decode cursor."""
         per_view_frames = [self._read_window(dec) for dec in self._decoders]
-        # Synchronize each decoder's internal CUDA stream against the current stream
+        # synchronize each decoder's internal CUDA stream against the current stream
         # before anything (including our own resize/normalize) reads the
         # tensors. See module docstring -- this is the safe-but-costly guard against
         # silently reading a not-yet-finished decode.

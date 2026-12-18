@@ -54,7 +54,7 @@ Note: Both vits_dinov3 and vitb_dinov3 backbones require this authentication.
 class VisionEncoderDino(nn.Module):
     """Wrapper around DINOv2/DINOv3 vision encoder.
 
-    Normalises all models to patch size 16 via bicubic interpolation of the patch-embedding
+    Normalizes all models to patch size 16 via bicubic interpolation of the patch-embedding
     projection weights when the pre-trained checkpoint uses a different patch size.
     Gated-repo errors from HuggingFace (e.g. DINOv3) are caught and re-raised with
     step-by-step authentication instructions.

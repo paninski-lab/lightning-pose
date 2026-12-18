@@ -19,7 +19,7 @@ class DataExtractor:
     def __init__(
         self,
         data_module: BaseDataModule | UnlabeledDataModule,
-        cond: Literal["train", "test", "val"] = "train",
+        cond: Literal['train', 'test', 'val'] = 'train',
         extract_images: bool = False,
         remove_augmentations: bool = True,
     ) -> None:
@@ -42,7 +42,7 @@ class DataExtractor:
         # data module; only the train subset can carry augmentations. Re-read the exact train
         # indices (stratified split, train_frames subsampling) from an eval copy of the dataset,
         # rather than rebuilding a dataset and data module that could split differently.
-        # The temperature sampler also needs bypassing: its epochs are not a full pass.
+        # the temperature sampler also needs bypassing: its epochs are not a full pass.
         self._plain_subset: Subset | None = None
         if remove_augmentations and cond == 'train':
             assert data_module.train_dataset is not None
@@ -115,8 +115,8 @@ class DataExtractor:
     ) -> tuple[
         torch.Tensor,
         (
-            Float[torch.Tensor, "num_examples 3 image_width image_height"]
-            | Float[torch.Tensor, "num_examples frames 3 image_width image_height"]
+            Float[torch.Tensor, 'num_examples 3 image_width image_height']
+            | Float[torch.Tensor, 'num_examples frames 3 image_width image_height']
             | None
         ),
     ]:
@@ -152,8 +152,8 @@ class DataExtractor:
     ) -> tuple[
         torch.Tensor,
         (
-            Float[torch.Tensor, "num_examples 3 image_width image_height"]
-            | Float[torch.Tensor, "num_examples frames 3 image_width image_height"]
+            Float[torch.Tensor, 'num_examples 3 image_width image_height']
+            | Float[torch.Tensor, 'num_examples frames 3 image_width image_height']
             | None
         ),
     ]:

@@ -14,23 +14,23 @@ class TestConfigFile:
     def test_config_file_valid(self, tmp_path):
         from lightning_pose.cli.types import config_file
 
-        f = tmp_path / "config.yaml"
-        f.write_text("")
+        f = tmp_path / 'config.yaml'
+        f.write_text('')
         result = config_file(str(f))
         assert result == f
 
     def test_config_file_not_found(self, tmp_path):
         from lightning_pose.cli.types import config_file
 
-        with pytest.raises(argparse.ArgumentTypeError, match="File not found"):
-            config_file(str(tmp_path / "missing.yaml"))
+        with pytest.raises(argparse.ArgumentTypeError, match='File not found'):
+            config_file(str(tmp_path / 'missing.yaml'))
 
     def test_config_file_wrong_extension(self, tmp_path):
         from lightning_pose.cli.types import config_file
 
-        f = tmp_path / "config.txt"
-        f.write_text("")
-        with pytest.raises(argparse.ArgumentTypeError, match="yaml"):
+        f = tmp_path / 'config.txt'
+        f.write_text('')
+        with pytest.raises(argparse.ArgumentTypeError, match='yaml'):
             config_file(str(f))
 
 
@@ -49,8 +49,8 @@ class TestModelDir:
     def test_model_dir_nonexistent_allowed(self, tmp_path):
         from lightning_pose.cli.types import model_dir
 
-        result = model_dir(str(tmp_path / "new_dir"))
-        assert result == tmp_path / "new_dir"
+        result = model_dir(str(tmp_path / 'new_dir'))
+        assert result == tmp_path / 'new_dir'
 
 
 class TestExistingModelDir:
@@ -65,8 +65,8 @@ class TestExistingModelDir:
     def test_existing_model_dir_missing(self, tmp_path):
         from lightning_pose.cli.types import existing_model_dir
 
-        with pytest.raises(argparse.ArgumentTypeError, match="does not exist"):
-            existing_model_dir(str(tmp_path / "missing"))
+        with pytest.raises(argparse.ArgumentTypeError, match='does not exist'):
+            existing_model_dir(str(tmp_path / 'missing'))
 
 
 class TestModelDirOrPublishedName:

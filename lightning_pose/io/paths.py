@@ -1,6 +1,6 @@
 """Path handling: resolving data and label paths, and the names of output files.
 
-Video-specific helpers live in :mod:`lightning_pose.io.video`.
+Video-specific helpers live in :mod:`lightning_pose.io.videos`.
 """
 
 from __future__ import annotations  # python 3.8 compatibility for sphinx
@@ -19,12 +19,12 @@ BBOX_CSV_NAME = 'bbox.csv'
 
 # to ignore imports for sphinx-autoapidoc
 __all__ = [
-    "BBOX_CSV_NAME",
-    "PREDICTIONS_CSV_NAME",
-    "get_context_img_paths",
-    "resolve_path",
-    "return_absolute_data_paths",
-    "return_absolute_path",
+    'BBOX_CSV_NAME',
+    'PREDICTIONS_CSV_NAME',
+    'get_context_img_paths',
+    'resolve_path',
+    'return_absolute_data_paths',
+    'return_absolute_path',
 ]
 
 
@@ -40,12 +40,12 @@ def return_absolute_path(possibly_relative_path: str, n_dirs_back: int = 3) -> s
         # on the separator loses the drive letter's root marker (str.split gives 'C:', not
         # 'C:\\'), and os.path.join then silently drops the separator after it.
         base_dir = Path.cwd().parents[n_dirs_back - 1]
-        if base_dir.name == "multirun":
+        if base_dir.name == 'multirun':
             # hydra multirun, go one dir back
             base_dir = base_dir.parent
         abs_path = base_dir / possibly_relative_path
     if not abs_path.exists():
-        raise OSError(f"{abs_path} is not a valid path")
+        raise OSError(f'{abs_path} is not a valid path')
     return str(abs_path)
 
 
@@ -89,8 +89,8 @@ def return_absolute_data_paths(
         Tuple[str, str | None]: absolute paths to data and video folders. The video path is
         ``None`` if ``data.video_dir`` is unset; otherwise it is resolved but not validated,
         since it does not need to exist for purely supervised models; use
-        :func:`~lightning_pose.io.video.has_videos` or
-        :func:`~lightning_pose.io.video.require_videos` to check it.
+        :func:`~lightning_pose.io.videos.has_videos` or
+        :func:`~lightning_pose.io.videos.require_videos` to check it.
 
     """
     data_dir = return_absolute_path(data_cfg.data_dir, n_dirs_back=n_dirs_back)
@@ -112,7 +112,7 @@ def get_context_img_paths(center_img_path: Path) -> list[Path]:
 
     Negative indices are floored at 0.
     """
-    match = re.search(r"(\d+)", center_img_path.stem)
+    match = re.search(r'(\d+)', center_img_path.stem)
     assert match is not None, (
         f"No frame index in filename, can't get context frames: {center_img_path.name}"
     )
@@ -123,11 +123,11 @@ def get_context_img_paths(center_img_path: Path) -> list[Path]:
     context_img_paths = []
     for index in range(
         center_index - 2, center_index + 3
-    ):  # End at n+3 exclusive, n+2 inclusive.
-        # Negative indices are floored at 0.
+    ):  # end at n+3 exclusive, n+2 inclusive.
+        # negative indices are floored at 0.
         index = max(index, 0)
 
-        # Add leading zeros to match center_index_string length.
+        # add leading zeros to match center_index_string length.
         index_string = str(index).zfill(len(center_index_string))
 
         stem = center_img_path.stem.replace(center_index_string, index_string)
