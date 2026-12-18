@@ -490,7 +490,15 @@ class TestFromPretrained:
             Model.from_pretrained('mightymouse', output_dir=tmp_path / 'out')
         dl.assert_called_once_with('mightymouse')
         assert build.call_args.args[0] == tmp_path / 'cache'
-        assert build.call_args.kwargs['output_dir'] == tmp_path / 'out'
+        assert build.call_args.kwargs['output_dir'] == tmp_path / 'out' / 'mightymouse-v14-base'
+
+    def test_output_dir_uses_canonical_name_for_pinned_and_alias(self, tmp_path):
+        for name in ['mightymouse-v14-small', 'mightymouse-small']:
+            download, from_dir2, _ = self._patched(tmp_path)
+            with download, from_dir2 as build:
+                Model.from_pretrained(name, output_dir=tmp_path / 'out')
+            expected = tmp_path / 'out' / 'mightymouse-v14-small'
+            assert build.call_args.kwargs['output_dir'] == expected
 
     def test_no_warning_with_output_dir(self, tmp_path, recwarn):
         download, from_dir2, _ = self._patched(tmp_path)

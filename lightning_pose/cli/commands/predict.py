@@ -38,7 +38,8 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
             """\
         Predicts keypoints on videos or images. <model_dir> is the model's directory, or the
         name of a published model (e.g. mightymouse), with --output-dir giving the directory
-        that replaces <model_dir> in the output layout below.
+        that replaces <model_dir> in the output layout below; for a published model the
+        outputs go in a subdirectory named after it, --output-dir/mightymouse-v14-base/.
 
           Video predictions are saved to::
 
@@ -277,6 +278,8 @@ def handle(args: argparse.Namespace) -> None:
             raise ValueError("--detector is not supported with a published model yet")
         from lightning_pose.models import hub
 
+        args.output_dir = hub.output_dir_for(model_dir, args.output_dir)
+        logger.info(f'writing predictions to {args.output_dir}/video_preds/')
         model_dir = hub.download(model_dir)
         args.model_dir = model_dir
 

@@ -827,7 +827,27 @@ class TestHandlePublishedModel:
         dl.assert_called_once_with('mightymouse')
         args, kwargs = MockModel.from_dir2.call_args
         assert args[0] == tmp_path / 'cache'
-        assert kwargs['output_dir'] == tmp_path / 'out'
+        assert kwargs['output_dir'] == tmp_path / 'out' / 'mightymouse-v14-base'
+
+    def test_logs_resolved_output_dir(self, tmp_path, caplog):
+        with (
+            patch('lightning_pose.models.hub.download', return_value=tmp_path / 'cache'),
+            patch('lightning_pose.api.Model') as MockModel,
+            patch('lightning_pose.cli.commands.predict._predict_multi_type'),
+            caplog.at_level('INFO'),
+        ):
+            MockModel.from_dir2.return_value.config.is_multi_view.return_value = False
+            handle(self._make_args(tmp_path))
+        assert str(tmp_path / 'out' / 'mightymouse-v14-base' / 'video_preds') in caplog.text
+
+    def test_local_model_dir_output_dir_unchanged(self, tmp_path):
+        with (
+            patch('lightning_pose.api.Model') as MockModel,
+            patch('lightning_pose.cli.commands.predict._predict_multi_type'),
+        ):
+            MockModel.from_dir2.return_value.config.is_multi_view.return_value = False
+            handle(self._make_args(tmp_path, model_dir=tmp_path / 'model'))
+        assert MockModel.from_dir2.call_args.kwargs['output_dir'] == tmp_path / 'out'
 
     def test_output_dir_rejected_with_exported_runtime(self, tmp_path):
         with pytest.raises(ValueError, match='--output-dir is not supported with --runtime'):
