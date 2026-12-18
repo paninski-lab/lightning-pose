@@ -12,7 +12,7 @@ from omegaconf import OmegaConf, open_dict
 from lightning_pose.api import Model
 from lightning_pose.api.model import _build_datamodule_pred, _metrics_need_datamodule
 from lightning_pose.api.model_config import ModelConfig
-from lightning_pose.models import HeatmapTracker
+from lightning_pose.models import HeatmapTracker, HeatmapTrackerMHCRNN
 from tests.api.model_helpers import _setup_test_model
 from tests.fetch_test_data import fetch_test_data_if_needed
 
@@ -30,6 +30,27 @@ class TestCroppedCsvFilePath:
         assert result.parts[-3:] == (
             'image_preds', 'CollectedData.csv', 'cropped_CollectedData.csv',
         )
+
+
+class TestImagePredsDirFor:
+    """Test the Model.image_preds_dir_for method."""
+
+    def test_image_preds_dir_for_uses_directory_and_file_names(self, tmp_path):
+        model = Model.__new__(Model)
+        model.model_dir = model.output_dir = tmp_path
+        assert model.image_preds_dir_for(tmp_path / 'frames') == (
+            model.image_preds_dir() / 'frames'
+        )
+        assert model.image_preds_dir_for(tmp_path / 'frames' / 'a.png') == (
+            model.image_preds_dir() / 'a.png'
+        )
+
+    def test_image_preds_dir_for_resolves_relative_paths(self, tmp_path, monkeypatch):
+        (tmp_path / 'frames' / 'sub').mkdir(parents=True)
+        monkeypatch.chdir(tmp_path / 'frames' / 'sub')
+        model = Model.__new__(Model)
+        model.model_dir = model.output_dir = tmp_path
+        assert model.image_preds_dir_for(Path('..')) == model.image_preds_dir() / 'frames'
 
 
 class TestPredictOnLabelCsv:
@@ -247,11 +268,65 @@ class TestPredictOnVideoFile:
                 )
 
 
+class TestPredictOnImages:
+    """Test the predict_on_images method."""
+
+    def test_predict_on_images_rejects_multiview(self, tmp_path, cfg_multiview):
+        model = Model(tmp_path, ModelConfig(cfg_multiview))
+        with pytest.raises(ValueError, match='single-view'):
+            model.predict_on_images(tmp_path)
+
+    def test_predict_on_images_requires_images(self, tmp_path, cfg):
+        (tmp_path / 'notes.txt').touch()
+        model = Model(tmp_path, ModelConfig(cfg))
+        with pytest.raises(ValueError, match='no images found'):
+            model.predict_on_images(tmp_path)
+        with pytest.raises(ValueError, match='no images found'):
+            model.predict_on_images(tmp_path / 'missing')
+
+    def test_predict_on_images_context_model_needs_frame_numbers(self, tmp_path, cfg):
+        cfg = copy.deepcopy(cfg)
+        cfg.model.model_type = 'heatmap_mhcrnn'
+        for name in ['mouse.png', 'img01.png']:
+            (tmp_path / name).touch()
+        model = Model(tmp_path, ModelConfig(cfg))
+        with pytest.raises(ValueError, match='frame number.*mouse.png'):
+            model.predict_on_images(tmp_path)
+
+    def test_predict_on_images_label_columns(self, tmp_path, cfg):
+        columns = Model(tmp_path, ModelConfig(cfg))._label_columns()
+        names = list(cfg.data.keypoint_names)
+        assert len(columns) == 2 * len(names)
+        assert list(columns[:2]) == [('scorer', names[0], 'x'), ('scorer', names[0], 'y')]
+
+    @pytest.mark.gpu
+    @pytest.mark.parametrize('single_file', [False, True])
+    def test_predict_on_images(self, tmp_path, request, toy_data_dir, single_file):
+        """Images without labels or videos are predicted, one row per image in sorted order."""
+        model = _setup_test_model(tmp_path, request)
+        images = tmp_path / 'images'
+        images.mkdir()
+        for name in ['img10.png', 'img02.png', 'img01.png']:
+            shutil.copy(Path(toy_data_dir) / 'labeled-data' / name, images / name)
+        (images / 'notes.txt').touch()
+        path = images / 'img10.png' if single_file else images
+
+        result = model.predict_on_images(path)
+
+        expected_names = ['img10.png'] if single_file else ['img01.png', 'img02.png', 'img10.png']
+        assert result.predictions.index.tolist() == expected_names
+        assert result.metrics is None
+        assert result.predictions.notna().to_numpy().all()
+        csv_file = model.image_preds_dir() / path.name / 'predictions.csv'
+        saved = pd.read_csv(csv_file, header=[0, 1, 2], index_col=0)
+        assert saved.index.tolist() == expected_names
+        assert [p.name for p in csv_file.parent.iterdir()] == ['predictions.csv']
+
+
 class TestPredictFrame:
     """Test the predict_frame method."""
 
-    pytestmark = pytest.mark.gpu
-
+    @pytest.mark.gpu
     def test_predict_frame_basic(self, tmp_path, request):
         """predict_frame returns keypoints and confidences for a synthetic RGB frame."""
         model = _setup_test_model(tmp_path, request)
@@ -277,6 +352,7 @@ class TestPredictFrame:
         assert np.all(kp[:, 0] <= 256 + 1)
         assert np.all(kp[:, 1] <= 256 + 1)
 
+    @pytest.mark.gpu
     def test_predict_frame_fp16_precision(self, tmp_path, request):
         """predict_frame actually enters torch.autocast(dtype=torch.float16) for fp16.
 
@@ -299,6 +375,7 @@ class TestPredictFrame:
         assert result["confidence"].dtype == np.float32
         assert result["keypoints"].shape[0] > 0
 
+    @pytest.mark.gpu
     def test_predict_frame_fp32_precision_skips_autocast(self, tmp_path, request):
         """predict_frame does NOT enter torch.autocast for the default fp32 precision."""
         model = _setup_test_model(tmp_path, request)  # default precision="fp32"
@@ -309,6 +386,7 @@ class TestPredictFrame:
 
         mock_autocast.assert_not_called()
 
+    @pytest.mark.gpu
     def test_predict_frame_with_bbox(self, tmp_path, request):
         """predict_frame with bbox remaps keypoints to original frame coordinates."""
         model = _setup_test_model(tmp_path, request)
@@ -332,6 +410,7 @@ class TestPredictFrame:
         assert np.all(kp[:, 0] <= 640 + 1)
         assert np.all(kp[:, 1] <= 480 + 1)
 
+    @pytest.mark.gpu
     def test_predict_frame_bbox_clipping(self, tmp_path, request):
         """Bbox extending past the frame edge is clipped silently; keypoints stay valid."""
         model = _setup_test_model(tmp_path, request)
@@ -356,10 +435,6 @@ class TestPredictFrame:
         assert np.all(kp[:, 0] <= 640 + 1)
         assert np.all(kp[:, 1] <= 480 + 1)
 
-
-class TestPredictFrameBf16:
-    """Test the predict_frame method with CPU bf16 autocast (no GPU needed)."""
-
     def test_predict_frame_bf16_cpu(self, tmp_path):
         """predict_frame converts bf16 outputs to numpy, which has no bfloat16."""
         cfg = OmegaConf.create({'data': {'image_resize_dims': {'height': 128, 'width': 128}}})
@@ -371,6 +446,44 @@ class TestPredictFrameBf16:
         assert result['keypoints'].shape == (2, 2)
         assert result['keypoints'].dtype == np.float32
         assert result['confidence'].dtype == np.float32
+
+    @pytest.mark.parametrize('precision', ['fp32', 'bf16'])
+    def test_predict_frame_context_model(self, tmp_path, precision):
+        """The single- and multi-frame predictions are merged without in-place updates.
+
+        ``predict_frame`` runs under ``torch.inference_mode``, whose tensors cannot be modified
+        in place once it ends, so merging by assignment raises.
+        """
+        cfg = OmegaConf.create({'data': {'image_resize_dims': {'height': 128, 'width': 128}}})
+        model = Model(tmp_path, ModelConfig(cfg), precision=precision)
+        model.model = HeatmapTrackerMHCRNN(num_keypoints=3, backbone='resnet18', pretrained=False)
+        frames = np.random.default_rng(0).integers(0, 255, (5, 128, 128, 3), dtype=np.uint8)
+
+        result = model.predict_frame(frames)
+
+        assert result['keypoints'].shape == (3, 2)
+        assert result['confidence'].shape == (3,)
+        assert result['keypoints'].dtype == result['confidence'].dtype == np.float32
+
+    def test_predict_frame_context_model_picks_more_confident_prediction(self, tmp_path):
+        """Per keypoint, the multi-frame prediction wins only when it is more confident."""
+        cfg = OmegaConf.create({'data': {'image_resize_dims': {'height': 128, 'width': 128}}})
+        model = Model(tmp_path, ModelConfig(cfg))
+        tracker = MagicMock(do_context=True, num_keypoints=3, device=torch.device('cpu'))
+        model.model = tracker
+        with torch.inference_mode():
+            tracker.get_loss_inputs_labeled.return_value = {
+                # rows are the single-frame and multi-frame predictions; keypoint k is at (k, k)
+                'keypoints_pred': torch.tensor(
+                    [[0., 0., 1., 1., 2., 2.], [10., 10., 11., 11., 12., 12.]]
+                ),
+                'confidences': torch.tensor([[0.9, 0.2, 0.5], [0.1, 0.8, 0.5]]),
+            }
+
+        result = model.predict_frame(np.zeros((5, 128, 128, 3), dtype=np.uint8))
+
+        np.testing.assert_array_equal(result['keypoints'], [[0, 0], [11, 11], [2, 2]])
+        np.testing.assert_allclose(result['confidence'], [0.9, 0.8, 0.5])
 
 
 class TestModelErrors:

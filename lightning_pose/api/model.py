@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import warnings
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal, cast, get_args
 
 import cv2
@@ -24,6 +25,7 @@ from lightning_pose.data import (
 from lightning_pose.data.bboxes import model_to_frame_batch
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.data.datatypes import MultiviewPredictionResult, PredictionResult
+from lightning_pose.io.images import IMAGE_SUFFIXES, list_image_files
 from lightning_pose.io.paths import PREDICTIONS_CSV_NAME
 from lightning_pose.io.video import (
     labeled_video_name,
@@ -342,6 +344,18 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         """Return the directory where image/CSV predictions are saved."""
         return self._output_path() / "image_preds"
 
+    def image_preds_dir_for(self, path: str | Path) -> Path:
+        """Return the directory :meth:`predict_on_images` writes to for ``path``.
+
+        Args:
+            path: the image file or directory of images that is predicted on.
+
+        Returns:
+            path of the form ``{output_dir}/image_preds/{name}``, where ``name`` is the
+            directory name or the image filename (after resolving, so ``..`` and ``.`` work).
+        """
+        return self.image_preds_dir() / Path(path).resolve().name
+
     def video_preds_dir(self) -> Path:
         """Return the directory where video predictions are saved."""
         return self._output_path() / "video_preds"
@@ -571,11 +585,11 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             # implies a heatmap MHCRNN tracker, whose loss inputs always include confidences.
             conf_sf = result["confidences"][:n]  # type: ignore[typeddict-item]
             conf_mf = result["confidences"][n:]  # type: ignore[typeddict-item]
-            # Merge: pick higher-confidence prediction per keypoint
+            # Merge: pick higher-confidence prediction per keypoint. torch.where rather than
+            # assignment, since these are inference-mode tensors that cannot be updated in place
             mf_better = conf_mf > conf_sf
-            kp_sf[mf_better] = kp_mf[mf_better]
-            conf_merged = conf_sf.clone()
-            conf_merged[mf_better] = conf_mf[mf_better]
+            kp_sf = torch.where(mf_better.unsqueeze(-1), kp_mf, kp_sf)
+            conf_merged = torch.where(mf_better, conf_mf, conf_sf)
             kp = kp_sf[0].float().cpu().numpy().astype(np.float32)
             conf = conf_merged[0].float().cpu().numpy().astype(np.float32)
         elif has_confidence:
@@ -632,10 +646,121 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         # Convert this to absolute, because if relative, downstream will
         # assume its relative to the data_dir.
         csv_file = Path(csv_file).absolute()
-        if data_dir is None:
-            data_dir = self.config.cfg.data.data_dir
+        root_dir = self.config.cfg.data.data_dir if data_dir is None else data_dir
 
-        output_dir = self.image_preds_dir() / csv_file.name
+        return self._predict_on_label_csv(
+            csv_file=csv_file,
+            data_dir=root_dir,
+            output_dir=self.image_preds_dir() / csv_file.name,
+            compute_metrics=compute_metrics,
+            add_train_val_test_set=add_train_val_test_set,
+            bbox_file=bbox_file,
+        )
+
+    def predict_on_images(self, path: str | Path) -> PredictionResult:
+        """Predicts keypoints on PNG/JPEG images, with no labels.
+
+        Single-view models only. Predictions are written to
+        ``image_preds/<name>/predictions.csv``, where ``<name>`` is the name of ``path``: the
+        directory name for a directory, and the filename for a single image. The CSV has one row
+        per image, in sorted filename order, and the image filename as its index.
+
+        For context models, the frames around each image (numbers n-2 to n+2 in the filename)
+        are used when they exist next to it, and the image itself stands in for any that do not,
+        as for labeled frames. This requires a number in every filename.
+
+        Args:
+            path: an image file, or a directory of images (not searched recursively).
+
+        Returns:
+            PredictionResult: the predictions, with no metrics.
+
+        Raises:
+            ValueError: if the model is multiview, ``path`` contains no PNG/JPEG images, or a
+                context model is given filenames without a frame number.
+
+        Examples:
+            >>> result = model.predict_on_images("path/to/images")
+            >>> result.predictions           # pd.DataFrame with MultiIndex columns
+        """
+        if self.config.is_multi_view():
+            raise ValueError('predict_on_images supports single-view models only')
+        path = Path(path)
+        images = list_image_files(path)
+        if len(images) == 0:
+            raise ValueError(
+                f'no images found at {path}; supported formats: {", ".join(IMAGE_SUFFIXES)}'
+            )
+        if self.cfg.model.model_type == 'heatmap_mhcrnn':
+            unnumbered = [p.name for p in images if not any(c.isdigit() for c in p.stem)]
+            if unnumbered:
+                raise ValueError(
+                    f'context models need a frame number in every image filename to find the '
+                    f'neighboring frames; missing in: {", ".join(unnumbered)}'
+                )
+
+        self._load()
+        # the images are named relative to their folder; an empty label CSV needs no keypoints
+        data_dir = images[0].parent.resolve()
+        names = [p.name for p in images]
+        output_dir = self.image_preds_dir_for(path)
+        # the data module splits the frames into train and validation sets and needs at least two,
+        # so a lone image is listed twice and the duplicate dropped from the result
+        is_lone_image = len(names) == 1
+        if is_lone_image:
+            names = names * 2
+        with TemporaryDirectory() as tmp_dir:
+            csv_file = Path(tmp_dir) / 'labels.csv'
+            pd.DataFrame(
+                np.nan, index=pd.Index(names), columns=self._label_columns(),
+            ).to_csv(csv_file)
+            result = self._predict_on_label_csv(
+                csv_file=csv_file,
+                data_dir=data_dir,
+                output_dir=output_dir,
+                compute_metrics=False,
+                # no labels, so no losses to compute; this also spares semi-supervised models
+                # the unlabeled videos that their data module would otherwise require
+                supervised_only=True,
+            )
+        if is_lone_image:
+            predictions = result.predictions.iloc[:1]
+            predictions.to_csv(output_dir / PREDICTIONS_CSV_NAME)
+            result = PredictionResult(predictions=predictions, metrics=None)
+        return result
+
+    def _label_columns(self) -> pd.MultiIndex:
+        """Return the (scorer, bodypart, coord) columns of a single-view label CSV."""
+        keypoint_names = list(self.cfg.data.keypoint_names)
+        return pd.MultiIndex.from_tuples(
+            [('scorer', name, coord) for name in keypoint_names for coord in ('x', 'y')],
+            names=['scorer', 'bodyparts', 'coords'],
+        )
+
+    def _predict_on_label_csv(
+        self,
+        csv_file: Path,
+        data_dir: str | Path,
+        output_dir: Path,
+        compute_metrics: bool = True,
+        add_train_val_test_set: bool = False,
+        bbox_file: str | Path | None = None,
+        supervised_only: bool = False,
+    ) -> PredictionResult:
+        """Run :meth:`predict_on_label_csv` on an absolute ``csv_file``, writing to ``output_dir``.
+
+        Args:
+            csv_file: absolute path to the label CSV.
+            data_dir: root path for relative image paths in the CSV file.
+            output_dir: where predictions (and metrics) are written.
+            compute_metrics: whether to compute pixel error and loss metrics on predictions.
+            add_train_val_test_set: see :meth:`predict_on_label_csv`.
+            bbox_file: see :meth:`predict_on_label_csv`.
+            supervised_only: build the data module as for a model with no unsupervised losses.
+
+        Returns:
+            PredictionResult: predictions and, if requested, metrics.
+        """
         output_dir.mkdir(parents=True, exist_ok=True)
 
         # Point predict_dataset to the csv_file and data_dir.
@@ -648,6 +773,8 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 "bbox_file": str(bbox_file) if bbox_file is not None else None,
             }
         }
+        if supervised_only:
+            cfg_overrides["model"] = {"losses_to_use": []}
 
         # Avoid annotating set=train/val/test for CSV file other than the training CSV file.
         if not add_train_val_test_set:

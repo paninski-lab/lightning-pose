@@ -579,6 +579,16 @@ backbone_config=get_backbone_config(arch))`, upload the directory, add the name 
 backbone config matters: DINOv3 is gated on the Hub, and with `backbone_config.json` next to the
 weights the model builds without that download.
 
+**`io/images.py`** — the image counterpart of `io/video.py`: `IMAGE_SUFFIXES` (`.png`, `.jpg`,
+`.jpeg`, case-insensitive) via `is_image_file` / `list_image_files`, the one place directories
+are scanned for images. `Model.predict_on_images` (single-view only) predicts on a file or
+directory of images with no labels by writing a temporary all-NaN label CSV and going through
+`predict_on_label_csv`, so batching, preprocessing and output format are the labeled-CSV ones; it
+writes `image_preds/<dirname | image_filename>/predictions.csv` (`Model.image_preds_dir_for`
+names that directory, for both the method and the CLI's `--skip_existing` check). Context models
+need a frame number in every filename (neighbors are found by it; missing ones fall back to the
+image itself). No labeled images are written for raw images.
+
 **`io/video.py`** — everything about finding and validating videos. The module docstring
 groups the functions; the rules that matter when adding code:
 - **One definition of "a video file"**: `VIDEO_SUFFIXES` (currently `.mp4` only, compared

@@ -10,33 +10,51 @@ import torch
 from lightning_pose.io import labels as labels_io
 
 
-def test_fix_empty_first_row(tmp_path):
-    # Set up a df that we're trying to fix
-    test_csv = textwrap.dedent(
-        """
-        scorer,test,test,test,test
-        bodyparts,bp_1,bp_1,bp_2,bp_2
-        coords,x,y,x,y
-        labeled-data/test1.png,,,,
-        labeled-data/test2.png,,,,
-        labeled-data/test3.png,1.0,2.0,3.0,4.0
-        """
-    )
-    test_csv_path = tmp_path / "test.csv"
-    test_csv_path.write_text(test_csv)
+class TestFixEmptyFirstRow:
+    """Test the fix_empty_first_row function."""
 
-    df = pd.read_csv(test_csv_path, header=[0, 1, 2], index_col=0)
-    # Confirm this df has the problem.
-    assert len(df) == 2
-    assert df.index.name == "labeled-data/test1.png"
-    assert df.index[0] == "labeled-data/test2.png"
+    def test_fix_empty_first_row(self, tmp_path):
+        # Set up a df that we're trying to fix
+        test_csv = textwrap.dedent(
+            """
+            scorer,test,test,test,test
+            bodyparts,bp_1,bp_1,bp_2,bp_2
+            coords,x,y,x,y
+            labeled-data/test1.png,,,,
+            labeled-data/test2.png,,,,
+            labeled-data/test3.png,1.0,2.0,3.0,4.0
+            """
+        )
+        test_csv_path = tmp_path / "test.csv"
+        test_csv_path.write_text(test_csv)
 
-    # Test the fix
-    fixed_df = labels_io.fix_empty_first_row(df)
-    assert len(fixed_df) == 3
-    assert fixed_df.index.name is None
-    assert fixed_df.index[0] == "labeled-data/test1.png"
+        df = pd.read_csv(test_csv_path, header=[0, 1, 2], index_col=0)
+        # Confirm this df has the problem.
+        assert len(df) == 2
+        assert df.index.name == "labeled-data/test1.png"
+        assert df.index[0] == "labeled-data/test2.png"
 
+        # Test the fix
+        fixed_df = labels_io.fix_empty_first_row(df)
+        assert len(fixed_df) == 3
+        assert fixed_df.index.name is None
+        assert fixed_df.index[0] == "labeled-data/test1.png"
+
+    def test_fix_empty_first_row_only_row(self, tmp_path):
+        """A one-row all-NaN file leaves pandas with no data rows; the fix must stay numeric."""
+        test_csv_path = tmp_path / 'test.csv'
+        test_csv_path.write_text(
+            'scorer,test,test\n'
+            'bodyparts,bp_1,bp_1\n'
+            'coords,x,y\n'
+            'labeled-data/test1.png,,\n'
+        )
+        df = pd.read_csv(test_csv_path, header=[0, 1, 2], index_col=0)
+        assert len(df) == 0
+
+        fixed_df = labels_io.fix_empty_first_row(df)
+        assert fixed_df.index.tolist() == ['labeled-data/test1.png']
+        assert (fixed_df.dtypes == 'float64').all()
 
 
 class TestParseLabelCsv:
