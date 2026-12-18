@@ -844,7 +844,11 @@ class TestApply3DTransforms:
 
     def test_sparse_third_view_keeps_frame_unaugmented(self, tmp_path):
         views = ["left", "center", "right"]
-        cameras = CameraGroup([Camera(tvec=np.array([i, 0., 0.])) for i in range(3)])
+        cameras = CameraGroup([
+            # aniposelib is untyped; pyright infers a fixed-length tvec from its default
+            Camera(tvec=np.array([i, 0., 0.]))  # pyright: ignore[reportArgumentType]
+            for i in range(3)
+        ])
         world = np.array([[8., 8., 2.], [16., 8., 2.], [8., 16., 2.], [16., 16., 2.]])
         pixels = cameras.project(world)
         # Each view sees three points, but the last point appears in only one view.
