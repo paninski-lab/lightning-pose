@@ -123,7 +123,7 @@ class TestComputeBboxDfConfidence:
             [0.0, 0.0, 0.9, 10.0, 10.0, 0.9, nan, nan, 0.9],
             [0.0, 0.0, 0.9, 10.0, 10.0, 0.9, 500.0, 500.0, 0.1],
         ]
-        return pd.DataFrame(data, columns=columns, index=['f0', 'f1', 'f2'])
+        return pd.DataFrame(data, columns=columns, index=pd.Index(['f0', 'f1', 'f2']))
 
     def test_nan_anchor_is_ignored_at_default_threshold(self, pred_df):
         """A NaN anchor is dropped even with no threshold, rather than giving a garbage box."""
@@ -229,13 +229,13 @@ class TestFillInvalidBboxes:
         """Four frames; the first and third are invalid."""
         return pd.DataFrame(
             [[np.nan] * 4, [1, 2, 10, 10], [np.nan] * 4, [3, 4, 12, 12]],
-            index=['a.png', 'b.png', 'c.png', 'd.png'],
-            columns=['x', 'y', 'h', 'w'],
+            index=pd.Index(['a.png', 'b.png', 'c.png', 'd.png']),
+            columns=pd.Index(['x', 'y', 'h', 'w']),
         )
 
     def test_no_invalid_frames_needs_no_source(self):
         """A complete frame is returned as ints without video_file or data_dir."""
-        df = pd.DataFrame([[1.0, 2.0, 3.0, 4.0]], columns=['x', 'y', 'h', 'w'])
+        df = pd.DataFrame([[1.0, 2.0, 3.0, 4.0]], columns=pd.Index(['x', 'y', 'h', 'w']))
         out = _fill_invalid_bboxes(df)
         assert out.dtypes.eq(np.int64).all()
 
