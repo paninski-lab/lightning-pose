@@ -183,7 +183,15 @@ class BaseLabeledBatchDict(_DatasetIdBatchField):
     idxs: Int[torch.Tensor, "batch"]
 
 
-class HeatmapLabeledBatchDict(BaseLabeledBatchDict):
+class _HeatmapWeightsBatchField(TypedDict, total=False):
+    """Optional key: not produced by datasets; a callback may add it to give each
+    (frame, keypoint) target a loss weight (see ``HeatmapTracker.get_loss_inputs_labeled``).
+    """
+
+    heatmaps_weights: Float[torch.Tensor, "batch num_keypoints"]
+
+
+class HeatmapLabeledBatchDict(BaseLabeledBatchDict, _HeatmapWeightsBatchField):
     """Batch type for heatmap labeled data."""
     heatmaps: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]
 

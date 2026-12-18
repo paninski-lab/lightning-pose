@@ -156,7 +156,6 @@ def load_model_from_checkpoint(
         cfg_build = copy.deepcopy(cfg)
         with open_dict(cfg_build):
             cfg_build.model.checkpoint = None
-            cfg_build.model.pop('anchor', None)
             shipped = ckpt_utils.read_backbone_config(ckpt_file)
             if shipped is not None:
                 # build the backbone from its shipped architecture: no download of the

@@ -276,11 +276,6 @@ class TestLoadInto:
         assert torch.equal(src.backbone.weight, dst.backbone.weight)
         assert any('only partly matches' in r.message for r in caplog.records)
 
-    def test_partial_raises_under_anchor(self):
-        sd = {k: v for k, v in _Tiny().state_dict().items() if not k.startswith('head')}
-        with pytest.raises(RuntimeError, match='weights are not in it'):
-            checkpoint.load_into(_Tiny(), sd, source='x', anchor=True)
-
     def test_shape_mismatch_falls_back_to_backbone(self, caplog):
         src, dst = _Tiny(), _Tiny()
         sd = src.state_dict()
@@ -291,12 +286,6 @@ class TestLoadInto:
         assert torch.equal(src.backbone.weight, dst.backbone.weight)
         assert torch.equal(head_before, dst.head.weight)
         assert any('BACKBONE weights only' in r.message for r in caplog.records)
-
-    def test_shape_mismatch_raises_under_anchor(self):
-        sd = _Tiny().state_dict()
-        sd['head.weight'] = torch.zeros(1)
-        with pytest.raises(RuntimeError, match='does not match this model'):
-            checkpoint.load_into(_Tiny(), sd, source='x', anchor=True)
 
 
 class TestExportSafetensors:

@@ -199,7 +199,6 @@ def load_into(
     model: torch.nn.Module,
     state_dict: dict[str, torch.Tensor],
     source: str | Path,
-    anchor: bool = False,
     strict: bool = False,
 ) -> None:
     """Load weights into a model, with the policy for weights that do not fit.
@@ -208,9 +207,6 @@ def load_into(
         model: the model to load into.
         state_dict: the weights.
         source: where they came from; used in messages only.
-        anchor: whether the model is trained with ``model.anchor``. The anchor teacher is a copy
-            of the model as loaded, so any weight that is not loaded would silently make it a
-            worse teacher: loading must then be complete, or it raises.
         strict: require every model weight to be in ``state_dict`` and vice versa; raise
             otherwise. Use for inference, where a partial load is always a mistake.
 
@@ -224,8 +220,8 @@ def load_into(
     LoRA adapters are new tensors by design, so their absence is not reported.
 
     Raises:
-        RuntimeError: under ``strict``, or under ``anchor`` when weights are missing or do not
-            match in shape.
+        RuntimeError: under ``strict``, when weights are missing, unused or do not match in
+            shape.
     """
     if strict:
         model.load_state_dict(state_dict, strict=True)
@@ -234,12 +230,6 @@ def load_into(
     try:
         result = model.load_state_dict(state_dict, strict=False)
     except RuntimeError as e:
-        if anchor:
-            raise RuntimeError(
-                f'model.anchor requires the full checkpoint {source} to load, but it does not '
-                'match this model (e.g. a different number of keypoints); fine-tuning on '
-                f'new keypoints is not supported. Mismatch: {e}'
-            ) from e
         logger.warning(
             f'checkpoint {source} does not match this model (e.g. a different number of '
             'keypoints); loading the BACKBONE weights only, the head starts untrained. '
@@ -252,12 +242,6 @@ def load_into(
     # strict=False only raises on shape mismatches; keys that are absent or renamed are skipped
     # silently, leaving those weights untrained
     missing = [k for k in result.missing_keys if not is_lora_key(k)]
-    if missing and anchor:
-        raise RuntimeError(
-            f'model.anchor requires the full checkpoint {source} to load, but '
-            f'{len(missing)} model weights are not in it (e.g. {missing[:3]}); check that '
-            'model.backbone and model.head match the checkpoint'
-        )
     if missing or result.unexpected_keys:
         logger.warning(
             f'checkpoint {source} only partly matches this model: {len(missing)} model '

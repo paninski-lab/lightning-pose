@@ -119,6 +119,82 @@ class TestHeatmapMSELoss:
         assert loss > 0.0
 
 
+class TestHeatmapLossWeights:
+    """Test the optional ``heatmaps_weights`` of the heatmap losses."""
+
+    @pytest.fixture
+    def tensors(self):
+        """Return random targets (one unlabeled channel) and predictions."""
+        torch.manual_seed(0)
+        targets = torch.rand(3, 4, 8, 8)
+        targets[0, 1] = 0.0
+        predictions = torch.rand(3, 4, 8, 8)
+        return targets, predictions
+
+    @pytest.mark.parametrize('loss_cls', [HeatmapMSELoss, HeatmapKLLoss, HeatmapJSLoss])
+    def test_heatmap_loss_weights_of_ones_match_unweighted(self, loss_cls, tensors):
+        # Arrange
+        targets, predictions = tensors
+        loss = loss_cls()
+        # Act
+        expected, _ = loss(heatmaps_targ=targets, heatmaps_pred=predictions)
+        actual, _ = loss(
+            heatmaps_targ=targets,
+            heatmaps_pred=predictions,
+            heatmaps_weights=torch.ones(3, 4),
+        )
+        # Assert
+        assert torch.allclose(actual, expected)
+
+    @pytest.mark.parametrize('loss_cls', [HeatmapMSELoss, HeatmapKLLoss, HeatmapJSLoss])
+    def test_heatmap_loss_weights_scale_loss(self, loss_cls, tensors):
+        # Arrange
+        targets, predictions = tensors
+        loss = loss_cls()
+        # Act
+        expected, _ = loss(heatmaps_targ=targets, heatmaps_pred=predictions)
+        actual, _ = loss(
+            heatmaps_targ=targets,
+            heatmaps_pred=predictions,
+            heatmaps_weights=torch.full((3, 4), 0.5),
+        )
+        # Assert
+        assert torch.allclose(actual, 0.5 * expected)
+
+    def test_heatmap_loss_weights_select_channels(self, tensors):
+        """Zero weights remove a channel's contribution; weights follow their entry."""
+        # Arrange
+        targets, predictions = tensors
+        loss = HeatmapMSELoss()
+        weights = torch.ones(3, 4)
+        weights[:, 2] = 0.0
+        # Act
+        actual, _ = loss(
+            heatmaps_targ=targets, heatmaps_pred=predictions, heatmaps_weights=weights,
+        )
+        # Assert: entries are averaged over the valid set, with channel 2 contributing zero
+        valid = HeatmapMSELoss.valid_mask(targets)
+        per_entry = ((targets - predictions) ** 2).mean(dim=(2, 3)) * 8 * 8
+        expected = (per_entry * weights)[valid].sum() / valid.sum()
+        assert torch.allclose(actual, expected)
+
+    def test_heatmap_loss_weights_on_unlabeled_entry_are_ignored(self, tensors):
+        # Arrange
+        targets, predictions = tensors
+        loss = HeatmapMSELoss()
+        weights = torch.ones(3, 4)
+        expected, _ = loss(
+            heatmaps_targ=targets, heatmaps_pred=predictions, heatmaps_weights=weights,
+        )
+        weights[0, 1] = 100.0  # the all-zero target entry
+        # Act
+        actual, _ = loss(
+            heatmaps_targ=targets, heatmaps_pred=predictions, heatmaps_weights=weights,
+        )
+        # Assert
+        assert torch.allclose(actual, expected)
+
+
 class TestHeatmapKLLoss:
     """Test the HeatmapKLLoss class."""
 
@@ -838,58 +914,3 @@ class TestReprojectionHeatmapLoss:
         expected_loss = (predictions - targets) ** 2 * 32 * 32
         assert torch.allclose(elementwise_loss, expected_loss)
         assert elementwise_loss.shape == targets.shape
-
-
-class TestAnchorHeatmapLoss:
-    """Test the class AnchorHeatmapLoss."""
-
-    @staticmethod
-    def _maps(b: int = 2, k: int = 3, h: int = 4, w: int = 4) -> tuple:
-        pred = torch.rand(b, k, h, w)
-        teacher = torch.rand(b, k, h, w)
-        targ = torch.zeros(b, k, h, w)
-        targ[:, 0] = 1.0 / (h * w)  # channel 0 labelled in every frame
-        return pred, targ, teacher
-
-    def test_anchor_heatmap_loss_zero_without_teacher(self):
-        from lightning_pose.losses.losses import AnchorHeatmapLoss
-
-        pred, targ, _ = self._maps()
-        loss, _ = AnchorHeatmapLoss()(heatmaps_pred=pred, heatmaps_targ=targ)
-        assert loss.item() == 0.0
-
-    def test_anchor_heatmap_loss_skips_labelled_channels(self):
-        from lightning_pose.losses.losses import AnchorHeatmapLoss
-
-        pred, targ, teacher = self._maps()
-        teacher[:, 1:] = pred[:, 1:]  # teacher == student on every unlabelled channel
-        loss, _ = AnchorHeatmapLoss()(
-            heatmaps_pred=pred, heatmaps_targ=targ, heatmaps_teacher=teacher,
-        )
-        assert loss.item() == pytest.approx(0.0)
-        # without targets (unlabeled video batches) every channel is anchored
-        loss_no_targ, _ = AnchorHeatmapLoss()(heatmaps_pred=pred, heatmaps_teacher=teacher)
-        assert loss_no_targ.item() > 0.0
-
-    def test_anchor_heatmap_loss_keypoint_idx(self):
-        from lightning_pose.losses.losses import AnchorHeatmapLoss
-
-        pred, targ, teacher = self._maps()
-        teacher[:, 2] = pred[:, 2]
-        loss, _ = AnchorHeatmapLoss(keypoint_idx=[2])(
-            heatmaps_pred=pred, heatmaps_targ=targ, heatmaps_teacher=teacher,
-        )
-        assert loss.item() == pytest.approx(0.0)
-
-    def test_anchor_heatmap_loss_matches_heatmap_mse_scale(self):
-        """With equal teacher peaks the weights are 1 and the scale matches HeatmapMSELoss."""
-        from lightning_pose.losses.losses import AnchorHeatmapLoss, HeatmapMSELoss
-
-        pred, targ, teacher = self._maps()
-        teacher = teacher / teacher.amax(dim=(-2, -1), keepdim=True)  # every peak equals 1
-        loss, _ = AnchorHeatmapLoss()(heatmaps_pred=pred, heatmaps_teacher=teacher)
-        b, k, h, w = pred.shape
-        expected = HeatmapMSELoss().compute_loss(
-            targets=teacher.reshape(b * k, h, w), predictions=pred.reshape(b * k, h, w),
-        ).mean()
-        assert loss.item() == pytest.approx(expected.item(), rel=1e-5)

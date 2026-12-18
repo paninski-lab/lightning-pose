@@ -1,7 +1,9 @@
+import contextlib
 import copy
 import json
 from pathlib import Path
-from unittest.mock import MagicMock
+from typing import cast
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -15,9 +17,12 @@ from lightning_pose.callbacks import (
     JSONTrainingProgressTracker,
     PatchMasker,
     PatchMasking,
+    TeacherTargets,
     UnfreezeBackbone,
     get_callbacks,
 )
+from lightning_pose.data.datatypes import HeatmapLabeledBatchDict
+from lightning_pose.models.teacher import Teacher
 
 
 def test_unfreeze_backbone_epoch():
@@ -877,3 +882,193 @@ class TestUnfreezeBackboneLinearRamp:
         callbacks = get_callbacks(cfg_tmp)
         unfreeze = next(cb for cb in callbacks if isinstance(cb, UnfreezeBackbone))
         assert (unfreeze.ramp, unfreeze.ramp_steps) == ('linear', 50)
+
+
+class TestTeacherTargets:
+    """Test the callback TeacherTargets."""
+
+    class _Net(torch.nn.Module):
+        """Stands in for a trained heatmap model: images -> (batch, 2, h, w) heatmaps."""
+
+        def forward(self, images: torch.Tensor) -> torch.Tensor:
+            return images[:, :2].abs() + 0.1
+
+    @staticmethod
+    def _trainer() -> MagicMock:
+        trainer = MagicMock()
+        trainer.precision_plugin.forward_context.return_value = contextlib.nullcontext()
+        return trainer
+
+    def _callback(self, **kwargs) -> TeacherTargets:
+        teacher = Teacher(self._Net(), ['a', 'b'])
+        return TeacherTargets(teacher, ['a', 'b', 'c'], **kwargs)
+
+    @staticmethod
+    def _batch() -> dict:
+        heatmaps = torch.rand(2, 3, 4, 4)
+        heatmaps[:, 0] = 0.0  # keypoint a is unlabeled
+        return {'images': torch.rand(2, 3, 4, 4), 'heatmaps': heatmaps}
+
+    def test_teacher_targets_rewrites_batch_for_adaptation(self):
+        callback = self._callback()
+        batch = self._batch()
+        labels = batch['heatmaps'].clone()
+        callback.on_train_batch_start(self._trainer(), MagicMock(), batch, 0)
+        expected = self._Net()(batch['images'])
+        assert torch.equal(batch['heatmaps'][:, 0], expected[:, 0])  # filled by the teacher
+        assert torch.equal(batch['heatmaps'][:, 1], labels[:, 1])  # label kept
+        assert torch.equal(batch['heatmaps'][:, 2], labels[:, 2])  # not the teacher's channel
+        assert batch['heatmaps_weights'].shape == (2, 3)
+
+    def test_teacher_targets_rewrites_batch_for_distillation(self):
+        callback = self._callback(use_labels=False)
+        batch = self._batch()
+        callback.on_train_batch_start(self._trainer(), MagicMock(), batch, 0)
+        expected = self._Net()(batch['images'])
+        assert torch.equal(batch['heatmaps'][:, :2], expected)
+
+    def test_teacher_targets_handles_semi_supervised_batch(self):
+        callback = self._callback(use_labels=False)
+        batch = {'labeled': self._batch(), 'unlabeled': {'frames': torch.rand(1)}}
+        callback.on_train_batch_start(self._trainer(), MagicMock(), batch, 0)
+        assert 'heatmaps_weights' in batch['labeled']
+        assert 'heatmaps_weights' not in batch['unlabeled']
+
+    def test_teacher_targets_nonpositive_weight_raises(self):
+        with pytest.raises(ValueError, match='must be > 0'):
+            self._callback(weight=0.0)
+
+    def test_teacher_targets_weights_reach_the_loss_inputs(self):
+        """HeatmapTracker passes the batch's weights on, and only when it has them."""
+        from lightning_pose.models.heatmap_tracker import HeatmapTracker
+
+        student = HeatmapTracker(num_keypoints=3, backbone='resnet18', pretrained=False)
+        batch = cast(HeatmapLabeledBatchDict, {
+            'images': torch.rand(2, 3, 128, 128),
+            'keypoints': torch.rand(2, 6),
+            'bbox': torch.tensor([[0, 0, 128, 128]] * 2),
+            'heatmaps': torch.zeros(2, 3, 32, 32),
+        })
+        out = student.get_loss_inputs_labeled(batch)
+        assert 'heatmaps_weights' not in out
+        batch['heatmaps_weights'] = torch.ones(2, 3)
+        out = student.get_loss_inputs_labeled(batch)
+        assert out.get('heatmaps_weights') is batch['heatmaps_weights']
+
+
+class TestTeacherTargetsFit:
+    """Test TeacherTargets inside a real Trainer."""
+
+    def test_teacher_targets_training_step_sees_teacher_targets(
+        self, cfg, heatmap_data_module, tmp_path,
+    ):
+        """The student's loss runs on the teacher's heatmaps and weights, not the labels."""
+        from lightning_pose.losses import get_loss_factories
+        from lightning_pose.models import get_model
+
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        cfg_tmp.model.backbone = 'resnet18'
+        cfg_tmp.model.backbone_pretrained = False
+        loss_factories = get_loss_factories(cfg_tmp, data_module=heatmap_data_module)
+        student = get_model(cfg_tmp, data_module=heatmap_data_module,
+                            loss_factories=loss_factories)
+        teacher_net = get_model(cfg_tmp, data_module=heatmap_data_module,
+                                loss_factories=loss_factories)
+        names = list(cfg_tmp.data.keypoint_names)
+        callback = TeacherTargets(Teacher(teacher_net, names), names, use_labels=False)
+
+        seen: list = []
+        original = student.get_loss_inputs_labeled
+
+        def spy(batch_dict):
+            seen.append(batch_dict)
+            return original(batch_dict)
+
+        student.get_loss_inputs_labeled = spy  # type: ignore[method-assign]
+        trainer = Trainer(
+            accelerator='cpu', max_steps=1, limit_train_batches=1, limit_val_batches=0,
+            callbacks=[callback], logger=False, enable_checkpointing=False,
+            enable_progress_bar=False, default_root_dir=tmp_path,
+        )
+        trainer.fit(student, datamodule=heatmap_data_module)
+
+        batch = seen[0]
+        assert 'heatmaps_weights' in batch
+        assert batch['heatmaps_weights'].shape == batch['heatmaps'].shape[:2]
+        expected = teacher_net.eval()(batch['images'])
+        assert torch.allclose(batch['heatmaps'], expected)
+
+
+    def test_teacher_targets_distills_a_different_backbone(
+        self, cfg, heatmap_data_module, tmp_path,
+    ):
+        """A student with another backbone trains on the teacher's heatmaps; teacher stays put."""
+        from lightning_pose.losses import get_loss_factories
+        from lightning_pose.models import get_model
+
+        def build(backbone: str):
+            cfg_tmp = copy.deepcopy(cfg)
+            cfg_tmp.model.losses_to_use = []
+            cfg_tmp.model.model_type = 'heatmap'
+            cfg_tmp.model.backbone = backbone
+            cfg_tmp.model.backbone_pretrained = False
+            factories = get_loss_factories(cfg_tmp, data_module=heatmap_data_module)
+            return get_model(cfg_tmp, data_module=heatmap_data_module, loss_factories=factories)
+
+        teacher_net, student = build('resnet34'), build('resnet18')
+        names = list(cfg.data.keypoint_names)
+        callback = TeacherTargets(Teacher(teacher_net, names), names, use_labels=False)
+        teacher_before = {k: v.clone() for k, v in teacher_net.state_dict().items()}
+        student_before = {k: v.clone() for k, v in student.state_dict().items()}
+
+        trainer = Trainer(
+            accelerator='cpu', max_steps=2, limit_train_batches=2, limit_val_batches=0,
+            callbacks=[callback], logger=False, enable_checkpointing=False,
+            enable_progress_bar=False, default_root_dir=tmp_path,
+        )
+        trainer.fit(student, datamodule=heatmap_data_module)
+
+        assert all(torch.equal(v, teacher_net.state_dict()[k]) for k, v in teacher_before.items())
+        assert any(not torch.equal(v, student.state_dict()[k]) for k, v in student_before.items())
+        # the teacher never became part of the student
+        assert not any(k.startswith('teacher') for k in student.state_dict())
+
+
+class TestGetTeacherCallback:
+    """Test the function get_teacher_callback via get_callbacks."""
+
+    def test_get_callbacks_without_teacher_has_no_teacher_callback(self, cfg):
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        assert not any(isinstance(cb, TeacherTargets) for cb in get_callbacks(cfg_tmp))
+
+    def test_get_callbacks_teacher_comes_first(self, cfg):
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.losses_to_use = []
+        cfg_tmp.model.model_type = 'heatmap'
+        with open_dict(cfg_tmp):
+            cfg_tmp.training.teacher = {'model_dir': '/some/dir', 'use_labels': False}
+        names = list(cfg_tmp.data.keypoint_names)
+        teacher = Teacher(torch.nn.Linear(1, 1), names)
+        with patch('lightning_pose.callbacks.Teacher.from_dir', return_value=teacher):
+            callbacks = get_callbacks(cfg_tmp)
+        assert isinstance(callbacks[0], TeacherTargets)
+        assert callbacks[0].use_labels is False
+
+    def test_get_callbacks_teacher_requires_model_dir(self, cfg):
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.model_type = 'heatmap'
+        with open_dict(cfg_tmp):
+            cfg_tmp.training.teacher = {'weight': 1.0}
+        with pytest.raises(ValueError, match='requires model_dir'):
+            get_callbacks(cfg_tmp)
+
+    def test_get_callbacks_teacher_requires_single_view_heatmap(self, cfg):
+        cfg_tmp = copy.deepcopy(cfg)
+        cfg_tmp.model.model_type = 'regression'
+        with open_dict(cfg_tmp):
+            cfg_tmp.training.teacher = {'model_dir': '/some/dir'}
+        with pytest.raises(ValueError, match='single-view heatmap'):
+            get_callbacks(cfg_tmp)
