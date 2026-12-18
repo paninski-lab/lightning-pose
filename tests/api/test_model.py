@@ -32,6 +32,27 @@ class TestCroppedCsvFilePath:
         )
 
 
+class TestImagePredsDirFor:
+    """Test the Model.image_preds_dir_for method."""
+
+    def test_image_preds_dir_for_uses_directory_and_file_names(self, tmp_path):
+        model = Model.__new__(Model)
+        model.model_dir = model.output_dir = tmp_path
+        assert model.image_preds_dir_for(tmp_path / 'frames') == (
+            model.image_preds_dir() / 'frames'
+        )
+        assert model.image_preds_dir_for(tmp_path / 'frames' / 'a.png') == (
+            model.image_preds_dir() / 'a.png'
+        )
+
+    def test_image_preds_dir_for_resolves_relative_paths(self, tmp_path, monkeypatch):
+        (tmp_path / 'frames' / 'sub').mkdir(parents=True)
+        monkeypatch.chdir(tmp_path / 'frames' / 'sub')
+        model = Model.__new__(Model)
+        model.model_dir = model.output_dir = tmp_path
+        assert model.image_preds_dir_for(Path('..')) == model.image_preds_dir() / 'frames'
+
+
 class TestPredictOnLabelCsv:
     """Test the predict_on_label_csv method."""
 

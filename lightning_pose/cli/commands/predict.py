@@ -65,10 +65,9 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
 
             <model_dir>/
             └── image_preds/
-                └── <image_dirname | csv_filename | timestamp>/
+                └── <image_dirname | image_filename | csv_filename>/
                     ├── predictions.csv
-                    ├── predictions_<metric>.csv      (losses)
-                    └── <image_filename>_labeled.png
+                    └── predictions_<metric>.csv      (labeled CSV inputs only)
         """
         ),
         usage=(
@@ -106,7 +105,10 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
             """\
             one or more  video files, image files, CSV files, or directories to run prediction on
 
-            * directories: iterates over videos or images in the directory
+            * directories: iterates over the videos in the directory, and predicts on all of its
+                PNG/JPEG images together (single-view models), writing one predictions.csv
+            * images: PNG/JPEG files, single-view models only. No labels are needed. For a
+                context model, the frame number in each filename locates the neighboring frames
             * CSV file: must be formatted as a label file. predicts on the frames and computes
                 pixel error against keypoint labels
             """
@@ -243,7 +245,7 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
     post_prediction_args.add_argument(
         "--skip_viz",
         action="store_true",
-        help="skip generating prediction-annotated images/videos",
+        help="skip generating prediction-annotated videos",
     )
 
     # For app use only.
@@ -458,18 +460,20 @@ def _predict_multi_type(
     bbox_dir: Path | None = None,
     reader: _Reader | None = None,
 ) -> None:
-    """Run prediction on a single path, dispatching to video, CSV, or directory handling.
+    """Run prediction on a single path, dispatching to video, image, CSV, or directory handling.
 
     Args:
         model: the model to run prediction with.
         path: input file or directory to predict on.
-        skip_viz: if True, skip generating labeled visualization outputs.
+        skip_viz: if True, skip generating labeled videos (images are never labeled).
         skip_existing: if True, skip predictions for which an output CSV already exists.
         progress_file: optional path to write prediction progress as JSON.
         bbox_dir: optional directory containing bbox CSV files. For CSV inputs, ``bbox.csv``
             inside this directory is used. For video inputs, ``<stem>_bbox.csv`` is used.
+            Not supported for image inputs.
     """
     # delay these imports because they're slow
+    from lightning_pose.io.images import is_image_file, list_image_files
     from lightning_pose.io.paths import BBOX_CSV_NAME, PREDICTIONS_CSV_NAME
     from lightning_pose.io.video import (
         bbox_csv_name,
@@ -479,14 +483,10 @@ def _predict_multi_type(
     )
 
     if path.is_dir():
-        image_files = [p for p in path.iterdir() if p.is_file() and p.suffix in [".png", ".jpg"]]
-        video_files = list_video_files(path)
-
-        if len(image_files) > 0:
-            raise NotImplementedError("Predicting on image dir.")
-
         logger.info(f'processing directory {path}')
-        for p in video_files:
+        if list_image_files(path):
+            _predict_images(model, path, skip_existing, bbox_dir)
+        for p in list_video_files(path):
             _predict_multi_type(
                 model, p, skip_viz, skip_existing,
                 progress_file=progress_file,
@@ -519,15 +519,45 @@ def _predict_multi_type(
             csv_file=path,
             bbox_file=bbox_dir / BBOX_CSV_NAME if bbox_dir is not None else None,
         )
-    elif path.suffix in [".png", ".jpg"]:
-        raise NotImplementedError("Not yet implemented: predicting on image files.")
+    elif is_image_file(path):
+        _predict_images(model, path, skip_existing, bbox_dir)
     else:
         logger.warning(
             f'skipping {path}: unsupported input type {path.suffix!r}. '
-            f'Supported inputs are .mp4 video files, directories of .mp4 videos, and .csv '
-            f'label files. Other video formats (e.g. .avi, .mov) must be converted to .mp4 '
-            f'(h.264 codec) first; see the FAQs on video formats.'
+            f'Supported inputs are .mp4 video files, PNG/JPEG image files, directories of '
+            f'these, and .csv label files. Other video formats (e.g. .avi, .mov) must be '
+            f'converted to .mp4 (h.264 codec) first; see the FAQs on video formats.'
         )
+
+
+def _predict_images(
+    model: Model,
+    path: Path,
+    skip_existing: bool,
+    bbox_dir: Path | None = None,
+) -> None:
+    """Predict on an image file, or on all the images in a directory, without labels.
+
+    Args:
+        model: the single-view model to run prediction with.
+        path: an image file, or a directory containing images.
+        skip_existing: if True, skip when the predictions CSV already exists.
+        bbox_dir: must be None; bboxes are only supported for videos and label CSVs.
+
+    Raises:
+        ValueError: if ``bbox_dir`` is given.
+    """
+    from lightning_pose.io.paths import PREDICTIONS_CSV_NAME
+
+    if bbox_dir is not None:
+        raise ValueError(
+            f'--bbox_dir is not supported for image inputs ({path}); pass a label CSV instead'
+        )
+    prediction_csv_file = model.image_preds_dir_for(path) / PREDICTIONS_CSV_NAME
+    if skip_existing and prediction_csv_file.exists():
+        logger.info(f'skipping {path} (prediction file already exists)')
+        return
+    model.predict_on_images(path)
 
 
 def _predict_multi_type_multi_view(

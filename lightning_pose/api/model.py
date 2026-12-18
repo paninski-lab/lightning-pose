@@ -344,6 +344,18 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         """Return the directory where image/CSV predictions are saved."""
         return self._output_path() / "image_preds"
 
+    def image_preds_dir_for(self, path: str | Path) -> Path:
+        """Return the directory :meth:`predict_on_images` writes to for ``path``.
+
+        Args:
+            path: the image file or directory of images that is predicted on.
+
+        Returns:
+            path of the form ``{output_dir}/image_preds/{name}``, where ``name`` is the
+            directory name or the image filename (after resolving, so ``..`` and ``.`` work).
+        """
+        return self.image_preds_dir() / Path(path).resolve().name
+
     def video_preds_dir(self) -> Path:
         """Return the directory where video predictions are saved."""
         return self._output_path() / "video_preds"
@@ -691,7 +703,7 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         # the images are named relative to their folder; an empty label CSV needs no keypoints
         data_dir = images[0].parent.resolve()
         names = [p.name for p in images]
-        output_dir = self.image_preds_dir() / path.resolve().name
+        output_dir = self.image_preds_dir_for(path)
         # the data module splits the frames into train and validation sets and needs at least two,
         # so a lone image is listed twice and the duplicate dropped from the result
         is_lone_image = len(names) == 1
