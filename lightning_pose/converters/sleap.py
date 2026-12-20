@@ -108,7 +108,7 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
     Returns:
         the labels as a DataFrame with a 3-level ``(scorer, bodyparts, coords)`` column
         MultiIndex, indexed by ``labeled-data/<video_stem>/<image>.png``; or None if no
-        instances were found.
+        instances with embedded frames were found.
 
     Raises:
         RuntimeError: if no embedded video groups are found in the file.
@@ -126,17 +126,14 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
                 continue
 
             frames_dataset = cast(h5py.Dataset, hdf_file['frames'])
-            frame_references = {
+            frame_id_to_number = {
                 frame['frame_id']: frame['frame_idx']
                 for frame in frames_dataset
                 if frame['video'] == int(video_group.replace('video', ''))
             }
             frame_numbers_ds = cast(h5py.Dataset, hdf_file[f'{video_group}/frame_numbers'])
-            frame_numbers = frame_numbers_ds[:]
-            frame_id_to_number = {
-                frame_id: frame_numbers[idx]
-                for idx, frame_id in enumerate(frame_references.keys())
-            }
+            # frame rows follow labeling order, not the order of the embedded images
+            embedded_frames = set(frame_numbers_ds[:])
 
             points_dataset = cast(h5py.Dataset, hdf_file['points'])
             instances_dataset = cast(h5py.Dataset, hdf_file['instances'])
@@ -144,12 +141,16 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
 
             data = []
             skeleton_idxs = set()
+            skipped_instances = 0
             for idx, instance in enumerate(instances_dataset):
                 try:
                     frame_id = instance['frame_id']
                     if frame_id not in frame_id_to_number:
                         continue
                     frame_idx = frame_id_to_number[frame_id]
+                    if frame_idx not in embedded_frames:
+                        skipped_instances += 1
+                        continue
                     points = points_dataset[instance['point_id_start']:instance['point_id_end']]
 
                     keypoints_flat = []
@@ -165,6 +166,11 @@ def _extract_labels(pkg_slp_file: Path) -> pd.DataFrame | None:
                 else:
                     if has_skeleton_field:
                         skeleton_idxs.add(int(instance['skeleton']))
+
+            if skipped_instances:
+                logger.warning(
+                    f'{video_filename}: instances skipped for missing images: {skipped_instances}'
+                )
 
             if data:
                 if len(skeleton_idxs) > 1:

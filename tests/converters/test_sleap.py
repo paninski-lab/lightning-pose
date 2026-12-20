@@ -2,6 +2,8 @@
 
 import io
 import json
+from pathlib import Path
+from typing import cast
 
 import h5py
 import numpy as np
@@ -169,6 +171,40 @@ class TestGetSkeletonKeypoints:
 
 class TestExtractLabels:
     """Test the function _extract_labels."""
+
+    @pytest.mark.parametrize('frame_numbers', [(0, 705), (0,), ()])
+    def test_matches_labels_by_frame_number(
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        frame_numbers: tuple[int, ...],
+    ) -> None:
+        """Frame 705 was labeled before frame 0 and may have no embedded image."""
+        slp_file = tmp_path / 'project.pkg.slp'
+        _make_pkg_slp(slp_file, keypoints=('nose',), skeleton_idxs=(0, 0), include_frames=False)
+        with h5py.File(slp_file, 'a') as f:
+            del f['video0/frame_numbers']
+            f.create_dataset('video0/frame_numbers', data=frame_numbers)
+            frames_dtype = cast(h5py.Dataset, f['frames']).dtype
+            del f['frames']
+            f.create_dataset('frames', data=np.array([(0, 0, 705), (1, 0, 0)], dtype=frames_dtype))
+            # one point per instance, in labeling order
+            cast(h5py.Dataset, f['instances'])[:] = [(0, 0, 0, 1), (1, 0, 1, 2)]
+
+        df = _extract_labels(slp_file)
+
+        if not frame_numbers:
+            assert df is None
+            assert caplog.messages == ['vid1.mp4: instances skipped for missing images: 2']
+            return
+
+        assert df is not None
+        assert df.loc['labeled-data/vid1/img00000000.png'].tolist() == [30.0, 40.0]
+        if 705 in frame_numbers:
+            assert df.loc['labeled-data/vid1/img00000705.png'].tolist() == [10.0, 20.0]
+        else:
+            assert len(df) == 1
+            assert caplog.messages == ['vid1.mp4: instances skipped for missing images: 1']
 
     def test_extracts_keypoints(self, tmp_path):
         slp_file = tmp_path / 'project.pkg.slp'
