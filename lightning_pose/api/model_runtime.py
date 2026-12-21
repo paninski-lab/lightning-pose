@@ -156,6 +156,10 @@ def load_model_from_checkpoint(
         cfg_build = copy.deepcopy(cfg)
         with open_dict(cfg_build):
             cfg_build.model.checkpoint = None
+            # inference does not run unsupervised losses; clearing losses_to_use keeps
+            # get_model off the training-only CUDA + DALI check on CPU machines
+            if not data_module:
+                cfg_build.model.losses_to_use = []
             shipped = ckpt_utils.read_backbone_config(ckpt_file)
             if shipped is not None:
                 # build the backbone from its shipped architecture: no download of the

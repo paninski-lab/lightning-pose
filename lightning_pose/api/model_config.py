@@ -56,6 +56,10 @@ def cfg_for_prediction(
     with open_dict(cfg_pred):
         for key, value in TRAINING_ONLY_OPTIONS.items():
             cfg_pred.training[key] = value
+        # unsupervised losses only apply during training and need CUDA + DALI;
+        # clear them so prediction always builds a supervised BaseDataModule
+        if isinstance(cfg_pred, DictConfig) and cfg_pred.get('model') is not None:
+            cfg_pred.model.losses_to_use = []
         if new_csv:
             cfg_pred.data.dataset_names = None
     return cfg_pred

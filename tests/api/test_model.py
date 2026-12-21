@@ -732,3 +732,83 @@ class TestBuildDatamodulePred:
         OmegaConf.set_struct(cfg_copy, True)
         data_module = _build_datamodule_pred(cfg_copy)
         assert data_module.dataset.imgaug_hflip is False  # type: ignore[attr-defined]
+
+
+class TestSemiSupervisedCpuPrediction:
+    """Semi-supervised checkpoints can run prediction on CPU without CUDA or DALI."""
+
+    def test_build_datamodule_pred_clears_semi_supervised_losses_on_cpu(
+        self, cfg, monkeypatch
+    ):
+        """_build_datamodule_pred builds a BaseDataModule even when CUDA is unavailable."""
+        from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
+
+        monkeypatch.setattr(torch.cuda, 'is_available', lambda: False)
+        cfg_semi = copy.deepcopy(cfg)
+        cfg_semi.model.losses_to_use = ['pca_singleview']
+        cfg_semi.data.video_dir = '/nonexistent/unlabeled/videos'
+
+        data_module = _build_datamodule_pred(cfg_semi)
+
+        assert isinstance(data_module, BaseDataModule)
+        assert not isinstance(data_module, UnlabeledDataModule)
+        assert list(cfg_semi.model.losses_to_use) == ['pca_singleview']
+
+    def test_predict_on_label_csv_and_safetensors_load_on_cpu(
+        self, cfg, tmp_path, toy_data_dir, monkeypatch
+    ):
+        """Semi-supervised checkpoints predict on label CSVs and load safetensors on CPU."""
+        import pytorch_lightning as pl
+
+        from lightning_pose.losses.factory import LossFactory
+        from lightning_pose.models import checkpoint as ckpt_utils
+        from lightning_pose.models.heatmap_tracker import SemiSupervisedHeatmapTracker
+
+        monkeypatch.setattr(torch.cuda, 'is_available', lambda: False)
+        cfg_semi = copy.deepcopy(cfg)
+        cfg_semi.data.data_dir = str(Path(toy_data_dir).resolve())
+        cfg_semi.data.video_dir = str(tmp_path / 'missing_videos')
+        cfg_semi.model.losses_to_use = ['pca_singleview']
+        cfg_semi.model.backbone = 'resnet18'
+        cfg_semi.model.backbone_pretrained = False
+
+        loss_factory = LossFactory(losses_params_dict={}, data_module=None)
+        net = SemiSupervisedHeatmapTracker(
+            num_keypoints=cfg_semi.data.num_keypoints,
+            loss_factory=loss_factory,
+            loss_factory_unsupervised=loss_factory,
+            backbone='resnet18',
+            pretrained=False,
+            downsample_factor=cfg_semi.data.get('downsample_factor', 2),
+            torch_seed=0,
+        )
+        model_dir = tmp_path / 'semi_model'
+        ckpt_dir = (
+            model_dir / 'tb_logs' / cfg_semi.model.model_name / 'version_0' / 'checkpoints'
+        )
+        ckpt_dir.mkdir(parents=True)
+        ckpt_path = ckpt_dir / 'epoch=0-step=1.ckpt'
+        torch.save(
+            {
+                'state_dict': net.state_dict(),
+                'hyper_parameters': dict(net.hparams),
+                'pytorch-lightning_version': pl.__version__,
+            },
+            ckpt_path,
+        )
+        OmegaConf.save(cfg_semi, model_dir / 'config.yaml')
+
+        model = Model.from_dir(model_dir)
+        result = model.predict_on_label_csv(Path(toy_data_dir) / 'CollectedData.csv')
+
+        assert (model.image_preds_dir() / 'CollectedData.csv' / 'predictions.csv').is_file()
+        assert (
+            model.image_preds_dir() / 'CollectedData.csv' / 'predictions_pca_singleview_error.csv'
+        ).is_file()
+        assert result.metrics is not None
+
+        st_dir = tmp_path / 'semi_safetensors'
+        ckpt_utils.export_safetensors(ckpt_path, model_dir / 'config.yaml', st_dir)
+        model_st = Model.from_dir(st_dir)
+        model_st._load()
+        assert model_st.model is not None
