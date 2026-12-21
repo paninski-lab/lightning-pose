@@ -719,9 +719,6 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 data_dir=data_dir,
                 output_dir=output_dir,
                 compute_metrics=False,
-                # no labels, so no losses to compute; this also spares semi-supervised models
-                # the unlabeled videos that their data module would otherwise require
-                supervised_only=True,
             )
         if is_lone_image:
             predictions = result.predictions.iloc[:1]
@@ -745,7 +742,6 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
         compute_metrics: bool = True,
         add_train_val_test_set: bool = False,
         bbox_file: str | Path | None = None,
-        supervised_only: bool = False,
     ) -> PredictionResult:
         """Run :meth:`predict_on_label_csv` on an absolute ``csv_file``, writing to ``output_dir``.
 
@@ -756,7 +752,6 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
             compute_metrics: whether to compute pixel error and loss metrics on predictions.
             add_train_val_test_set: see :meth:`predict_on_label_csv`.
             bbox_file: see :meth:`predict_on_label_csv`.
-            supervised_only: build the data module as for a model with no unsupervised losses.
 
         Returns:
             PredictionResult: predictions and, if requested, metrics.
@@ -773,9 +768,6 @@ class Model(_RuntimeMixin):  # pyright: ignore[reportGeneralTypeIssues]
                 'bbox_file': str(bbox_file) if bbox_file is not None else None,
             }
         }
-        if supervised_only:
-            cfg_overrides['model'] = {'losses_to_use': []}
-
         # avoid annotating set=train/val/test for CSV file other than the training CSV file.
         if not add_train_val_test_set:
             cfg_overrides.update({'train_prob': 1, 'val_prob': 0, 'train_frames': 1})
