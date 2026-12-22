@@ -218,6 +218,41 @@ class TestRunSubpixelMaxima:
         assert not torch.isclose(confidences[0, 0], torch.tensor(1.0), 1e-2)
         assert confidences[0, 0] < torch.tensor(0.5)
 
+    def test_bf16_autocast_preserves_subpixel_precision(self):
+        """Soft-argmax stays in fp32 under CPU bf16 autocast so large coords are not rounded."""
+        height, width = 64, 64
+        yy, xx = torch.meshgrid(
+            torch.arange(height, dtype=torch.float32),
+            torch.arange(width, dtype=torch.float32),
+            indexing='ij',
+        )
+        # peaks at x/y > 32 map to > 128 px after 4x upsampling, where bf16 rounds to >= 1 px
+        peaks = [(45.37, 51.63), (55.24, 34.71)]
+        heatmaps = torch.zeros(1, len(peaks), height, width, dtype=torch.float32)
+        for idx, (px, py) in enumerate(peaks):
+            heatmaps[:, idx] = torch.exp(-((xx - px) ** 2 + (yy - py) ** 2) / (2 * 1.5 ** 2))
+        heatmaps = heatmaps / heatmaps.sum(dim=(-2, -1), keepdim=True)
+        temperature = torch.tensor(1000.0)
+
+        preds_fp32, conf_fp32 = run_subpixelmaxima(
+            heatmaps, downsample_factor=2, temperature=temperature,
+        )
+        with torch.autocast(device_type='cpu', dtype=torch.bfloat16):
+            preds_bf16, conf_bf16 = run_subpixelmaxima(
+                heatmaps.to(torch.bfloat16),
+                downsample_factor=2,
+                temperature=temperature,
+            )
+            preds_fp32_under_ac, _ = run_subpixelmaxima(
+                heatmaps, downsample_factor=2, temperature=temperature,
+            )
+
+        assert preds_bf16.dtype == torch.float32
+        assert conf_bf16.dtype == torch.float32
+        assert torch.allclose(preds_bf16, preds_fp32, atol=0.05)
+        assert torch.allclose(conf_bf16, conf_fp32, atol=1e-2)
+        assert torch.equal(preds_fp32_under_ac, preds_fp32)
+
 
 class TestHeatmapHead:
 
