@@ -119,25 +119,31 @@ def run_subpixelmaxima(
 
     """
 
-    # upsample heatmaps
-    for _ in range(downsample_factor):
-        heatmaps = upsample(heatmaps)
-    # find soft argmax
-    # apply the temperature ourselves rather than via spatial_softmax2d's `temperature` argument:
-    # kornia < 0.9 multiplies the input by it (higher = sharper) but kornia >= 0.9 divides
-    softmaxes = spatial_softmax2d(
-        heatmaps * temperature.to(device=heatmaps.device, dtype=heatmaps.dtype),
-    )
-    preds = spatial_expectation2d(softmaxes, normalized_coordinates=False)
-    # compute confidences as softmax value pooled around prediction
-    confidences = evaluate_heatmaps_at_location(heatmaps=softmaxes, locs=preds)
-    # fix grid offsets from upsampling
-    if downsample_factor == 1:
-        preds -= 0.5
-    elif downsample_factor == 2:
-        preds -= 1.5
-    elif downsample_factor == 3:
-        preds -= 2.5
+    # disable autocast and upcast reduced-precision heatmaps to fp32:
+    # bfloat16/float16 soft-argmax quantizes pixel coordinates (e.g. >= 128 px in bf16)
+    with torch.autocast(device_type=heatmaps.device.type, enabled=False):
+        if heatmaps.dtype in (torch.float16, torch.bfloat16):
+            heatmaps = heatmaps.float()
+        # upsample heatmaps
+        for _ in range(downsample_factor):
+            heatmaps = upsample(heatmaps)
+        # find soft argmax
+        # apply the temperature ourselves rather than via spatial_softmax2d's `temperature`
+        # argument: kornia < 0.9 multiplies the input by it (higher = sharper) but kornia >= 0.9
+        # divides
+        softmaxes = spatial_softmax2d(
+            heatmaps * temperature.to(device=heatmaps.device, dtype=heatmaps.dtype),
+        )
+        preds = spatial_expectation2d(softmaxes, normalized_coordinates=False)
+        # compute confidences as softmax value pooled around prediction
+        confidences = evaluate_heatmaps_at_location(heatmaps=softmaxes, locs=preds)
+        # fix grid offsets from upsampling
+        if downsample_factor == 1:
+            preds -= 0.5
+        elif downsample_factor == 2:
+            preds -= 1.5
+        elif downsample_factor == 3:
+            preds -= 2.5
 
     # NOTE: we cannot use
     # `preds.reshape(-1, self.num_targets)`
