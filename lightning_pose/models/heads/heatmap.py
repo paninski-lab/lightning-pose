@@ -121,7 +121,7 @@ def run_subpixelmaxima(
 
     # disable autocast and upcast reduced-precision heatmaps to fp32:
     # bfloat16/float16 soft-argmax quantizes pixel coordinates (e.g. >= 128 px in bf16)
-    with torch.autocast(device_type=heatmaps.device.type, enabled=False):
+    with torch.amp.autocast(device_type=heatmaps.device.type, enabled=False):
         if heatmaps.dtype in (torch.float16, torch.bfloat16):
             heatmaps = heatmaps.float()
         # upsample heatmaps
