@@ -18,6 +18,7 @@ It has a rich GUI that supports the end-to-end workflow: labeling, model managem
 
 Below is a quick start guide; see the full documentation [here](https://lightning-pose.readthedocs.io).
 
+
 ## Installation
 
 Lightning Pose requires a Linux or WSL environment with an NVIDIA GPU. 
