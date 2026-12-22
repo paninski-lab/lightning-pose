@@ -17,6 +17,10 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # pushes and PRs from branches in this repo (writers only) use an environment with no
+    # reviewers; PRs from forks use `axon`, which pauses until a required reviewer approves.
+    # the axon SSH key is stored as a secret in both environments, not at the repo level.
+    environment: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && 'axon-trusted' || 'axon' }}
     steps:
       - name: Checkout source for Codecov file network
         uses: actions/checkout@v7
