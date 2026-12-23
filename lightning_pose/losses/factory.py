@@ -179,7 +179,10 @@ def get_loss_factories(
             elif loss_name == 'pca_singleview':
                 if cfg.data.get('view_names', None) and len(cfg.data.view_names) > 1:
                     raise NotImplementedError(
-                        'The Pose PCA loss is currently not implemented for multiview data.'
+                        'The Pose PCA loss is currently not implemented for multiview data. '
+                        'It fits one 2D pose model and cannot fit a separate model per camera. '
+                        'See https://lightning-pose.readthedocs.io/en/latest/source/'
+                        'user_guide_advanced/unsupervised_losses.html#unsup-loss-pcasv'
                     )
                 else:
                     loss_params_dict['unsupervised'][loss_name][
