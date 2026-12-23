@@ -65,7 +65,7 @@ def split_sizes_from_probabilities(
         train_number -= 1
         val_number += 1
         if train_number < 1:
-            raise ValueError("Must have at least two labeled frames, one train and one validation")
+            raise ValueError('Must have at least two labeled frames, one train and one validation')
 
     # assert that we're using all datapoints
     assert train_number + test_number + val_number == total_number
@@ -83,7 +83,7 @@ def clean_any_nans(data: torch.Tensor, dim: int) -> torch.Tensor:
         return data[:, ~nan_bool]
     elif dim == 1:
         return data[~nan_bool]
-    raise ValueError(f"dim must be 0 or 1, got {dim}")
+    raise ValueError(f'dim must be 0 or 1, got {dim}')
 
 
 def count_frames(video_file: str | Path) -> int:
@@ -143,15 +143,15 @@ def compute_num_train_frames(
             # take this fraction of train frames
             n_train_frames = int(train_frames * len_train_dataset)
         else:
-            raise ValueError("train_frames must be >0")
+            raise ValueError('train_frames must be >0')
 
     return n_train_frames
 
 
 def undo_affine_transform(
-    keypoints: Float[torch.Tensor, "seq_len num_keypoints 2"],
-    transform: Float[torch.Tensor, "seq_len 2 3"] | Float[torch.Tensor, "2 3"],
-) -> Float[torch.Tensor, "seq_len num_keypoints 2"]:
+    keypoints: Float[torch.Tensor, 'seq_len num_keypoints 2'],
+    transform: Float[torch.Tensor, 'seq_len 2 3'] | Float[torch.Tensor, '2 3'],
+) -> Float[torch.Tensor, 'seq_len num_keypoints 2']:
     """Undo an affine transform given a tensor of keypoints and the tranform matrix."""
 
     # add 1s to get keypoints in projective geometry coords
@@ -198,17 +198,17 @@ def undo_affine_transform(
 
 
 def undo_affine_transform_batch(
-    keypoints_augmented: Float[torch.Tensor, "seq_len num_keypointsx2"],
+    keypoints_augmented: Float[torch.Tensor, 'seq_len num_keypointsx2'],
     transforms: (
-        Float[torch.Tensor, "seq_len h w"]
-        | Float[torch.Tensor, "h w"]
-        | Float[torch.Tensor, "seq_len 1"]
+        Float[torch.Tensor, 'seq_len h w']
+        | Float[torch.Tensor, 'h w']
+        | Float[torch.Tensor, 'seq_len 1']
         | Float[torch.Tensor, 1]
-        | Float[torch.Tensor, "num_views h w"]
-        | Float[torch.Tensor, "num_views 1 1"]
+        | Float[torch.Tensor, 'num_views h w']
+        | Float[torch.Tensor, 'num_views 1 1']
     ),
     is_multiview: bool = False,
-) -> Float[torch.Tensor, "seq_len num_keypointsx2"]:
+) -> Float[torch.Tensor, 'seq_len num_keypointsx2']:
     """Potentially undo an affine transform given a tensor of keypoints and the tranform matrix."""
 
     # undo augmentation if needed

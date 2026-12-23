@@ -2,13 +2,13 @@
 FAQs
 #############
 
-.. _faq_greyscale:
+.. _faq_grayscale:
 
-.. dropdown:: Does Lightning Pose support greyscale (single-channel) images and videos?
+.. dropdown:: Does Lightning Pose support grayscale (single-channel) images and videos?
 
-    Yes. Lightning Pose automatically converts single-channel (greyscale) images to
+    Yes. Lightning Pose automatically converts single-channel (grayscale) images to
     three-channel RGB by replicating the luminance channel, so no pre-processing is
-    required on your end. IR cameras, greyscale high-speed cameras, and similar rigs
+    required on your end. IR cameras, grayscale high-speed cameras, and similar rigs
     are fully supported.
 
 .. _faq_video_formats:

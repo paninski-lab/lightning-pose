@@ -151,6 +151,9 @@ See the :ref:`FAQs <faq_oom>` for more information on memory management.
 
 * ``training.optimizer_params.learning_rate`` (*float, default: 1e-3*): optimizer learning rate
 
+* ``training.optimizer_params.weight_decay`` (*float, default: 0.01*): weight decay for AdamW.
+  Set to zero to disable weight decay.
+
 * ``training.lr_scheduler`` (*str, default: multisteplr*): reduce the learning rate by a certain
   factor after a given number of epochs (see ``training.lr_scheduler_params.multisteplr`` below)
 

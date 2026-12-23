@@ -17,7 +17,7 @@ def test_supervised_regression(
     """Test the initialization and training of a supervised regression model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "regression"
+    cfg_tmp.model.model_type = 'regression'
     cfg_tmp.model.losses_to_use = []
     run_model_test(
         cfg=cfg_tmp,
@@ -37,8 +37,8 @@ def test_semisupervised_regression_temporal_pcasingleview(
     """Test the initialization and training of a semi-supervised regression model."""
 
     cfg_tmp = copy.deepcopy(cfg)
-    cfg_tmp.model.model_type = "regression"
-    cfg_tmp.model.losses_to_use = ["temporal", "pca_singleview"]
+    cfg_tmp.model.model_type = 'regression'
+    cfg_tmp.model.losses_to_use = ['temporal', 'pca_singleview']
     run_model_test(
         cfg=cfg_tmp,
         data_module=base_data_module_combined,

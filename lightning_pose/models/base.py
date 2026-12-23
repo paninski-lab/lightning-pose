@@ -64,14 +64,15 @@ def check_if_semi_supervised(losses_to_use: ListConfig | list | None = None) -> 
 
 DEFAULT_LR_SCHEDULER_PARAMS = OmegaConf.create(
     {
-        "milestones": [150, 200, 250],
-        "gamma": 0.5,
+        'milestones': [150, 200, 250],
+        'gamma': 0.5,
     }
 )
 
 DEFAULT_OPTIMIZER_PARAMS = OmegaConf.create(
     {
-        "learning_rate": 1e-3,
+        'learning_rate': 1e-3,
+        'weight_decay': 0.01,
     }
 )
 
@@ -117,15 +118,24 @@ def _apply_defaults_for_lr_scheduler_params(
     Raises:
         LrNotImplementedError: if ``lr_scheduler`` is not a supported scheduler name.
     """
-    if lr_scheduler not in ("multistep_lr", "multisteplr"):
+    if lr_scheduler not in ('multistep_lr', 'multisteplr'):
         raise LrNotImplementedError(lr_scheduler)
 
     if lr_scheduler_params is None:
         lr_scheduler_params = DEFAULT_LR_SCHEDULER_PARAMS
     else:
+        user_params = lr_scheduler_params
         lr_scheduler_params = OmegaConf.merge(
             DEFAULT_LR_SCHEDULER_PARAMS, lr_scheduler_params
         )
+        # the default epoch milestones must not shadow a user-supplied step schedule: their
+        # presence selects per-epoch scheduling (see ``_milestones_and_interval``)
+        if (
+            isinstance(lr_scheduler_params, DictConfig)
+            and 'milestone_steps' in lr_scheduler_params
+            and 'milestones' not in user_params
+        ):
+            del lr_scheduler_params['milestones']
 
     return lr_scheduler_params
 
@@ -145,7 +155,7 @@ def _apply_defaults_for_optimizer_params(
     Raises:
         OptimizerNotImplementedError: if ``optimizer`` is not a supported optimizer name.
     """
-    if optimizer not in ("Adam", "AdamW"):
+    if optimizer not in ('Adam', 'AdamW'):
         raise OptimizerNotImplementedError(optimizer)
 
     if optimizer_params is None:
@@ -158,18 +168,18 @@ def _apply_defaults_for_optimizer_params(
 
 def get_context_from_sequence(
     img_seq: (
-        Float[torch.Tensor, "seq_len RGB image_height image_width"]
-        | Float[torch.Tensor, "seq_len n_features rep_height rep_width"]
+        Float[torch.Tensor, 'seq_len RGB image_height image_width']
+        | Float[torch.Tensor, 'seq_len n_features rep_height rep_width']
     ),
     context_length: int,
 ) -> (
-    Float[torch.Tensor, "seq_len context_length RGB image_height image_width"]
-    | Float[torch.Tensor, "seq_len context_length n_features rep_height rep_width"]
+    Float[torch.Tensor, 'seq_len context_length RGB image_height image_width']
+    | Float[torch.Tensor, 'seq_len context_length n_features rep_height rep_width']
 ):
     """Build overlapping context windows from a sequence of frames or feature maps.
 
     The sequence is padded at the start and end by repeating the first/last element so that
-    every original frame has a full ``context_length``-frame window centred on it.
+    every original frame has a full ``context_length``-frame window centered on it.
 
     Args:
         img_seq: sequence tensor of shape ``(seq_len, ...)``.
@@ -177,7 +187,7 @@ def get_context_from_sequence(
 
     Returns:
         Tensor of shape ``(seq_len, context_length, ...)`` where each row is the context window
-        centred on the corresponding input frame.
+        centered on the corresponding input frame.
     """
     # our goal is to extract 5-frame sequences from this sequence
     img_shape = img_seq.shape[1:]  # e.g., (3, H, W)
@@ -199,17 +209,20 @@ def get_context_from_sequence(
 class BaseFeatureExtractor(LightningModule):
     """Object that contains the base resnet feature extractor."""
 
+    # learning rate of the LoRA adapters (model.lora.lr); None = the global rate
+    lora_lr: float | None = None
+
     def __init__(
         self,
-        backbone: ALLOWED_BACKBONES = "resnet50",
+        backbone: ALLOWED_BACKBONES = 'resnet50',
         pretrained: bool = True,
-        lr_scheduler: str = "multisteplr",
+        lr_scheduler: str = 'multisteplr',
         lr_scheduler_params: DictConfig | ListConfig | dict | None = None,
-        optimizer: str = "Adam",
+        optimizer: str = 'Adam',
         optimizer_params: DictConfig | ListConfig | dict | None = None,
         do_context: bool = False,
         image_size: int = 256,
-        model_type: Literal["heatmap", "regression"] = "heatmap",
+        model_type: Literal['heatmap', 'regression'] = 'heatmap',
         **kwargs: Any,
     ) -> None:
         """A CNN model that takes in images and generates features.
@@ -220,7 +233,9 @@ class BaseFeatureExtractor(LightningModule):
 
         Args:
             backbone: which backbone version to use; defaults to resnet50
-            pretrained: True to load weights pretrained on imagenet (torchvision models only)
+            pretrained: False to build the backbone without its pre-trained weights, which are
+                then expected to come from a checkpoint. Torchvision models and the DINOv2/DINOv3
+                ViTs only: other backbones always load theirs.
             optimizer: optimizer class to instantiate (Adam, AdamW, more to be added in future)
             optimizer_params: arguments to pass to optimizer
             lr_scheduler: how to schedule learning rate
@@ -242,6 +257,7 @@ class BaseFeatureExtractor(LightningModule):
             model_type=model_type,  # for torchvision only
             image_size=image_size,  # for ViTs only
             backbone_checkpoint=kwargs.get('backbone_checkpoint'),  # for ViTMAE's only
+            backbone_config=kwargs.get('backbone_config'),  # for DINO ViTs only
         )
 
         self.lr_scheduler = lr_scheduler
@@ -257,16 +273,16 @@ class BaseFeatureExtractor(LightningModule):
     def get_representations(
         self,
         images: (
-            Float[torch.Tensor, "batch channels image_height image_width"]
-            | Float[torch.Tensor, "batch frames channels image_height image_width"]
-            | Float[torch.Tensor, "seq_len channels image_height image_width"]
-            | Float[torch.Tensor, "batch views frames channels image_height image_width"]
-            | Float[torch.Tensor, "seq_len view frames channels image_height image_width"]
+            Float[torch.Tensor, 'batch channels image_height image_width']
+            | Float[torch.Tensor, 'batch frames channels image_height image_width']
+            | Float[torch.Tensor, 'seq_len channels image_height image_width']
+            | Float[torch.Tensor, 'batch views frames channels image_height image_width']
+            | Float[torch.Tensor, 'seq_len view frames channels image_height image_width']
         ),
         is_multiview: bool = False,
     ) -> (
-        Float[torch.Tensor, "new_batch features rep_height rep_width"]
-        | Float[torch.Tensor, "new_batch features rep_height rep_width frames"]
+        Float[torch.Tensor, 'new_batch features rep_height rep_width']
+        | Float[torch.Tensor, 'new_batch features rep_height rep_width frames']
     ):
         """Forward pass from images to feature maps.
 
@@ -366,7 +382,7 @@ class BaseFeatureExtractor(LightningModule):
                 )
                 # get rid of first and last two frames
                 if tiled_representations.shape[0] < 5:
-                    raise RuntimeError("Not enough valid frames to make a context representation.")
+                    raise RuntimeError('Not enough valid frames to make a context representation.')
                 outputs = tiled_representations[2:-2, :, :, :, :]
 
             elif len(images.shape) == 4:
@@ -386,7 +402,7 @@ class BaseFeatureExtractor(LightningModule):
                 )
                 # get rid of first and last two frames
                 if tiled_representations.shape[0] < 5:
-                    raise RuntimeError("Not enough valid frames to make a context representation.")
+                    raise RuntimeError('Not enough valid frames to make a context representation.')
                 outputs = tiled_representations[2:-2, :, :, :, :]
 
             # for both types of batches, we reshape in the same way
@@ -402,13 +418,13 @@ class BaseFeatureExtractor(LightningModule):
     def forward(
         self,
         images: (
-            Float[torch.Tensor, "batch RGB image_height image_width"]
-            | Float[torch.Tensor, "batch seq_length RGB image_height image_width"]
-            | Float[torch.Tensor, "seq_length RGB image_height image_width"]
+            Float[torch.Tensor, 'batch RGB image_height image_width']
+            | Float[torch.Tensor, 'batch seq_length RGB image_height image_width']
+            | Float[torch.Tensor, 'seq_length RGB image_height image_width']
         ),
     ) -> (
-        Float[torch.Tensor, "new_batch features rep_height rep_width"]
-        | Float[torch.Tensor, "new_batch features rep_height rep_width frames"]
+        Float[torch.Tensor, 'new_batch features rep_height rep_width']
+        | Float[torch.Tensor, 'new_batch features rep_height rep_width frames']
     ):
         """Forward pass from images to representations.
 
@@ -436,15 +452,32 @@ class BaseFeatureExtractor(LightningModule):
         Raises:
             LrNotImplementedError: if ``self.lr_scheduler`` is not supported.
         """
-        if self.lr_scheduler not in ("multistep_lr", "multisteplr"):
+        if self.lr_scheduler not in ('multistep_lr', 'multisteplr'):
             raise LrNotImplementedError(self.lr_scheduler)
         # define a scheduler that reduces the base learning rate
-        milestones = self.lr_scheduler_params.milestones
+        milestones, _ = self._milestones_and_interval()
         gamma = self.lr_scheduler_params.gamma
 
         scheduler = MultiStepLR(optimizer, milestones=milestones, gamma=gamma)
 
         return scheduler
+
+    def _milestones_and_interval(self) -> tuple[list[int], str]:
+        """Pick the scheduler milestones and the interval at which the scheduler steps.
+
+        ``train()`` converts ``milestone_steps`` to epoch ``milestones`` (the historical
+        behavior), so a config carrying both is scheduled per epoch. ``milestone_steps`` alone
+        (left unconverted when epochs do not have a fixed length, e.g. with the temperature
+        sampler) is applied per optimizer step.
+
+        Returns:
+            tuple of the milestones and the Lightning scheduler interval (``'epoch'`` or
+            ``'step'``).
+        """
+        params = self.lr_scheduler_params
+        if 'milestones' not in params and 'milestone_steps' in params:
+            return params.milestone_steps, 'step'
+        return params.milestones, 'epoch'
 
     def get_parameters(self) -> Iterator[torch.nn.Parameter]:
         """Return an iterator over trainable (requires_grad) model parameters.
@@ -462,20 +495,28 @@ class BaseFeatureExtractor(LightningModule):
         params = self.get_parameters()
 
         # init standard adam optimizer
-        if self.optimizer == "Adam":
+        if self.optimizer == 'Adam':
             optimizer = optim.Adam(params, lr=self.optimizer_params.learning_rate)
-        elif self.optimizer == "AdamW":
-            optimizer = optim.AdamW(params, lr=self.optimizer_params.learning_rate)
+        elif self.optimizer == 'AdamW':
+            optimizer = optim.AdamW(
+                params, lr=self.optimizer_params.learning_rate,
+                weight_decay=self.optimizer_params.weight_decay,
+            )
         else:
             raise OptimizerNotImplementedError(self.optimizer)
 
         # get learning rate scheduler
         scheduler = self.get_scheduler(optimizer)
+        _, interval = self._milestones_and_interval()
 
         return {
-            "optimizer": optimizer,
-            "lr_scheduler": scheduler,
-            "monitor": "val_supervised_loss",
+            'optimizer': optimizer,
+            'lr_scheduler': {
+                'scheduler': scheduler,
+                'interval': interval,
+                'frequency': 1,
+            },
+            'monitor': 'val_supervised_loss',
         }
 
 
@@ -509,9 +550,9 @@ class BaseSupervisedTracker(BaseFeatureExtractor):
             | MultiviewLabeledBatchDict
             | MultiviewHeatmapLabeledBatchDict
         ),
-        stage: Literal["train", "val", "test"] | None = None,
+        stage: Literal['train', 'val', 'test'] | None = None,
         anneal_weight: torch.Tensor | None = None,
-    ) -> Float[torch.Tensor, ""]:
+    ) -> Float[torch.Tensor, '']:
         """Compute and log the losses on a batch of labeled data."""
 
         # forward pass; collected true and predicted heatmaps, keypoints
@@ -532,9 +573,9 @@ class BaseSupervisedTracker(BaseFeatureExtractor):
             # multi-GPU training. Performance overhead was found negligible.
 
             # log overall supervised loss
-            self.log(f"{stage}_supervised_loss", loss, prog_bar=True, sync_dist=True)
+            self.log(f'{stage}_supervised_loss', loss, prog_bar=True, sync_dist=True)
             # log supervised pixel_error
-            self.log(f"{stage}_supervised_rmse", loss_rmse, sync_dist=True)
+            self.log(f'{stage}_supervised_rmse', loss_rmse, sync_dist=True)
             # log individual supervised losses
             for log_dict in log_list:
                 self.log(
@@ -554,14 +595,14 @@ class BaseSupervisedTracker(BaseFeatureExtractor):
             | MultiviewHeatmapLabeledBatchDict
         ),
         batch_idx: int,
-    ) -> dict[str, Float[torch.Tensor, ""]]:
+    ) -> dict[str, Float[torch.Tensor, '']]:
         """Base training step, a wrapper around the `evaluate_labeled` method."""
         # on each epoch, self.total_unsupervised_importance is modified by the
         # AnnealWeight callback
-        if hasattr(self, "total_unsupervised_importance"):
+        if hasattr(self, 'total_unsupervised_importance'):
             unsup_importance = cast(torch.Tensor, self.total_unsupervised_importance)
             self.log(
-                "total_unsupervised_importance",
+                'total_unsupervised_importance',
                 unsup_importance,
                 prog_bar=True,
                 # don't need to sync_dist because this is always the same across processes.
@@ -569,8 +610,8 @@ class BaseSupervisedTracker(BaseFeatureExtractor):
             anneal_weight = unsup_importance
         else:
             anneal_weight = None
-        loss = self.evaluate_labeled(batch_dict, "train", anneal_weight=anneal_weight)
-        return {"loss": loss}
+        loss = self.evaluate_labeled(batch_dict, 'train', anneal_weight=anneal_weight)
+        return {'loss': loss}
 
     def validation_step(
         self,
@@ -583,7 +624,7 @@ class BaseSupervisedTracker(BaseFeatureExtractor):
         batch_idx: int,
     ) -> None:
         """Base validation step, a wrapper around the `evaluate_labeled` method."""
-        self.evaluate_labeled(batch_dict, "val")
+        self.evaluate_labeled(batch_dict, 'val')
 
     def test_step(
         self,
@@ -596,7 +637,7 @@ class BaseSupervisedTracker(BaseFeatureExtractor):
         batch_idx: int,
     ) -> None:
         """Base test step, a wrapper around the `evaluate_labeled` method."""
-        self.evaluate_labeled(batch_dict, "test")
+        self.evaluate_labeled(batch_dict, 'test')
 
 
 class SemiSupervisedTrackerMixin(BaseSupervisedTracker if TYPE_CHECKING else object):
@@ -627,9 +668,9 @@ class SemiSupervisedTrackerMixin(BaseSupervisedTracker if TYPE_CHECKING else obj
     def evaluate_unlabeled(
         self,
         batch_dict: UnlabeledBatchDict | MultiviewUnlabeledBatchDict,
-        stage: Literal["train", "val", "test"] | None = None,
+        stage: Literal['train', 'val', 'test'] | None = None,
         anneal_weight: float | torch.Tensor = 1.0,
-    ) -> Float[torch.Tensor, ""]:
+    ) -> Float[torch.Tensor, '']:
         """Compute and log the losses on a batch of unlabeled data (frames only)."""
 
         # forward pass: collect predicted heatmaps and keypoints
@@ -661,14 +702,14 @@ class SemiSupervisedTrackerMixin(BaseSupervisedTracker if TYPE_CHECKING else obj
         self,
         batch_dict: SemiSupervisedBatchDict | SemiSupervisedHeatmapBatchDict,
         batch_idx: int,
-    ) -> dict[str, Float[torch.Tensor, ""]]:
+    ) -> dict[str, Float[torch.Tensor, '']]:
         """Training step computes and logs both supervised and unsupervised losses."""
 
         # on each epoch, self.total_unsupervised_importance is modified by the
         # AnnealWeight callback
         unsup_importance = self.total_unsupervised_importance
         self.log(
-            "total_unsupervised_importance",
+            'total_unsupervised_importance',
             unsup_importance,
             prog_bar=True,
             # don't need to sync_dist because this is always the same across processes.
@@ -680,8 +721,8 @@ class SemiSupervisedTrackerMixin(BaseSupervisedTracker if TYPE_CHECKING else obj
         # - keypoints
         # - heatmaps
         loss_super = self.evaluate_labeled(
-            batch_dict=batch_dict["labeled"],
-            stage="train",
+            batch_dict=batch_dict['labeled'],
+            stage='train',
             anneal_weight=unsup_importance,
         )
 
@@ -689,13 +730,13 @@ class SemiSupervisedTrackerMixin(BaseSupervisedTracker if TYPE_CHECKING else obj
         # train_batch["unlabeled"] contains:
         # - images
         loss_unsuper = self.evaluate_unlabeled(
-            batch_dict=batch_dict["unlabeled"],
-            stage="train",
+            batch_dict=batch_dict['unlabeled'],
+            stage='train',
             anneal_weight=unsup_importance,
         )
 
         # log total loss
         total_loss = loss_super + loss_unsuper
-        self.log("total_loss", total_loss, prog_bar=True, sync_dist=True)
+        self.log('total_loss', total_loss, prog_bar=True, sync_dist=True)
 
-        return {"loss": total_loss}
+        return {'loss': total_loss}

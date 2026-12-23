@@ -58,7 +58,7 @@ __all__ = [
 
 
 # ---------------------------------------------------------------------------------------------
-# Output filename conventions (one place, so writers and "skip existing" checks agree)
+# output filename conventions (one place, so writers and "skip existing" checks agree)
 # ---------------------------------------------------------------------------------------------
 
 def prediction_csv_name(video: str | Path) -> str:
@@ -77,7 +77,7 @@ def labeled_video_name(video: str | Path) -> str:
 
 
 # ---------------------------------------------------------------------------------------------
-# Single-file primitives
+# single-file primitives
 # ---------------------------------------------------------------------------------------------
 
 def is_video_file(path: str | Path, suffixes: tuple[str, ...] = VIDEO_SUFFIXES) -> bool:
@@ -118,7 +118,7 @@ def list_video_files(
 
 
 # ---------------------------------------------------------------------------------------------
-# Guards
+# guards
 # ---------------------------------------------------------------------------------------------
 
 def has_videos(video_dir: str | Path | None) -> bool:
@@ -151,7 +151,7 @@ def require_videos(video_dir: str | Path | None, purpose: str) -> None:
 
 
 # ---------------------------------------------------------------------------------------------
-# Multiview filename parsing
+# multiview filename parsing
 # ---------------------------------------------------------------------------------------------
 
 def filename_matches_view(filename: str | Path, view_name: str) -> bool:
@@ -208,7 +208,7 @@ def extract_session_name_from_video(video_filename: str, view_names: list[str]) 
     if view_name is None:
         return name_without_ext
 
-    session_name = name_without_ext.replace(f"_{view_name}", "")
+    session_name = name_without_ext.replace(f'_{view_name}', '')
     if session_name == name_without_ext:
         # view name was found but not in the expected "_<view>" form (e.g. a hyphen was used
         # instead); the session name below still contains the view name, so this video likely
@@ -242,20 +242,20 @@ def match_videos_to_views(
         ValueError: if a file matches multiple views, or no file is found for a view.
     """
     assert len(video_files) == len(view_names), (
-        f"{len(video_files)} != {len(view_names)}"
+        f'{len(video_files)} != {len(view_names)}'
     )
     video_files_by_view: dict[str, Path] = {}
     for view_name in view_names:
-        # Search all the video_files for a match.
+        # search all the video_files for a match.
         for video_file in video_files:
             if filename_matches_view(video_file.name, view_name):
                 if view_name not in video_files_by_view:
                     video_files_by_view[view_name] = video_file
                 else:
-                    raise ValueError(f"File matches multiple views: {video_file}")
-        # After the search if nothing was added to dict, there is a problem.
+                    raise ValueError(f'File matches multiple views: {video_file}')
+        # after the search if nothing was added to dict, there is a problem.
         if view_name not in video_files_by_view:
-            raise ValueError(f"File not found for view: {view_name}")
+            raise ValueError(f'File not found for view: {view_name}')
 
     return video_files_by_view
 
@@ -328,7 +328,7 @@ def group_videos_by_session(
 
 
 # ---------------------------------------------------------------------------------------------
-# Directory-level entry points
+# directory-level entry points
 # ---------------------------------------------------------------------------------------------
 
 @overload
@@ -375,7 +375,7 @@ def get_videos_in_dir(
     suffixes = VIDEO_SUFFIXES if return_mp4_only else ('.mp4', '.avi', '.mov')
     video_files = list_video_files(video_dir, suffixes=suffixes)
     if len(video_files) == 0:
-        raise OSError(f"Did not find any valid video files in {video_dir}")
+        raise OSError(f'Did not find any valid video files in {video_dir}')
 
     if not view_names:
         return [str(f) for f in video_files]
@@ -410,7 +410,7 @@ def normalize_video_paths(
     video_paths: list[str] | list[list[str]] | str,
     view_names: list[str] | None = None,
 ) -> list[str] | list[list[str]]:
-    """Validate and normalise video paths, returning a flat or nested list of mp4 paths.
+    """Validate and normalize video paths, returning a flat or nested list of mp4 paths.
 
     Accepts a single file path, a list of file paths, or a directory and returns a flat list of
     video paths for single-view models, or a nested list ``(views × sessions)`` for multi-view
@@ -419,7 +419,7 @@ def normalize_video_paths(
     Args:
         video_paths: single video file path, list of video file paths (flat, or nested per view
             for multiview), or a directory.
-        view_names: if provided, organise the paths by view name for a multi-view model.
+        view_names: if provided, organize the paths by view name for a multi-view model.
 
     Returns:
         For single-view: ``list[str]`` of mp4 file paths.
@@ -442,7 +442,7 @@ def normalize_video_paths(
         filenames = get_videos_in_dir(video_paths, view_names=view_names)
     else:
         raise ValueError(
-            "`video_paths_list` must be a list of files, a single file, or a directory name"
+            '`video_paths_list` must be a list of files, a single file, or a directory name'
         )
     unsupported = [
         f

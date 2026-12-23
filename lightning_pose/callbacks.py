@@ -4,7 +4,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import lightning.pytorch as pl
 import torch
@@ -17,14 +17,17 @@ from lightning.pytorch.callbacks import (
 )
 from omegaconf import DictConfig, ListConfig
 
+from lightning_pose.models.teacher import Teacher, mix_targets
+
 logger = logging.getLogger(__name__)
 
 # to ignore imports for sphix-autoapidoc
 __all__ = [
-    "AnnealWeight",
-    "UnfreezeBackbone",
-    "PatchMasking",
-    "get_callbacks",
+    'AnnealWeight',
+    'UnfreezeBackbone',
+    'PatchMasking',
+    'TeacherTargets',
+    'get_callbacks',
 ]
 
 
@@ -61,7 +64,7 @@ class AnnealWeight(Callback):
         # pl_module.register_buffer(self.attr_name, torch.tensor(self.init_val))
         setattr(pl_module, self.attr_name, torch.tensor(self.init_val))
 
-    def on_train_epoch_start(self, trainer: "pl.Trainer", pl_module: "pl.LightningModule") -> None:
+    def on_train_epoch_start(self, trainer: 'pl.Trainer', pl_module: 'pl.LightningModule') -> None:
         """Increment the annealed weight attribute at the start of each training epoch."""
         if pl_module.current_epoch <= self.freeze_until_epoch:
             pass
@@ -79,8 +82,10 @@ class UnfreezeBackbone(Callback):
     """Callback that ramps up the backbone learning rate from 0 to `upsampling_lr` on
     `unfreeze_epoch` or `unfreeze_step`.
 
-    Starts LR at `initial_ratio * upsampling_lr`. Grows lr by a factor of `warm_up_ratio` per
-    epoch or step. Once LR reaches `upsampling_lr`, keeps it in sync with `upsampling_lr`.
+    Starts LR at `initial_ratio * upsampling_lr`. With the default ``ramp='geometric'``, grows
+    lr by a factor of `warm_up_ratio` per epoch or step; with ``ramp='linear'`` (step mode
+    only), grows it linearly over `ramp_steps` steps. Once LR reaches `upsampling_lr`, keeps it
+    in sync with `upsampling_lr`.
 
     Use instead of pl.callbacks.BackboneFinetuning in order to use multi-GPU (DDP). See
     lightning-ai/pytorch-lightning#20340 for context.
@@ -102,6 +107,8 @@ class UnfreezeBackbone(Callback):
         unfreeze_step: int | None = None,
         initial_ratio: float = 0.1,
         warm_up_ratio: float = 1.5,
+        ramp: Literal['geometric', 'linear'] = 'geometric',
+        ramp_steps: int | None = None,
     ) -> None:
         """Initialize UnfreezeBackbone callback.
 
@@ -111,15 +118,42 @@ class UnfreezeBackbone(Callback):
             unfreeze_epoch: epoch at which to begin unfreezing the backbone.
             unfreeze_step: global step at which to begin unfreezing the backbone.
             initial_ratio: backbone LR starts at ``initial_ratio * upsampling_lr``.
-            warm_up_ratio: backbone LR is multiplied by this factor each epoch/step during warm-up.
+            warm_up_ratio: backbone LR is multiplied by this factor each epoch/step during the
+                geometric ramp (the default 1.5 per step reaches full LR ~6 steps after
+                unfreezing, which can collapse ViT-B runs at that step).
+            ramp: how the backbone LR rises from ``initial_ratio * upsampling_lr`` to
+                ``upsampling_lr``: ``'geometric'`` (multiply by ``warm_up_ratio`` each
+                epoch/step) or ``'linear'`` (evenly over ``ramp_steps`` steps).
+            ramp_steps: length of the linear ramp in steps; required for ``ramp='linear'``
+                (which needs ``unfreeze_step``) and not allowed for ``ramp='geometric'``.
+
+        Raises:
+            ValueError: if not exactly one of ``unfreeze_epoch`` and ``unfreeze_step`` is given,
+                if ``ramp`` is not recognized, or if ``ramp_steps``/``unfreeze_step`` are
+                inconsistent with it.
         """
-        assert (unfreeze_epoch is None) != (
-            unfreeze_step is None
-        ), "Exactly one must be provided."
+        if (unfreeze_epoch is None) == (unfreeze_step is None):
+            given = 'both were' if unfreeze_epoch is not None else 'neither was'
+            raise ValueError(
+                f'exactly one of unfreeze_epoch and unfreeze_step must be given, but {given} '
+                f'(from training.unfreezing_epoch / training.unfreezing_step: use '
+                f'unfreezing_step with step-based training, unfreezing_epoch with epoch-based)'
+            )
         self.unfreeze_epoch = unfreeze_epoch
         self.unfreeze_step = unfreeze_step
         self.initial_ratio = initial_ratio
         self.warm_up_ratio = warm_up_ratio
+        if ramp not in ('geometric', 'linear'):
+            raise ValueError(f"ramp must be 'geometric' or 'linear', got '{ramp}'")
+        if ramp == 'linear':
+            if unfreeze_step is None:
+                raise ValueError("ramp='linear' needs unfreeze_step (a step-based schedule)")
+            if not ramp_steps or ramp_steps <= 0:
+                raise ValueError("ramp='linear' needs a positive ramp_steps")
+        elif ramp_steps is not None:
+            raise ValueError("ramp_steps is only used with ramp='linear'")
+        self.ramp = ramp
+        self.ramp_steps = ramp_steps
         self._warmed_up = False
 
     def on_train_batch_start(
@@ -130,19 +164,19 @@ class UnfreezeBackbone(Callback):
         batch_idx: int,
     ) -> None:
         """Adjust the backbone learning rate at the start of each training batch."""
-        # Once backbone_lr warms up to upsampling_lr, this callback does nothing.
-        # Control of backbone lr is then the sole job of the main lr scheduler.
+        # once backbone_lr warms up to upsampling_lr, this callback does nothing.
+        # control of backbone lr is then the sole job of the main lr scheduler.
         if self._warmed_up:
             return
 
         optimizer = pl_module.optimizers()
         assert not isinstance(optimizer, list)
-        # Check our assumptions about param group indices
-        assert optimizer.param_groups[0]["name"] == "backbone"
+        # check our assumptions about param group indices
+        assert optimizer.param_groups[0]['name'] == 'backbone'
 
-        head_lr = optimizer.param_groups[1]["lr"]
+        head_lr = optimizer.param_groups[1]['lr']
 
-        optimizer.param_groups[0]["lr"] = self._get_backbone_lr(
+        optimizer.param_groups[0]['lr'] = self._get_backbone_lr(
             pl_module.global_step, pl_module.current_epoch, head_lr
         )
 
@@ -159,31 +193,39 @@ class UnfreezeBackbone(Callback):
         assert not self._warmed_up
 
         # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
-        # In the code below, the variables are named in terms of epoch,
+        # in the code below, the variables are named in terms of epoch,
         # but the same logic applies for steps, conveniently enough.
-        # So if we're in "step mode", plug in steps into epoch variables.
+        # so if we're in "step mode", plug in steps into epoch variables.
         # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
         unfreeze_epoch = self.unfreeze_epoch
         if self.unfreeze_step is not None:
             unfreeze_epoch = self.unfreeze_step
             assert current_step is not None
             current_epoch = current_step
-        # After this point, use `unfreeze_epoch` instead of `self.unfreeze_[epoch|step]`.
-        # Main logic begins:
+        # after this point, use `unfreeze_epoch` instead of `self.unfreeze_[epoch|step]`.
+        # main logic begins:
         assert unfreeze_epoch is not None
 
-        # Before unfreeze, learning_rate is 0.
+        # before unfreeze, learning_rate is 0.
         if current_epoch < unfreeze_epoch:
             return 0.0
 
-        # On unfreeze, initialize learning rate.
-        # Remember this initial value for warm up.
+        # on unfreeze, initialize learning rate.
+        # remember this initial value for warm up.
         if current_epoch == unfreeze_epoch:
             self._initial_lr = self.initial_ratio * upsampling_lr
             return self._initial_lr
 
-        # Warm up: compute inital_ratio * epoch_ratio ** epochs_since_thaw.
-        # Use stored initial_ratio rather than recomputing it since
+        # linear ramp (ramp='linear', step mode only): initial_ratio -> 1 over ramp_steps.
+        elif self.ramp == 'linear':
+            assert self.ramp_steps is not None
+            frac = min((current_epoch - unfreeze_epoch) / self.ramp_steps, 1.0)
+            if frac >= 1.0:
+                self._warmed_up = True
+                return upsampling_lr
+            return upsampling_lr * (self.initial_ratio + frac * (1 - self.initial_ratio))
+        # warm up: compute inital_ratio * epoch_ratio ** epochs_since_thaw.
+        # use stored initial_ratio rather than recomputing it since
         # upsampling_lr is subject to change via the scheduler.
         else:  # current_epoch > unfreeze_epoch
             epochs_since_thaw = current_epoch - unfreeze_epoch
@@ -212,7 +254,7 @@ class PatchMasking(Callback):
         """
         super().__init__()
 
-        # Initialize curriculum masking
+        # initialize curriculum masking
         self.curriculum_masking = PatchMasker(
             patch_mask_config=patch_mask_config,
             patch_seed=patch_seed,
@@ -229,36 +271,36 @@ class PatchMasking(Callback):
         if not self.curriculum_masking.use_patch_masking:
             return
 
-        # Extract images from batch
+        # extract images from batch
         if isinstance(batch, dict):
-            if "images" in batch:
-                images = batch["images"]
-            elif "frames" in batch:
-                images = batch["frames"]
+            if 'images' in batch:
+                images = batch['images']
+            elif 'frames' in batch:
+                images = batch['frames']
             else:
                 return
         else:
-            # Handle case where batch is just images
+            # handle case where batch is just images
             images = batch
 
-        # Apply masking
+        # apply masking
         masked_images, patch_mask = self.curriculum_masking.apply_patch_masking(
             images,
             training_step=trainer.global_step,
             is_training=True,
         )
 
-        # Update the batch with masked images
+        # update the batch with masked images
         if isinstance(batch, dict):
-            if "images" in batch:
-                batch["images"] = masked_images
-            elif "frames" in batch:
-                batch["frames"] = masked_images
+            if 'images' in batch:
+                batch['images'] = masked_images
+            elif 'frames' in batch:
+                batch['frames'] = masked_images
         else:
-            # Replace the batch entirely
+            # replace the batch entirely
             batch = masked_images
 
-        # Store patch mask for potential use in loss computation
+        # store patch mask for potential use in loss computation
         pl_module.current_patch_mask = patch_mask
 
     def on_train_epoch_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
@@ -268,10 +310,84 @@ class PatchMasking(Callback):
 
         schedule_info = self.curriculum_masking.get_training_schedule_info(trainer.global_step)
 
-        # Log curriculum information - only log numeric values
+        # log curriculum information - only log numeric values
         pl_module.log(
-            "patch_mask_ratio", schedule_info['mask_ratio'],
+            'patch_mask_ratio', schedule_info['mask_ratio'],
             on_step=False, on_epoch=True, prog_bar=True,
+        )
+
+
+class TeacherTargets(Callback):
+    """Replace a batch's heatmap targets with a teacher's, where the teacher should supply them.
+
+    Runs on ``on_train_batch_start``: the batch's images go through the teacher, and
+    :func:`~lightning_pose.models.teacher.mix_targets` rewrites ``batch['heatmaps']`` and adds
+    ``batch['heatmaps_weights']``. The student and the heatmap loss only see targets and
+    weights, so they do not know (or care) where those came from: adaptation (labels where
+    present, teacher elsewhere) and distillation (teacher everywhere) differ only in
+    ``use_labels``. Validation batches are untouched, so validation metrics stay on the labels.
+
+    Must come before any callback that alters ``batch['images']`` (e.g. :class:`PatchMasking`),
+    so that the teacher sees the clean images.
+    """
+
+    def __init__(
+        self,
+        teacher: Teacher,
+        keypoint_names: list[str],
+        weight: float = 1.0,
+        use_labels: bool = True,
+        keypoints: list[str] | None = None,
+        peak_weighted: bool = True,
+    ) -> None:
+        """Initialize TeacherTargets.
+
+        Args:
+            teacher: the teacher model.
+            keypoint_names: the student's keypoint names, in channel order.
+            weight: loss weight of teacher-supplied targets relative to labeled ones.
+            use_labels: keep labels where present (adaptation) or take every channel the teacher
+                knows from the teacher (distillation).
+            keypoints: restrict the teacher to these keypoints; ``None`` uses all it shares with
+                the student.
+            peak_weighted: weight teacher targets by their heatmap peak; see ``mix_targets``.
+
+        Raises:
+            ValueError: if ``weight`` is not positive, or the channel match fails.
+        """
+        if weight <= 0:
+            raise ValueError(f'teacher weight must be > 0, got {weight}')
+        self.teacher = teacher
+        self.idx_student, self.idx_teacher = teacher.channel_map(keypoint_names, keypoints)
+        self.weight = weight
+        self.use_labels = use_labels
+        self.peak_weighted = peak_weighted
+
+    def setup(self, trainer: Trainer, pl_module: LightningModule, stage: str) -> None:
+        """Move the teacher to the student's device; each process holds its own copy."""
+        self.teacher.to(pl_module.device)
+
+    def on_train_batch_start(
+        self,
+        trainer: Trainer,
+        pl_module: LightningModule,
+        batch: Any,
+        batch_idx: int,
+    ) -> None:
+        """Rewrite the labeled part of the batch in place."""
+        # semi-supervised batches nest the labeled part
+        labeled = batch['labeled'] if 'labeled' in batch else batch
+        # callback hooks run outside the module's autocast: apply the trainer's precision
+        with trainer.precision_plugin.forward_context():
+            heatmaps_teacher = self.teacher(labeled['images'])
+        labeled['heatmaps'], labeled['heatmaps_weights'] = mix_targets(
+            heatmaps_labels=labeled['heatmaps'],
+            heatmaps_teacher=heatmaps_teacher,
+            idx_student=self.idx_student,
+            idx_teacher=self.idx_teacher,
+            weight=self.weight,
+            use_labels=self.use_labels,
+            peak_weighted=self.peak_weighted,
         )
 
 
@@ -295,19 +411,19 @@ class PatchMasker:
         """
         self.patch_seed = patch_seed
 
-        # Parse patch masking configuration
+        # parse patch masking configuration
         if patch_mask_config is None:
             patch_mask_config = {}
 
-        self.patch_init_step = patch_mask_config.get("init_step", 700)
-        self.patch_final_step = patch_mask_config.get("final_step", 5000)
-        self.patch_init_ratio = patch_mask_config.get("init_ratio", 0.1)
-        self.patch_final_ratio = patch_mask_config.get("final_ratio", 0.5)
+        self.patch_init_step = patch_mask_config.get('init_step', 700)
+        self.patch_final_step = patch_mask_config.get('final_step', 5000)
+        self.patch_init_ratio = patch_mask_config.get('init_ratio', 0.1)
+        self.patch_final_ratio = patch_mask_config.get('final_ratio', 0.5)
 
-        # Automatically enable patch masking if final_ratio > 0
+        # automatically enable patch masking if final_ratio > 0
         self.use_patch_masking = self.patch_final_ratio > 0.0
 
-        # Validate patch_seed is set for reproducibility
+        # validate patch_seed is set for reproducibility
         if self.use_patch_masking and patch_seed is None:
             logger.warning(
                 'patch_seed is None but patch masking is enabled; '
@@ -330,15 +446,15 @@ class PatchMasker:
         num_patches_h = height // patch_size
         num_patches_w = width // patch_size
 
-        if not is_training:  # Not in training mode
-            # Calculate patch size (assuming 16x16 patches for ViT)
+        if not is_training:  # not in training mode
+            # calculate patch size (assuming 16x16 patches for ViT)
             total_patches_per_view = num_patches_h * num_patches_w
 
-            # Create patch mask with all patches kept (1)
+            # create patch mask with all patches kept (1)
             patch_mask = torch.ones(batch_size, num_views, total_patches_per_view, device=device)
             return images, patch_mask
 
-        # Calculate current mask ratio
+        # calculate current mask ratio
         # start with no masking until patch_init_step
         if training_step < self.patch_init_step:
             mask_ratio = 0.0
@@ -351,44 +467,44 @@ class PatchMasker:
                 + progress * (self.patch_final_ratio - self.patch_init_ratio)
             )
 
-        # Calculate patch dimensions (assuming 16x16 patches for ViT)
+        # calculate patch dimensions (assuming 16x16 patches for ViT)
         total_patches_per_view = num_patches_h * num_patches_w
         patches_to_mask_per_view = int(mask_ratio * total_patches_per_view)
 
-        # Initialize masks
+        # initialize masks
         patch_mask = torch.ones(batch_size, num_views, total_patches_per_view, device=device)
         masked_images = images.clone()
 
-        # Apply patch masking per batch sample and view
+        # apply patch masking per batch sample and view
         for batch_idx in range(batch_size):
             for view_idx in range(num_views):
                 if patches_to_mask_per_view > 0:
-                    # Create a deterministic seed for this specific combination
-                    # Same patches are masked for the same training step, batch, and view
-                    # Using multiplication to avoid seed collisions between different combinations
+                    # create a deterministic seed for this specific combination
+                    # same patches are masked for the same training step, batch, and view
+                    # using multiplication to avoid seed collisions between different combinations
                     deterministic_seed = (
                         self.patch_seed
                         + training_step
                         + batch_idx * 1000
                         + view_idx * 100
                     )
-                    # Create a local generator instead of modifying global torch seed
+                    # create a local generator instead of modifying global torch seed
                     local_generator = torch.Generator(device=device)
                     local_generator.manual_seed(deterministic_seed)
 
-                    # Random patch selection with local generator
+                    # random patch selection with local generator
                     patch_indices = torch.randperm(
                         total_patches_per_view,
                         device=device,
                         generator=local_generator
                     )[:patches_to_mask_per_view]
                     patch_mask[batch_idx, view_idx, patch_indices] = 0
-                    # Zero out the selected patches
+                    # zero out the selected patches
                     for patch_idx in patch_indices:
-                        # Convert patch index to spatial coordinates
+                        # convert patch index to spatial coordinates
                         patch_h = (patch_idx // num_patches_w) * patch_size
                         patch_w = (patch_idx % num_patches_w) * patch_size
-                        # Zero out the patch region
+                        # zero out the patch region
                         masked_images[
                             batch_idx,
                             view_idx,
@@ -409,7 +525,7 @@ class PatchMasker:
         if self.use_patch_masking:
             return self.apply_patch_masking(images, training_step, is_training)
         else:
-            # No masking - return original images and dummy mask
+            # no masking - return original images and dummy mask
             batch_size, num_views = images.shape[:2]
             device = images.device
             dummy_mask = torch.ones(batch_size, num_views, device=device)
@@ -423,7 +539,7 @@ class PatchMasker:
         if self.use_patch_masking:
             if current_step < self.patch_init_step:
                 current_mask_ratio = 0.0
-                curriculum_progress = "0.0%"
+                curriculum_progress = '0.0%'
                 steps_to_patch_masking = self.patch_init_step - current_step
                 steps_to_max_masking = self.patch_final_step - current_step
             else:
@@ -433,21 +549,21 @@ class PatchMasker:
                     self.patch_init_ratio
                     + progress * (self.patch_final_ratio - self.patch_init_ratio)
                 )
-                curriculum_progress = f"{progress * 100:.1f}%"
+                curriculum_progress = f'{progress * 100:.1f}%'
                 steps_to_patch_masking = 0
                 steps_to_max_masking = max(0, self.patch_final_step - current_step)
         else:
             current_mask_ratio = 0.0
-            curriculum_progress = "0.0%"
+            curriculum_progress = '0.0%'
             steps_to_max_masking = 0
             steps_to_patch_masking = 0
 
         return {
-            "step": current_step,
-            "mask_ratio": current_mask_ratio,
-            "curriculum_progress": curriculum_progress,
-            "steps_to_patch_masking": steps_to_patch_masking,
-            "steps_to_max_masking": steps_to_max_masking
+            'step': current_step,
+            'mask_ratio': current_mask_ratio,
+            'curriculum_progress': curriculum_progress,
+            'steps_to_patch_masking': steps_to_patch_masking,
+            'steps_to_max_masking': steps_to_max_masking
         }
 
     def should_start_patch_masking(
@@ -475,39 +591,39 @@ class JSONInferenceProgressTracker(Callback):
         self.current_step = 0
         self.total_steps = 0
 
-        # Ensure the file exists (or is cleared) and the directory is available
+        # ensure the file exists (or is cleared) and the directory is available
         Path(self.filepath).parent.mkdir(parents=True, exist_ok=True)
         self._save_progress(0, 1)
 
     def _save_progress(self, current: int, total: int) -> None:
         """Helper function to write the progress dictionary to the JSON file."""
         progress_data = {
-            "completed": current,
-            "total": total,
-            "timestamp": time.time(),
+            'completed': current,
+            'total': total,
+            'timestamp': time.time(),
         }
 
-        # Use a temporary file and rename to ensure atomic write,
+        # use a temporary file and rename to ensure atomic write,
         # preventing external readers from getting a half-written file.
         filepath = Path(self.filepath)
         temp_filepath = filepath.with_name(f'{filepath.name}.tmp')
         try:
-            with open(temp_filepath, "w") as f:
+            with open(temp_filepath, 'w') as f:
                 json.dump(progress_data, f, indent=4)
             temp_filepath.replace(filepath)
         except Exception as e:
-            # Handle potential file I/O errors gracefully
+            # handle potential file I/O errors gracefully
             logger.error(f'error saving progress to JSON: {e}')
             temp_filepath.unlink(missing_ok=True)
 
     def on_predict_start(self, trainer: Trainer, pl_module: LightningModule) -> None:
         """Called when prediction starts."""
 
-        # Calculate the total number of batches to predict
-        self.total_steps = int(trainer.num_predict_batches[0])  # Assumes one dataloader
+        # calculate the total number of batches to predict
+        self.total_steps = int(trainer.num_predict_batches[0])  # assumes one dataloader
         self.current_step = 0
 
-        # Save initial state
+        # save initial state
         self._save_progress(self.current_step, self.total_steps)
 
     def on_predict_batch_end(
@@ -522,12 +638,12 @@ class JSONInferenceProgressTracker(Callback):
         """Called when a prediction batch ends."""
         self.current_step += 1
 
-        # Save updated progress
+        # save updated progress
         self._save_progress(self.current_step, self.total_steps)
 
     def on_predict_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
         """Called when prediction finishes."""
-        # Save final state
+        # save final state
         self._save_progress(self.total_steps, self.total_steps)
 
 
@@ -550,7 +666,7 @@ class JSONTrainingProgressTracker(Callback):
         self.total = 0
 
         Path(self.filepath).parent.mkdir(parents=True, exist_ok=True)
-        # Initialize with a base state (0 completed out of 1 total placeholder)
+        # initialize with a base state (0 completed out of 1 total placeholder)
         self._save_progress(0, 1)
 
     def _save_progress(self, completed: int, total: int) -> None:
@@ -560,11 +676,11 @@ class JSONTrainingProgressTracker(Callback):
         information that we should not entirely overwrite.
         """
         progress_data = {
-            "status": "TRAINING" if completed < total else "EVALUATING",
-            "progress": {
-                "completed": completed,
-                "total": total,
-                "timestamp": time.time(),
+            'status': 'TRAINING' if completed < total else 'EVALUATING',
+            'progress': {
+                'completed': completed,
+                'total': total,
+                'timestamp': time.time(),
             },
         }
 
@@ -575,33 +691,33 @@ class JSONTrainingProgressTracker(Callback):
                 existing_file_contents = json.load(f)
         new_file_contents = {**existing_file_contents, **progress_data}
 
-        # Use a temporary file and rename to ensure atomic write,
+        # use a temporary file and rename to ensure atomic write,
         # preventing external readers from getting a half-written file.
         temp_filepath = filepath.with_name(f'{filepath.name}.tmp')
         try:
-            with open(temp_filepath, "w") as f:
+            with open(temp_filepath, 'w') as f:
                 json.dump(new_file_contents, f, indent=4)
             temp_filepath.replace(filepath)
         except Exception as e:
-            # Handle potential file I/O errors gracefully
+            # handle potential file I/O errors gracefully
             logger.error(f'error saving progress to JSON: {e}')
             temp_filepath.unlink(missing_ok=True)
 
     def on_train_start(self, trainer: Trainer, pl_module: LightningModule) -> None:
         """Called when training starts."""
 
-        # Determine tracking mode based on Trainer configuration
+        # determine tracking mode based on Trainer configuration
         max_epochs = trainer.max_epochs if trainer.max_epochs is not None else 0
         max_steps = trainer.max_steps if trainer.max_steps is not None else 0
 
-        # Default to epoch tracking unless max_epochs is 0 or -1 (unlimited)
+        # default to epoch tracking unless max_epochs is 0 or -1 (unlimited)
         self.total, self.steps_mode = max_epochs, False
         if not self.total or max_epochs == -1:
             self.total, self.steps_mode = max_steps, True
 
         self.current = 0
 
-        # Save initial state
+        # save initial state
         self._save_progress(self.current, self.total)
 
     def on_train_batch_end(
@@ -627,10 +743,49 @@ class JSONTrainingProgressTracker(Callback):
 
     def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
         """Called when training finishes."""
-        self.current = self.total  # Ensure completed == total
+        self.current = self.total  # ensure completed == total
         self._save_progress(self.current, self.total)
 
         logger.info(f'training finished; final status saved to {self.filepath}')
+
+
+def get_teacher_callback(cfg: DictConfig | ListConfig) -> TeacherTargets:
+    """Build the :class:`TeacherTargets` callback from ``cfg.training.teacher``.
+
+    Args:
+        cfg: hydra config; ``training.teacher`` has ``model_dir`` (a trained model directory)
+            and optionally ``weight`` (default 1), ``use_labels`` (default True),
+            ``keypoints`` (default: all shared with the student) and ``peak_weighted``
+            (default True).
+
+    Returns:
+        the callback, with the teacher loaded on the cpu.
+
+    Raises:
+        ValueError: if the model is not a single-view heatmap model, ``model_dir`` is missing,
+            or the teacher and student heatmaps cannot match.
+    """
+    teacher_cfg = cfg.training.teacher
+    if cfg.model.model_type != 'heatmap':
+        raise ValueError('training.teacher is implemented for single-view heatmap models only')
+    if not teacher_cfg.get('model_dir'):
+        raise ValueError('training.teacher requires model_dir, a trained model directory')
+    teacher = Teacher.from_dir(teacher_cfg.model_dir)
+    callback = TeacherTargets(
+        teacher=teacher,
+        keypoint_names=list(cfg.data.keypoint_names),
+        weight=float(teacher_cfg.get('weight', 1.0)),
+        use_labels=bool(teacher_cfg.get('use_labels', True)),
+        keypoints=(
+            list(teacher_cfg.keypoints) if teacher_cfg.get('keypoints') else None
+        ),
+        peak_weighted=bool(teacher_cfg.get('peak_weighted', True)),
+    )
+    logger.info(
+        f'teacher {teacher_cfg.model_dir}: supplies {len(callback.idx_student)} channels, '
+        f'weight {callback.weight:g}, use_labels={callback.use_labels}'
+    )
+    return callback
 
 
 def get_callbacks(
@@ -666,6 +821,11 @@ def get_callbacks(
     """
     callbacks = []
 
+    # first: it must see the images before any callback alters them
+    teacher_cfg = cfg.training.get('teacher')
+    if teacher_cfg:
+        callbacks.append(get_teacher_callback(cfg))
+
     if early_stopping:
         early_stopping_cb = EarlyStopping(
             monitor='val_supervised_loss',
@@ -679,12 +839,14 @@ def get_callbacks(
         unfreeze_epoch = cfg.training.get('unfreezing_epoch')
         unfreeze_backbone_callback = UnfreezeBackbone(
             unfreeze_step=unfreeze_step, unfreeze_epoch=unfreeze_epoch,
+            ramp=cfg.training.get('unfreezing_ramp', 'geometric'),
+            ramp_steps=cfg.training.get('unfreezing_ramp_steps'),
         )
         callbacks.append(unfreeze_backbone_callback)
 
     if lr_monitor:
         # this callback should be added after UnfreezeBackbone in order to log its learning rate
-        lr_monitor_cb = LearningRateMonitor(logging_interval='epoch')
+        lr_monitor_cb = LearningRateMonitor(logging_interval='step')
         callbacks.append(lr_monitor_cb)
 
     if checkpointing:

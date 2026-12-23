@@ -13,6 +13,7 @@ from collections.abc import Generator
 from datetime import datetime
 from pathlib import Path
 
+import imgaug
 import lightning.pytorch as pl
 import numpy as np
 import torch
@@ -28,20 +29,17 @@ from lightning_pose.data import (
     get_imgaug_transform,
 )
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
+from lightning_pose.io.paths import return_absolute_data_paths, return_absolute_path
+from lightning_pose.io.videos import has_videos
 from lightning_pose.losses import get_loss_factories
 from lightning_pose.models import get_model
 from lightning_pose.utils import pretty_print_cfg, pretty_print_str
 from lightning_pose.utils.device import get_accelerator
-from lightning_pose.utils.io import (
-    return_absolute_data_paths,
-    return_absolute_path,
-)
-from lightning_pose.utils.io_video import has_videos
 
 logger = logging.getLogger(__name__)
 
 # to ignore imports for sphinx-autoapidoc
-__all__ = ["train"]
+__all__ = ['train']
 
 
 # TODO: Replace with contextlib.chdir in python 3.11.
@@ -79,7 +77,7 @@ def calculate_steps_per_epoch(data_module: BaseDataModule) -> int:
     train_dataset_length = len(data_module.train_dataset)
     steps_per_epoch = math.ceil(train_dataset_length / data_module.train_batch_size)
 
-    # To understand why we do this, see 'max_size_cycle' in UnlabeledDataModule.
+    # to understand why we do this, see 'max_size_cycle' in UnlabeledDataModule.
     if isinstance(data_module, UnlabeledDataModule):
         steps_per_epoch = max(10, steps_per_epoch)
     return steps_per_epoch
@@ -100,13 +98,13 @@ def train(
     Returns:
         trained Model instance.
     """
-    # Default to cwd for backwards compatibility. Future: make model_dir required.
+    # default to cwd for backwards compatibility. Future: make model_dir required.
     model_dir = Path(model_dir or Path.cwd())
     model_dir.mkdir(parents=True, exist_ok=True)
-    status_file_path = model_dir / "train_status.json"
+    status_file_path = model_dir / 'train_status.json'
     with chdir(model_dir):
         model = _train(cfg, status_file=status_file_path)
-    # Comment out the above, and uncomment the below to skip
+    # comment out the above, and uncomment the below to skip
     # training and go straight to post-training analysis:
     # model = Model.from_dir(Path.cwd())
 
@@ -116,15 +114,15 @@ def train(
         _evaluate_on_training_dataset(model, suffix='_test')
         _predict_test_videos(model)
 
-    # Update status file to COMPLETED
+    # update status file to COMPLETED
     try:
         with open(status_file_path) as f:
             status_file_contents = json.load(f)
     except FileNotFoundError:
         status_file_contents = {}
-    status_file_contents["status"] = "COMPLETED"
-    status_tmp_path = status_file_path.with_suffix(".json.tmp")
-    with open(status_tmp_path, "w") as f:
+    status_file_contents['status'] = 'COMPLETED'
+    status_tmp_path = status_file_path.with_suffix('.json.tmp')
+    with open(status_tmp_path, 'w') as f:
         json.dump(status_file_contents, f)
     status_tmp_path.replace(status_file_path)
 
@@ -170,7 +168,7 @@ def _evaluate_on_training_dataset(model: Model, suffix: str | None = None) -> No
             if suffix:
                 csv_file = csv_file.with_stem(csv_file.stem + suffix)
             csv_files.append(csv_file)
-        if model.config.cfg.data.get("camera_params_file"):
+        if model.config.cfg.data.get('camera_params_file'):
             camera_params_file = _absolute_csv_file(
                 model.config.cfg.data.camera_params_file,
                 model.config.cfg.data.data_dir,
@@ -188,7 +186,7 @@ def _evaluate_on_training_dataset(model: Model, suffix: str | None = None) -> No
         # the CLI remap command.
         bbox_files = None
 
-        # This is how the code would look without the hack
+        # this is how the code would look without the hack
         # if model.config.cfg.data.get("bbox_file"):
         #     bbox_files = []
         #     for bbox_file in model.config.cfg.data.bbox_file:
@@ -206,9 +204,9 @@ def _evaluate_on_training_dataset(model: Model, suffix: str | None = None) -> No
     if suffix:
         pretty_print_str(f"Predicting {suffix.lstrip('_')} images...")
     else:
-        pretty_print_str("Predicting train/val/test images...")
+        pretty_print_str('Predicting train/val/test images...')
 
-    # Run prediction and metric computation.
+    # run prediction and metric computation.
     if model.config.is_multi_view():
         model.predict_on_label_csv_multiview(
             csv_file_per_view=csv_files,
@@ -227,23 +225,23 @@ def _evaluate_on_training_dataset(model: Model, suffix: str | None = None) -> No
             add_train_val_test_set=(suffix is None),
         )
 
-    # Copy prediction files to legacy location in model dir.
+    # copy prediction files to legacy location in model dir.
     for i, csv_file in enumerate(csv_files):
         if len(csv_files) > 1:
             view_name = model.config.cfg.data.view_names[i]
-        # Copy output files to model_dir for backward-compatibility.
-        # New users should look up these files in image_preds.
-        for p_file in (model.image_preds_dir() / csv_file.name).glob("predictions*.csv"):
-            m = re.match(r"predictions(.*)\.csv", p_file.name)
-            metric_suffix = m[1] if m else ""
-            out_file = "predictions"
+        # copy output files to model_dir for backward-compatibility.
+        # new users should look up these files in image_preds.
+        for p_file in (model.image_preds_dir() / csv_file.name).glob('predictions*.csv'):
+            m = re.match(r'predictions(.*)\.csv', p_file.name)
+            metric_suffix = m[1] if m else ''
+            out_file = 'predictions'
             if len(csv_files) > 1:
-                out_file += "_" + view_name
+                out_file += '_' + view_name
             if metric_suffix:
                 out_file += metric_suffix
             if suffix:
                 out_file += suffix
-            out_file += ".csv"
+            out_file += '.csv'
             out_file = model.model_dir / out_file
 
             shutil.copy(p_file, out_file)
@@ -267,7 +265,7 @@ def _predict_test_videos(model: Model) -> None:
                 f'({model.config.cfg.eval.test_videos_directory}); skipping video prediction'
             )
             return
-        pretty_print_str("Predicting videos in cfg.eval.test_videos_directory...")
+        pretty_print_str('Predicting videos in cfg.eval.test_videos_directory...')
         # dealing with multiview
         if model.config.is_multi_view():
             for video_file_per_view in model.config.test_video_files_multiview():
@@ -278,7 +276,7 @@ def _predict_test_videos(model: Model) -> None:
                 )
         else:
             for video_file in model.config.test_video_files_singleview():
-                pretty_print_str(f"Predicting video: {video_file}...")
+                pretty_print_str(f'Predicting video: {video_file}...')
 
                 model.predict_on_video_file(
                     Path(video_file),
@@ -298,10 +296,12 @@ def _train(cfg: DictConfig | ListConfig, status_file: Path | None = None) -> Mod
     """
     # reset all seeds
     seed = 0
-    os.environ["PYTHONHASHSEED"] = str(seed)
+    os.environ['PYTHONHASHSEED'] = str(seed)
     torch.manual_seed(seed)
     np.random.seed(seed)
     random.seed(seed)
+    # imgaug keeps its own global RNG; seed it for reproducible augmentation
+    imgaug.seed(int(cfg.training.rng_seed_data_pt))
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
 
@@ -319,7 +319,7 @@ def _train(cfg: DictConfig | ListConfig, status_file: Path | None = None) -> Mod
     data_dir, video_dir = return_absolute_data_paths(data_cfg=cfg.data)
 
     # ----------------------------------------------------------------------------------
-    # Set up data/model objects
+    # set up data/model objects
     # ----------------------------------------------------------------------------------
 
     # imgaug transform
@@ -336,10 +336,12 @@ def _train(cfg: DictConfig | ListConfig, status_file: Path | None = None) -> Mod
 
     steps_per_epoch = calculate_steps_per_epoch(data_module)
 
-    # convert milestone_steps to milestones if applicable (before `get_model`).
+    # convert milestone_steps to milestones if applicable (before `get_model`). Skipped with the
+    # temperature sampler, whose epochs vary in length: the steps are then applied per step.
     if (
-        "multisteplr" in cfg.training.lr_scheduler_params
-        and "milestone_steps" in cfg.training.lr_scheduler_params.multisteplr
+        'multisteplr' in cfg.training.lr_scheduler_params
+        and 'milestone_steps' in cfg.training.lr_scheduler_params.multisteplr
+        and data_module.train_sampler is None
     ):
         milestone_steps = cfg.training.lr_scheduler_params.multisteplr.milestone_steps
         milestones = [math.ceil(s / steps_per_epoch) for s in milestone_steps]
@@ -347,7 +349,7 @@ def _train(cfg: DictConfig | ListConfig, status_file: Path | None = None) -> Mod
             cfg.training.lr_scheduler_params.multisteplr.milestones = milestones
 
     # convert patch masking epochs if applicable (before `get_callbacks`)
-    if "patch_mask" in cfg.training and "init_epoch" in cfg.training.patch_mask:
+    if 'patch_mask' in cfg.training and 'init_epoch' in cfg.training.patch_mask:
         init_step = math.ceil(cfg.training.patch_mask.init_epoch * steps_per_epoch)
         final_step = math.ceil(cfg.training.patch_mask.final_epoch * steps_per_epoch)
         with open_dict(cfg):
@@ -358,15 +360,23 @@ def _train(cfg: DictConfig | ListConfig, status_file: Path | None = None) -> Mod
     model = get_model(cfg=cfg, data_module=data_module, loss_factories=loss_factories)
 
     # ----------------------------------------------------------------------------------
-    # Save configuration in output directory
+    # save configuration in output directory
     # ----------------------------------------------------------------------------------
-    # Done before training; files will exist even if script dies prematurely.
+    # done before training; files will exist even if script dies prematurely.
     hydra_output_directory = Path.cwd()
     logger.info(f'hydra output directory: {hydra_output_directory}')
 
     # save config file
-    dest_config_file = hydra_output_directory / "config.yaml"
+    dest_config_file = hydra_output_directory / 'config.yaml'
     OmegaConf.save(config=cfg, f=dest_config_file, resolve=False)
+
+    # save train/val split manifest for multi-dataset runs; downstream consumers
+    # (temperature sampler, evaluation) must be reproducible from this file alone
+    split_manifest = data_module.split_manifest()
+    if split_manifest is not None:
+        dest_manifest_file = Path(hydra_output_directory) / 'split_manifest.json'
+        dest_manifest_file.write_text(json.dumps(split_manifest, indent=2) + '\n')
+        logger.info(f'saved multi-dataset split manifest: {dest_manifest_file}')
 
     # save labeled data file(s)
     if isinstance(cfg.data.csv_file, str):
@@ -385,24 +395,24 @@ def _train(cfg: DictConfig | ListConfig, status_file: Path | None = None) -> Mod
         shutil.copyfile(src_csv_file, dest_csv_file)
 
     # ----------------------------------------------------------------------------------
-    # Set up and run training
+    # set up and run training
     # ----------------------------------------------------------------------------------
 
     # logger
-    logger_tb = TensorBoardLogger("tb_logs", name=cfg.model.model_name)
-    # Log hydra config to tensorboard as helpful metadata.
+    logger_tb = TensorBoardLogger('tb_logs', name=cfg.model.model_name)
+    # log hydra config to tensorboard as helpful metadata.
     for key, value in cfg.items():
         logger_tb.experiment.add_text(
-            f"hydra_config_{key}",
-            f"```\n{value if isinstance(value, str) else OmegaConf.to_yaml(value)}```",
+            f'hydra_config_{key}',
+            f'```\n{value if isinstance(value, str) else OmegaConf.to_yaml(value)}```',
         )
 
     # early stopping, learning rate monitoring, model checkpointing, backbone unfreezing
     callbacks = get_callbacks(
         cfg,
-        early_stopping=cfg.training.get("early_stopping", False),
+        early_stopping=cfg.training.get('early_stopping', False),
         lr_monitor=True,
-        ckpt_every_n_epochs=cfg.training.get("ckpt_every_n_epochs", None),
+        ckpt_every_n_epochs=cfg.training.get('ckpt_every_n_epochs', None),
         status_file=status_file,
     )
 
@@ -412,16 +422,16 @@ def _train(cfg: DictConfig | ListConfig, status_file: Path | None = None) -> Mod
 
     # initialize to Trainer defaults. Note max_steps defaults to -1.
     min_steps, max_steps, min_epochs, max_epochs = (None, -1, None, None)
-    if "min_steps" in cfg.training:
+    if 'min_steps' in cfg.training:
         min_steps = cfg.training.min_steps
         max_steps = cfg.training.max_steps
     else:
         min_epochs = cfg.training.min_epochs
         max_epochs = cfg.training.max_epochs
 
-    # Unlike min_epoch/min_step, both of these are valid to specify.
-    check_val_every_n_epoch = cfg.training.get("check_val_every_n_epoch", 1)
-    val_check_interval = cfg.training.get("val_check_interval")
+    # unlike min_epoch/min_step, both of these are valid to specify.
+    check_val_every_n_epoch = cfg.training.get('check_val_every_n_epoch', 1)
+    val_check_interval = cfg.training.get('val_check_interval')
 
     trainer = pl.Trainer(
         accelerator=get_accelerator(),
@@ -435,18 +445,20 @@ def _train(cfg: DictConfig | ListConfig, status_file: Path | None = None) -> Mod
         log_every_n_steps=cfg.training.log_every_n_steps,
         callbacks=callbacks,
         logger=logger_tb,
-        # To understand why we set this, see 'max_size_cycle' in UnlabeledDataModule.
-        limit_train_batches=cfg.training.get("limit_train_batches") or steps_per_epoch,
-        accumulate_grad_batches=cfg.training.get("accumulate_grad_batches", 1),
-        profiler=cfg.training.get("profiler", None),
+        # to understand why we set this, see 'max_size_cycle' in UnlabeledDataModule.
+        limit_train_batches=cfg.training.get('limit_train_batches') or steps_per_epoch,
+        accumulate_grad_batches=cfg.training.get('accumulate_grad_batches', 1),
+        # clip the global gradient norm (None = off, the stock behavior)
+        gradient_clip_val=cfg.training.get('gradient_clip_val', None),
+        profiler=cfg.training.get('profiler', None),
         sync_batchnorm=True,
     )
 
     # train model!
     trainer.fit(model=model, datamodule=data_module)
 
-    # When devices > 0, lightning creates a process per device.
-    # Kill processes other than the main process, otherwise they all go forward.
+    # when devices > 0, lightning creates a process per device.
+    # kill processes other than the main process, otherwise they all go forward.
     if not trainer.is_global_zero:
         sys.exit(0)
 

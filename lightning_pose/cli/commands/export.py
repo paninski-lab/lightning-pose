@@ -21,7 +21,7 @@ _ONNX_PRECISION_CHOICES = get_args(_OnnxPrecision)
 def register_parser(subparsers: Any) -> argparse.ArgumentParser:
     """Register the export command parser."""
     export_parser = subparsers.add_parser(
-        "export",
+        'export',
         description=textwrap.dedent(
             """\
         Exports a trained model to an optimized inference format.
@@ -43,48 +43,48 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
           --onnx-precision.
         """
         ),
-        usage="litpose export <model_dir> [OPTIONS]",
+        usage='litpose export <model_dir> [OPTIONS]',
     )
     export_parser.add_argument(
-        "model_dir", type=types.existing_model_dir, help="path to a model directory"
+        'model_dir', type=types.existing_model_dir, help='path to a model directory'
     )
     export_parser.add_argument(
-        "--runtime",
+        '--runtime',
         choices=sorted(_RUNTIME_CHOICES),
-        default="onnx",
-        help="inference format to export to. Default: onnx.",
+        default='onnx',
+        help='inference format to export to. Default: onnx.',
     )
     export_parser.add_argument(
-        "--onnx-precision",
+        '--onnx-precision',
         choices=sorted(_ONNX_PRECISION_CHOICES),
-        default="fp16",
+        default='fp16',
         help=(
-            "weight precision baked into the exported file. Unlike "
-            "`litpose predict --precision`, this changes the exported weights "
-            "themselves rather than the precision of a forward pass. For "
-            "--runtime tensorrt, selects which existing ONNX export to build "
-            "the engine from. Default: fp16."
+            'weight precision baked into the exported file. Unlike '
+            '`litpose predict --precision`, this changes the exported weights '
+            'themselves rather than the precision of a forward pass. For '
+            '--runtime tensorrt, selects which existing ONNX export to build '
+            'the engine from. Default: fp16.'
         ),
     )
     export_parser.add_argument(
-        "--max-batch-size",
+        '--max-batch-size',
         type=int,
         default=8,
         help=(
-            "only used with --runtime tensorrt. Upper bound of the "
-            "dynamic-shape batch profile the engine is built for; inference "
-            "at a batch size above this fails. Default: 8."
+            'only used with --runtime tensorrt. Upper bound of the '
+            'dynamic-shape batch profile the engine is built for; inference '
+            'at a batch size above this fails. Default: 8.'
         ),
     )
     export_parser.add_argument(
-        "--opt-batch-size",
+        '--opt-batch-size',
         type=int,
         default=None,
         help=(
-            "only used with --runtime tensorrt. Batch size the engine is "
-            "optimized for; defaults to --max-batch-size. Correctness holds "
-            "for any batch size in [1, max-batch-size], but performance is "
-            "best near this value."
+            'only used with --runtime tensorrt. Batch size the engine is '
+            'optimized for; defaults to --max-batch-size. Correctness holds '
+            'for any batch size in [1, max-batch-size], but performance is '
+            'best near this value.'
         ),
     )
     return export_parser
@@ -92,14 +92,14 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
 
 def get_parser() -> argparse.ArgumentParser:
     """Return an ArgumentParser for the `litpose export` subcommand (for docs)."""
-    parser = argparse.ArgumentParser(prog="litpose")
-    subparsers = parser.add_subparsers(dest="command")
+    parser = argparse.ArgumentParser(prog='litpose')
+    subparsers = parser.add_subparsers(dest='command')
     return register_parser(subparsers)
 
 
 def handle(args: argparse.Namespace) -> None:
     """Handle the export command."""
-    # Delay this import because it's slow.
+    # delay this import because it's slow.
     from lightning_pose.api import Model
 
     model = Model.from_dir(args.model_dir)

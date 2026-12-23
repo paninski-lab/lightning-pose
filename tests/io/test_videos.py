@@ -1,4 +1,4 @@
-"""Tests for lightning_pose.utils.io_video."""
+"""Tests for lightning_pose.io.videos."""
 
 import logging
 import os
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from lightning_pose.utils.io_video import (
+from lightning_pose.io.videos import (
     bbox_csv_name,
     extract_session_name_from_video,
     extract_view_name_from_video,
@@ -184,7 +184,7 @@ class TestRequireVideos:
 
 
 def test_get_videos_in_dir(toy_data_dir, tmpdir):
-    videos_dir = os.path.join(toy_data_dir, "videos")
+    videos_dir = os.path.join(toy_data_dir, 'videos')
 
     # --------------------
     # single view tests
@@ -194,15 +194,15 @@ def test_get_videos_in_dir(toy_data_dir, tmpdir):
     assert len(video_list) == 1
 
     # test 2: two videos
-    test_2_dir = os.path.join(str(tmpdir), "test_2")
+    test_2_dir = os.path.join(str(tmpdir), 'test_2')
     os.makedirs(test_2_dir)
-    shutil.copyfile(video_list[0], os.path.join(test_2_dir, "vid1.mp4"))
-    shutil.copyfile(video_list[0], os.path.join(test_2_dir, "vid2.mp4"))
+    shutil.copyfile(video_list[0], os.path.join(test_2_dir, 'vid1.mp4'))
+    shutil.copyfile(video_list[0], os.path.join(test_2_dir, 'vid2.mp4'))
     video_list_2 = get_videos_in_dir(test_2_dir)
     assert len(video_list_2) == 2
 
     # test 3: don't pick up non-video files
-    shutil.copyfile(video_list[0], os.path.join(test_2_dir, "vid3.xyz"))
+    shutil.copyfile(video_list[0], os.path.join(test_2_dir, 'vid3.xyz'))
     video_list_3 = get_videos_in_dir(test_2_dir)
     assert len(video_list_3) == 2
     assert all([v1 == v2 for v1, v2 in zip(video_list_2, video_list_3, strict=True)])
@@ -210,14 +210,14 @@ def test_get_videos_in_dir(toy_data_dir, tmpdir):
     # --------------------
     # multiview tests
     # --------------------
-    view_names = ["top", "bot"]
+    view_names = ['top', 'bot']
 
     # test 4: single video for each view
-    test_4_dir = os.path.join(str(tmpdir), "test_4")
+    test_4_dir = os.path.join(str(tmpdir), 'test_4')
     os.makedirs(test_4_dir)
     for view_name in view_names:
         shutil.copyfile(
-            video_list[0], os.path.join(test_4_dir, f"vid1_{view_name}.mp4")
+            video_list[0], os.path.join(test_4_dir, f'vid1_{view_name}.mp4')
         )
     video_list_4 = get_videos_in_dir(test_4_dir, view_names=view_names)
     assert len(video_list_4) == len(view_names)
@@ -227,7 +227,7 @@ def test_get_videos_in_dir(toy_data_dir, tmpdir):
     # test 5: two videos for each view
     for view_name in view_names:
         shutil.copyfile(
-            video_list[0], os.path.join(test_4_dir, f"vid2_{view_name}.mp4")
+            video_list[0], os.path.join(test_4_dir, f'vid2_{view_name}.mp4')
         )
     video_list_5 = get_videos_in_dir(test_4_dir, view_names=view_names)
     assert len(video_list_5) == len(view_names)
@@ -235,7 +235,7 @@ def test_get_videos_in_dir(toy_data_dir, tmpdir):
         assert len(v_list) == 2
 
     # test 6: ignore a video if it doesn't match the provided views
-    shutil.copyfile(video_list[0], os.path.join(test_4_dir, "vid2_view3.mp4"))
+    shutil.copyfile(video_list[0], os.path.join(test_4_dir, 'vid2_view3.mp4'))
     video_list_6 = get_videos_in_dir(test_4_dir, view_names=view_names)
     assert len(video_list_6) == len(view_names)
     for v_list in video_list_6:
@@ -243,7 +243,7 @@ def test_get_videos_in_dir(toy_data_dir, tmpdir):
 
     # test 7: fail if there is a mismatch in number of videos across views
     shutil.copyfile(
-        video_list[0], os.path.join(test_4_dir, f"vid3_{view_names[0]}.mp4")
+        video_list[0], os.path.join(test_4_dir, f'vid3_{view_names[0]}.mp4')
     )
     with pytest.raises(ValueError, match='vid3.*missing'):
         get_videos_in_dir(test_4_dir, view_names=view_names)
@@ -268,7 +268,7 @@ class TestNormalizeVideoPathsSuffix:
 
 
 def test_normalize_video_paths(toy_data_dir, tmpdir):
-    videos_dir = os.path.join(toy_data_dir, "videos")
+    videos_dir = os.path.join(toy_data_dir, 'videos')
 
     # --------------------
     # single view tests
@@ -278,10 +278,10 @@ def test_normalize_video_paths(toy_data_dir, tmpdir):
     assert len(video_list) == 1
 
     # test 2: pass directory, two videos
-    test_2_dir = os.path.join(str(tmpdir), "test_2")
+    test_2_dir = os.path.join(str(tmpdir), 'test_2')
     os.makedirs(test_2_dir)
-    shutil.copyfile(video_list[0], os.path.join(test_2_dir, "vid1.mp4"))
-    shutil.copyfile(video_list[0], os.path.join(test_2_dir, "vid2.mp4"))
+    shutil.copyfile(video_list[0], os.path.join(test_2_dir, 'vid1.mp4'))
+    shutil.copyfile(video_list[0], os.path.join(test_2_dir, 'vid2.mp4'))
     video_list_2 = normalize_video_paths(test_2_dir)
     assert len(video_list_2) == 2
 
@@ -299,14 +299,14 @@ def test_normalize_video_paths(toy_data_dir, tmpdir):
     # --------------------
     # simple testing here, more thorough testing in test_get_videos_in_dir
 
-    view_names = ["top", "bot"]
+    view_names = ['top', 'bot']
 
     # test 5: single video for each view
-    test_5_dir = os.path.join(str(tmpdir), "test_5")
+    test_5_dir = os.path.join(str(tmpdir), 'test_5')
     os.makedirs(test_5_dir)
     for view_name in view_names:
         shutil.copyfile(
-            video_list[0], os.path.join(test_5_dir, f"vid1_{view_name}.mp4")
+            video_list[0], os.path.join(test_5_dir, f'vid1_{view_name}.mp4')
         )
     video_list_5 = normalize_video_paths(test_5_dir, view_names=view_names)
     assert len(video_list_5) == len(view_names)
@@ -316,81 +316,81 @@ def test_normalize_video_paths(toy_data_dir, tmpdir):
 
 
 def test_match_videos_to_views():
-    # Simple case: files are in reverse order of the views.
+    # simple case: files are in reverse order of the views.
     view_to_file = match_videos_to_views(
-        [Path("a/simple_top.mp4"), Path("a/simple_bot.mp4")], ["bot", "top"]
+        [Path('a/simple_top.mp4'), Path('a/simple_bot.mp4')], ['bot', 'top']
     )
     assert view_to_file == {
-        "bot": Path("a/simple_bot.mp4"),
-        "top": Path("a/simple_top.mp4"),
+        'bot': Path('a/simple_bot.mp4'),
+        'top': Path('a/simple_top.mp4'),
     }
 
     # we just match based on view matching, we don't care about diffs in the rest of the string
     # TBD whether this is the desired behavior.
     view_to_file = match_videos_to_views(
-        [Path("a/complex_top_2.mp4"), Path("a/simple_bot.mp4")], ["bot", "top"]
+        [Path('a/complex_top_2.mp4'), Path('a/simple_bot.mp4')], ['bot', 'top']
     )
     assert view_to_file == {
-        "bot": Path("a/simple_bot.mp4"),
-        "top": Path("a/complex_top_2.mp4"),
+        'bot': Path('a/simple_bot.mp4'),
+        'top': Path('a/complex_top_2.mp4'),
     }
 
-    # We check the filename stem, not the entire path.
+    # we check the filename stem, not the entire path.
     view_to_file = match_videos_to_views(
-        [Path("a/a.mp4"), Path("a/b.mp4")], ["b", "a"]
+        [Path('a/a.mp4'), Path('a/b.mp4')], ['b', 'a']
     )
     assert view_to_file == {
-        "b": Path("a/b.mp4"),
-        "a": Path("a/a.mp4"),
+        'b': Path('a/b.mp4'),
+        'a': Path('a/a.mp4'),
     }
 
-    # View name must be separated by a delimiter.
+    # view name must be separated by a delimiter.
     view_to_file = match_videos_to_views(
-        [Path("a/aview_a.mp4"), Path("a/aview_b.mp4")], ["b", "a"]
+        [Path('a/aview_a.mp4'), Path('a/aview_b.mp4')], ['b', 'a']
     )
     assert view_to_file == {
-        "b": Path("a/aview_b.mp4"),
-        "a": Path("a/aview_a.mp4"),
+        'b': Path('a/aview_b.mp4'),
+        'a': Path('a/aview_a.mp4'),
     }
 
 
 def test_extract_session_name_from_video():
-    view_names = ["top", "bot"]
+    view_names = ['top', 'bot']
 
-    # Test 1: basic case with view name
-    session_name = extract_session_name_from_video("mouse_session_top.mp4", view_names)
-    assert session_name == "mouse_session"
+    # test 1: basic case with view name
+    session_name = extract_session_name_from_video('mouse_session_top.mp4', view_names)
+    assert session_name == 'mouse_session'
 
-    # Test 2: basecase case with second view name
-    session_name = extract_session_name_from_video("mouse_session_bot", view_names)
-    assert session_name == "mouse_session"
+    # test 2: basecase case with second view name
+    session_name = extract_session_name_from_video('mouse_session_bot', view_names)
+    assert session_name == 'mouse_session'
 
-    # Test 3: view name at the middle
+    # test 3: view name at the middle
     session_name = extract_session_name_from_video(
-        "mouse_session_top_135.mp4", view_names
+        'mouse_session_top_135.mp4', view_names
     )
-    assert session_name == "mouse_session_135"
+    assert session_name == 'mouse_session_135'
 
-    # Test 4: no view name in filename
-    session_name = extract_session_name_from_video("mouse_session.mp4", view_names)
-    assert session_name == "mouse_session"
+    # test 4: no view name in filename
+    session_name = extract_session_name_from_video('mouse_session.mp4', view_names)
+    assert session_name == 'mouse_session'
 
-    # Test 5: multiple underscores in filename + view name at the middle
+    # test 5: multiple underscores in filename + view name at the middle
     session_name = extract_session_name_from_video(
-        "mouse_session_2023_top_135.mp4", view_names
+        'mouse_session_2023_top_135.mp4', view_names
     )
-    assert session_name == "mouse_session_2023_135"
+    assert session_name == 'mouse_session_2023_135'
 
 
 def test_extract_session_name_from_video_warns_on_non_underscore_separator(caplog):
     """View name found but not as a '_<view>' suffix (e.g. hyphen-separated): a warning is
     logged since the returned session name still contains the view name."""
-    view_names = ["right", "left"]
+    view_names = ['right', 'left']
 
-    with caplog.at_level(logging.WARNING, logger="lightning_pose"):
-        session_name = extract_session_name_from_video("recording-right.mp4", view_names)
+    with caplog.at_level(logging.WARNING, logger='lightning_pose'):
+        session_name = extract_session_name_from_video('recording-right.mp4', view_names)
 
-    assert session_name == "recording-right"
+    assert session_name == 'recording-right'
     assert any(
         "not as a '_right' suffix" in r.message
         for r in caplog.records
@@ -474,26 +474,26 @@ class TestGroupVideosBySessionStrictness:
 
 
 def test_group_videos_by_session():
-    view_names = ["top", "bot"]
+    view_names = ['top', 'bot']
 
-    # Test 1: one session with two views
+    # test 1: one session with two views
     video_files_per_session = group_videos_by_session(
-        [Path("/video_dir/session1_top"), Path("/video_dir/session1_bot")], view_names
+        [Path('/video_dir/session1_top'), Path('/video_dir/session1_bot')], view_names
     )
     assert len(video_files_per_session) == 1
 
     video_files = video_files_per_session[0]
     assert len(video_files) == 2
-    assert "top" in str(video_files[0])
-    assert "bot" in str(video_files[1])
+    assert 'top' in str(video_files[0])
+    assert 'bot' in str(video_files[1])
 
-    # Test 2: two sessions with two views
+    # test 2: two sessions with two views
     video_files_per_session = group_videos_by_session(
         [
-            Path("/video_dir/session1_top"),
-            Path("/video_dir/session1_bot"),
-            Path("/video_dir/session2_top"),
-            Path("/video_dir/session2_bot"),
+            Path('/video_dir/session1_top'),
+            Path('/video_dir/session1_bot'),
+            Path('/video_dir/session2_top'),
+            Path('/video_dir/session2_bot'),
         ],
         view_names,
     )
@@ -501,19 +501,19 @@ def test_group_videos_by_session():
 
     video_files1 = video_files_per_session[0]
     assert len(video_files1) == 2
-    assert "top" in str(video_files1[0])
-    assert "bot" in str(video_files1[1])
+    assert 'top' in str(video_files1[0])
+    assert 'bot' in str(video_files1[1])
     video_files2 = video_files_per_session[1]
     assert len(video_files2) == 2
-    assert "top" in str(video_files2[0])
-    assert "bot" in str(video_files2[1])
+    assert 'top' in str(video_files2[0])
+    assert 'bot' in str(video_files2[1])
 
-    # Test 3: extra unrelated video
+    # test 3: extra unrelated video
     video_files_per_session = group_videos_by_session(
         [
-            Path("/video_dir/session1_top"),
-            Path("/video_dir/session1_bot"),
-            Path("/video_dir/session1_side"),
+            Path('/video_dir/session1_top'),
+            Path('/video_dir/session1_bot'),
+            Path('/video_dir/session1_side'),
         ],
         view_names,
     )
@@ -521,37 +521,37 @@ def test_group_videos_by_session():
 
     video_files = video_files_per_session[0]
     assert len(video_files) == 2
-    assert "top" in str(video_files[0])
-    assert "bot" in str(video_files[1])
+    assert 'top' in str(video_files[0])
+    assert 'bot' in str(video_files[1])
 
-    # Test 4: no relevant video files
+    # test 4: no relevant video files
     video_files_per_session = group_videos_by_session(
-        [Path("/video_dir/session1_side")], view_names
+        [Path('/video_dir/session1_side')], view_names
     )
     assert len(video_files_per_session) == 0
 
-    # Test 5: no video files
+    # test 5: no video files
     video_files_per_session = group_videos_by_session([], view_names)
     assert len(video_files_per_session) == 0
 
 
 def test_match_videos_to_views_errors():
-    # Too many files.
+    # too many files.
     with pytest.raises(AssertionError):
         match_videos_to_views(
-            [Path("foo.mp4"), Path("bar.mp4"), Path("baz.mp4")], ["foo", "bar"]
+            [Path('foo.mp4'), Path('bar.mp4'), Path('baz.mp4')], ['foo', 'bar']
         )
 
-    # Not enough files.
+    # not enough files.
     with pytest.raises(AssertionError):
-        match_videos_to_views([Path("foo.mp4")], ["foo", "bar"])
+        match_videos_to_views([Path('foo.mp4')], ['foo', 'bar'])
 
     # two files for foo.
     with pytest.raises(ValueError):
         match_videos_to_views(
-            [Path("foo1.mp4"), Path("foo2.mp4")], ["foo", "bar"]
+            [Path('foo1.mp4'), Path('foo2.mp4')], ['foo', 'bar']
         )
 
     # file for bar not found.
     with pytest.raises(ValueError):
-        match_videos_to_views([Path("foo.mp4"), Path("baz.mp4")], ["foo", "bar"])
+        match_videos_to_views([Path('foo.mp4'), Path('baz.mp4')], ['foo', 'bar'])

@@ -14,7 +14,7 @@ class TestHeatmapMHCRNNHead:
     def basic_mhcrnn_head(self):
         """Create a basic HeatmapMHCRNNHead instance for testing."""
         return HeatmapMHCRNNHead(
-            backbone_arch="resnet50",
+            backbone_arch='resnet50',
             in_channels=256,
             out_channels=17,
             deconv_out_channels=32,
@@ -24,7 +24,7 @@ class TestHeatmapMHCRNNHead:
 
     def test_initialization(self, basic_mhcrnn_head):
         """Test that HeatmapMHCRNNHead initializes with correct attributes."""
-        assert basic_mhcrnn_head.backbone_arch == "resnet50"
+        assert basic_mhcrnn_head.backbone_arch == 'resnet50'
         assert basic_mhcrnn_head.in_channels == 256
         assert basic_mhcrnn_head.out_channels == 17
         assert basic_mhcrnn_head.deconv_out_channels == 32
@@ -124,14 +124,14 @@ class TestHeatmapMHCRNNHead:
     def test_vit_backbone(self):
         """Test with ViT backbone architecture."""
         head = HeatmapMHCRNNHead(
-            backbone_arch="vitb_imagenet",
+            backbone_arch='vitb_imagenet',
             in_channels=768,
             out_channels=17,
             downsample_factor=2,
             upsampling_factor=2,
         )
-        assert head.backbone_arch == "vitb_imagenet"
-        assert head.head_sf.backbone_arch == "vitb_imagenet"
+        assert head.backbone_arch == 'vitb_imagenet'
+        assert head.head_sf.backbone_arch == 'vitb_imagenet'
 
 
 class TestUpsamplingCRNN:

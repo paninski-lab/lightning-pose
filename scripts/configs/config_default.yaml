@@ -80,6 +80,7 @@ training:
   optimizer: Adam
   optimizer_params:
     learning_rate: 1e-3
+    weight_decay: 0.01  # AdamW only
   # learning rate scheduler: multisteplr | [todo: reducelronplateau, cosine]
   lr_scheduler: multisteplr
   lr_scheduler_params:

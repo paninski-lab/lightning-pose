@@ -13,7 +13,7 @@ from lightning_pose.models.heads.heatmap import (
 
 class TestMakeUpsamplingLayers:
 
-    @pytest.mark.parametrize("n_layers", [1, 2, 3])
+    @pytest.mark.parametrize('n_layers', [1, 2, 3])
     def test_basic_parameters(self, n_layers):
         """Test with different numbers of layers."""
         model = make_upsampling_layers(
@@ -73,8 +73,8 @@ class TestMakeUpsamplingLayers:
         output = model(x)
 
         # PixelShuffle reduces channels by 4 and doubles spatial dims
-        # Then each ConvTranspose2d doubles spatial dims
-        # Total upsampling: 2 * 2^3 = 16x
+        # then each ConvTranspose2d doubles spatial dims
+        # total upsampling: 2 * 2^3 = 16x
         expected_h = h * 2 * (2 ** 3)  # 128
         expected_w = w * 2 * (2 ** 3)  # 128
 
@@ -123,7 +123,7 @@ class TestUpsample:
 
 class TestRunSubpixelMaxima:
 
-    @pytest.mark.parametrize("downsample_factor", [1, 2])
+    @pytest.mark.parametrize('downsample_factor', [1, 2])
     def test_interior_points(self, downsample_factor):
 
         # test with multiple peaks to verify consistent scaling
@@ -155,7 +155,7 @@ class TestRunSubpixelMaxima:
         )
         assert confidences[0, 1] == torch.tensor(1.0)
 
-    @pytest.mark.parametrize("downsample_factor", [1, 2])
+    @pytest.mark.parametrize('downsample_factor', [1, 2])
     def test_boundary_points(self, downsample_factor):
 
         # test with multiple peaks to verify consistent scaling
@@ -218,6 +218,41 @@ class TestRunSubpixelMaxima:
         assert not torch.isclose(confidences[0, 0], torch.tensor(1.0), 1e-2)
         assert confidences[0, 0] < torch.tensor(0.5)
 
+    def test_bf16_autocast_preserves_subpixel_precision(self):
+        """Soft-argmax stays in fp32 under CPU bf16 autocast so large coords are not rounded."""
+        height, width = 64, 64
+        yy, xx = torch.meshgrid(
+            torch.arange(height, dtype=torch.float32),
+            torch.arange(width, dtype=torch.float32),
+            indexing='ij',
+        )
+        # peaks at x/y > 32 map to > 128 px after 4x upsampling, where bf16 rounds to >= 1 px
+        peaks = [(45.37, 51.63), (55.24, 34.71)]
+        heatmaps = torch.zeros(1, len(peaks), height, width, dtype=torch.float32)
+        for idx, (px, py) in enumerate(peaks):
+            heatmaps[:, idx] = torch.exp(-((xx - px) ** 2 + (yy - py) ** 2) / (2 * 1.5 ** 2))
+        heatmaps = heatmaps / heatmaps.sum(dim=(-2, -1), keepdim=True)
+        temperature = torch.tensor(1000.0)
+
+        preds_fp32, conf_fp32 = run_subpixelmaxima(
+            heatmaps, downsample_factor=2, temperature=temperature,
+        )
+        with torch.autocast(device_type='cpu', dtype=torch.bfloat16):
+            preds_bf16, conf_bf16 = run_subpixelmaxima(
+                heatmaps.to(torch.bfloat16),
+                downsample_factor=2,
+                temperature=temperature,
+            )
+            preds_fp32_under_ac, _ = run_subpixelmaxima(
+                heatmaps, downsample_factor=2, temperature=temperature,
+            )
+
+        assert preds_bf16.dtype == torch.float32
+        assert conf_bf16.dtype == torch.float32
+        assert torch.allclose(preds_bf16, preds_fp32, atol=0.05)
+        assert torch.allclose(conf_bf16, conf_fp32, atol=1e-2)
+        assert torch.equal(preds_fp32_under_ac, preds_fp32)
+
 
 class TestHeatmapHead:
 
@@ -225,7 +260,7 @@ class TestHeatmapHead:
     def basic_head(self):
         """Create a basic HeatmapHead instance for testing."""
         return HeatmapHead(
-            backbone_arch="resnet50",
+            backbone_arch='resnet50',
             in_channels=256,
             out_channels=17,
             deconv_out_channels=32,
@@ -235,7 +270,7 @@ class TestHeatmapHead:
 
     def test_initialization(self, basic_head):
         """Test that HeatmapHead initializes with correct attributes."""
-        assert basic_head.backbone_arch == "resnet50"
+        assert basic_head.backbone_arch == 'resnet50'
         assert basic_head.in_channels == 256
         assert basic_head.out_channels == 17
         assert basic_head.deconv_out_channels == 32
@@ -275,7 +310,7 @@ class TestHeatmapHead:
     def test_forward_without_softmax(self):
         """Test that output is not normalized when final_softmax=False."""
         head = HeatmapHead(
-            backbone_arch="resnet50",
+            backbone_arch='resnet50',
             in_channels=128,
             out_channels=10,
             downsample_factor=2,
@@ -294,7 +329,7 @@ class TestHeatmapHead:
         """Test initialization with different downsample factors."""
         for downsample_factor in [1, 2, 3]:
             head = HeatmapHead(
-                backbone_arch="resnet50",
+                backbone_arch='resnet50',
                 in_channels=256,
                 out_channels=17,
                 downsample_factor=downsample_factor,
@@ -306,7 +341,7 @@ class TestHeatmapHead:
     def test_vit_backbone_architecture(self):
         """Test that ViT backbone reduces number of layers by 1."""
         head_vit = HeatmapHead(
-            backbone_arch="vitb_imagenet",
+            backbone_arch='vitb_imagenet',
             in_channels=128,
             out_channels=17,
             downsample_factor=2,
@@ -314,7 +349,7 @@ class TestHeatmapHead:
         )
 
         head_resnet = HeatmapHead(
-            backbone_arch="resnet50",
+            backbone_arch='resnet50',
             in_channels=128,
             out_channels=17,
             downsample_factor=2,

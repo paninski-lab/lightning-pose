@@ -20,11 +20,11 @@ __all__: list[str] = []
 
 
 def project_camera_pairs_to_3d(
-    points: Float[torch.Tensor, "batch num_views num_keypoints 2"],
-    intrinsics: Float[torch.Tensor, "batch num_views 3 3"],
-    extrinsics: Float[torch.Tensor, "batch num_views 3 4"],
-    dist: Float[torch.Tensor, "batch num_views num_params"],
-) -> Float[torch.Tensor, "batch cam_pair num_keypoints 3"]:
+    points: Float[torch.Tensor, 'batch num_views num_keypoints 2'],
+    intrinsics: Float[torch.Tensor, 'batch num_views 3 3'],
+    extrinsics: Float[torch.Tensor, 'batch num_views 3 4'],
+    dist: Float[torch.Tensor, 'batch num_views num_params'],
+) -> Float[torch.Tensor, 'batch cam_pair num_keypoints 3']:
     """Project 2D keypoints from each pair of cameras into 3D world space."""
 
     num_batch, num_views, num_keypoints, _ = points.shape
@@ -84,11 +84,11 @@ def project_camera_pairs_to_3d(
 
 
 def project_3d_to_2d(
-    points_3d: Float[torch.Tensor, "batch num_keypoints 3"],
-    intrinsics: Float[torch.Tensor, "batch num_views 3 3"],
-    extrinsics: Float[torch.Tensor, "batch num_views 3 4"],
-    dist: Float[torch.Tensor, "batch num_views num_params"],
-) -> Float[torch.Tensor, "batch num_views num_keypoints 2"]:
+    points_3d: Float[torch.Tensor, 'batch num_keypoints 3'],
+    intrinsics: Float[torch.Tensor, 'batch num_views 3 3'],
+    extrinsics: Float[torch.Tensor, 'batch num_views 3 4'],
+    dist: Float[torch.Tensor, 'batch num_views num_params'],
+) -> Float[torch.Tensor, 'batch num_views num_keypoints 2']:
     """Project 3D keypoints to 2D using camera parameters.
 
     Fully vectorized and differentiable implementation.
@@ -107,23 +107,23 @@ def project_3d_to_2d(
     device = points_3d.device
     dtype = points_3d.dtype
 
-    # Convert 3x3 intrinsics to 4x4 format
+    # convert 3x3 intrinsics to 4x4 format
     K_4x4 = torch.eye(
         4, device=device, dtype=dtype,
     ).unsqueeze(0).unsqueeze(0).repeat(num_batch, num_views, 1, 1)
     K_4x4[:, :, :3, :3] = intrinsics
 
-    # Convert 3x4 extrinsics to 4x4 format
+    # convert 3x4 extrinsics to 4x4 format
     E_4x4 = torch.eye(
         4, device=device, dtype=dtype,
     ).unsqueeze(0).unsqueeze(0).repeat(num_batch, num_views, 1, 1)
     E_4x4[:, :, :3, :4] = extrinsics
 
-    # Dummy height/width (not used in projection but required by PinholeCamera)
+    # dummy height/width (not used in projection but required by PinholeCamera)
     height = torch.ones(num_batch, device=device, dtype=dtype)
     width = torch.ones(num_batch, device=device, dtype=dtype)
 
-    # Initialize output
+    # initialize output
     points_2d = torch.full(
         (num_batch, num_views, num_keypoints, 2),
         float('nan'),
@@ -131,9 +131,9 @@ def project_3d_to_2d(
         dtype=dtype,
     )
 
-    # Process each view (we can't fully vectorize due to PinholeCamera API limitations)
+    # process each view (we can't fully vectorize due to PinholeCamera API limitations)
     for view_idx in range(num_views):
-        # Create cameras for all batches for this view
+        # create cameras for all batches for this view
         cameras = PinholeCamera(
             intrinsics=K_4x4[:, view_idx],  # (batch, 4, 4)
             extrinsics=E_4x4[:, view_idx],  # (batch, 4, 4)
@@ -141,22 +141,22 @@ def project_3d_to_2d(
             width=width  # (batch,)
         )
 
-        # Project all 3D points for all batches at once
+        # project all 3D points for all batches at once
         # PinholeCamera.project handles batching automatically
         projected_points = cameras.project(points_3d)  # (batch, num_keypoints, 2)
 
-        # Apply distortion for all batches at once
+        # apply distortion for all batches at once
         has_distortion = torch.any(dist[:, view_idx] != 0, dim=-1)  # (batch,)
 
         if torch.any(has_distortion):
-            # Only apply distortion where needed, but in a vectorized way
+            # only apply distortion where needed, but in a vectorized way
             distorted_points = distort_points(
                 points=projected_points,  # (batch, num_keypoints, 2)
                 K=intrinsics[:, view_idx],  # (batch, 3, 3)
                 dist=dist[:, view_idx]  # (batch, num_params)
             )
 
-            # Use where to select distorted vs undistorted points
+            # use where to select distorted vs undistorted points
             final_points = torch.where(
                 has_distortion.unsqueeze(-1).unsqueeze(-1),  # (batch, 1, 1)
                 distorted_points,
@@ -165,7 +165,7 @@ def project_3d_to_2d(
         else:
             final_points = projected_points
 
-        # Assign to output tensor
+        # assign to output tensor
         points_2d[:, view_idx] = final_points
 
     return points_2d
@@ -179,8 +179,8 @@ class CameraGroup(CameraGroupAnipose):
         where N is the number of points and C is the number of cameras"""
 
         assert points.shape[0] == len(self.cameras), \
-            f"Invalid points shape, first dim should be equal to" \
-            f" number of cameras ({len(self.cameras)}), but shape is {points.shape}"
+            f'Invalid points shape, first dim should be equal to' \
+            f' number of cameras ({len(self.cameras)}), but shape is {points.shape}'
 
         one_point = False
         if len(points.shape) == 2:
@@ -241,4 +241,4 @@ class CameraGroup(CameraGroupAnipose):
             A ``CameraGroup`` instance with the loaded camera parameters.
         """
         parent_instance = super().load(path)  # type: ignore[arg-type]  # Load using parent class
-        return cls(**vars(parent_instance))  # Return as CameraGroup
+        return cls(**vars(parent_instance))  # return as CameraGroup

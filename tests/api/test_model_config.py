@@ -4,12 +4,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 
-from lightning_pose.api.model_config import ModelConfig
+from lightning_pose.api.model_config import (
+    TRAINING_ONLY_OPTIONS,
+    ModelConfig,
+    cfg_for_prediction,
+)
 
 # ---------------------------------------------------------------------------
-# Helpers
+# helpers
 # ---------------------------------------------------------------------------
 
 def _singleview_cfg_dict() -> dict:
@@ -228,7 +232,7 @@ class TestValidateData:
             _mc(cfg)._validate_data()
 
     def test_validate_data_resize_dims_none_skipped(self):
-        # Null resize dims are valid (model uses native image size).
+        # null resize dims are valid (model uses native image size).
         cfg = _singleview_cfg_dict()
         cfg['data']['image_resize_dims'] = {'height': None, 'width': None}
         _mc(cfg)._validate_data()
@@ -300,13 +304,161 @@ class TestValidateTraining:
     def test_validate_training_mixed_step_epoch_fields(self):
         cfg = _singleview_cfg_dict()
         cfg['training']['min_steps'] = 9000  # mixed with min_epochs
-        with pytest.raises(AssertionError):
+        with pytest.raises(ValueError, match='min_epochs'):
             _mc(cfg)._validate_training()
 
 
 # ---------------------------------------------------------------------------
 # _validate_model
 # ---------------------------------------------------------------------------
+
+class TestValidateStepsVsEpochs:
+    """Test ModelConfig._validate_steps_vs_epochs."""
+
+    @staticmethod
+    def _step_cfg() -> dict:
+        cfg = _singleview_cfg_dict()
+        t = cfg['training']
+        for key in ('unfreezing_epoch', 'min_epochs', 'max_epochs'):
+            del t[key]
+        t.update({'unfreezing_step': 600, 'min_steps': 9000, 'max_steps': 9000})
+        t['lr_scheduler_params'] = {'multisteplr': {'milestone_steps': [4500], 'gamma': 0.5}}
+        return cfg
+
+    def test_validate_steps_vs_epochs_epoch_based_valid(self):
+        _mc(_singleview_cfg_dict())._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_step_based_valid(self):
+        _mc(self._step_cfg())._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_step_config_with_epoch_field(self):
+        cfg = self._step_cfg()
+        cfg['training']['min_epochs'] = 300
+        cfg['training']['unfreezing_epoch'] = 20
+        with pytest.raises(ValueError) as exc:
+            _mc(cfg)._validate_steps_vs_epochs()
+        msg = str(exc.value)
+        assert 'remove training.min_epochs, training.unfreezing_epoch' in msg
+        assert 'step-based' in msg
+        assert 'add' not in msg
+
+    def test_validate_steps_vs_epochs_step_config_missing_unfreezing_step(self):
+        cfg = self._step_cfg()
+        del cfg['training']['unfreezing_step']
+        with pytest.raises(ValueError, match='add training.unfreezing_step'):
+            _mc(cfg)._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_step_config_missing_max_steps(self):
+        cfg = self._step_cfg()
+        del cfg['training']['max_steps']
+        with pytest.raises(ValueError, match='add training.max_steps'):
+            _mc(cfg)._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_epoch_config_with_step_field(self):
+        cfg = _singleview_cfg_dict()
+        cfg['training']['unfreezing_step'] = 600
+        with pytest.raises(ValueError, match='remove training.unfreezing_step'):
+            _mc(cfg)._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_epoch_config_missing_field(self):
+        cfg = _singleview_cfg_dict()
+        del cfg['training']['unfreezing_epoch']
+        with pytest.raises(ValueError, match='add training.unfreezing_epoch'):
+            _mc(cfg)._validate_steps_vs_epochs()
+
+    def test_validate_steps_vs_epochs_milestones_mismatch(self):
+        cfg = self._step_cfg()
+        cfg['training']['lr_scheduler_params']['multisteplr'] = {'milestones': [10]}
+        with pytest.raises(ValueError) as exc:
+            _mc(cfg)._validate_steps_vs_epochs()
+        msg = str(exc.value)
+        assert 'remove training.lr_scheduler_params.multisteplr.milestones' in msg
+        assert 'add training.lr_scheduler_params.multisteplr.milestone_steps' in msg
+
+
+class TestValidateSamplingTemperature:
+    """Test ModelConfig._validate_sampling_temperature."""
+
+    @staticmethod
+    def _step_cfg(temperature: float | str | None) -> dict:
+        cfg = _singleview_cfg_dict()
+        t = cfg['training']
+        for key in ('unfreezing_epoch', 'min_epochs', 'max_epochs'):
+            del t[key]
+        t.update({'unfreezing_step': 600, 'min_steps': 9000, 'max_steps': 9000})
+        t['lr_scheduler_params'] = {'multisteplr': {'milestone_steps': [4500], 'gamma': 0.5}}
+        t['sampling_temperature'] = temperature
+        cfg['data']['dataset_names'] = ['a', 'b']
+        return cfg
+
+    @pytest.mark.parametrize('temperature', [None, 1, 2, 'inf'])
+    def test_validate_sampling_temperature_valid(self, temperature):
+        _mc(self._step_cfg(temperature))._validate_sampling_temperature()
+
+    def test_validate_sampling_temperature_below_one(self):
+        with pytest.raises(AssertionError, match='null, 1, or > 1'):
+            _mc(self._step_cfg(0.5))._validate_sampling_temperature()
+
+    def test_validate_sampling_temperature_needs_dataset_names(self):
+        cfg = self._step_cfg(2)
+        cfg['data']['dataset_names'] = None
+        with pytest.raises(AssertionError, match='requires data.dataset_names'):
+            _mc(cfg)._validate_sampling_temperature()
+
+    def test_validate_sampling_temperature_needs_step_schedule(self):
+        cfg = _singleview_cfg_dict()
+        cfg['data']['dataset_names'] = ['a', 'b']
+        cfg['training']['sampling_temperature'] = 2
+        with pytest.raises(AssertionError, match='step-based'):
+            _mc(cfg)._validate_sampling_temperature()
+
+    def test_validate_sampling_temperature_off_needs_nothing(self):
+        cfg = _singleview_cfg_dict()
+        cfg['training']['sampling_temperature'] = 1
+        _mc(cfg)._validate_sampling_temperature()
+
+
+class TestValidateUnfreezingRamp:
+    """Test ModelConfig._validate_unfreezing_ramp."""
+
+    @staticmethod
+    def _step_cfg(ramp: str | None, ramp_steps: int | None) -> dict:
+        cfg = _singleview_cfg_dict()
+        t = cfg['training']
+        for key in ('unfreezing_epoch', 'min_epochs', 'max_epochs'):
+            del t[key]
+        t.update({'unfreezing_step': 600, 'min_steps': 9000, 'max_steps': 9000})
+        t['lr_scheduler_params'] = {'multisteplr': {'milestone_steps': [4500], 'gamma': 0.5}}
+        if ramp is not None:
+            t['unfreezing_ramp'] = ramp
+        if ramp_steps is not None:
+            t['unfreezing_ramp_steps'] = ramp_steps
+        return cfg
+
+    @pytest.mark.parametrize(
+        'ramp,ramp_steps', [(None, None), ('geometric', None), ('linear', 500)],
+    )
+    def test_validate_unfreezing_ramp_valid(self, ramp, ramp_steps):
+        _mc(self._step_cfg(ramp, ramp_steps))._validate_unfreezing_ramp()
+
+    def test_validate_unfreezing_ramp_unknown(self):
+        with pytest.raises(AssertionError, match="'geometric' or 'linear'"):
+            _mc(self._step_cfg('cosine', None))._validate_unfreezing_ramp()
+
+    def test_validate_unfreezing_ramp_linear_needs_steps(self):
+        with pytest.raises(AssertionError, match='positive'):
+            _mc(self._step_cfg('linear', None))._validate_unfreezing_ramp()
+
+    def test_validate_unfreezing_ramp_linear_needs_step_schedule(self):
+        cfg = _singleview_cfg_dict()  # epoch-based
+        cfg['training'].update({'unfreezing_ramp': 'linear', 'unfreezing_ramp_steps': 500})
+        with pytest.raises(AssertionError, match='step-based'):
+            _mc(cfg)._validate_unfreezing_ramp()
+
+    def test_validate_unfreezing_ramp_geometric_rejects_steps(self):
+        with pytest.raises(AssertionError, match='only used with'):
+            _mc(self._step_cfg(None, 500))._validate_unfreezing_ramp()
+
 
 class TestValidateModel:
     """Test ModelConfig._validate_model."""
@@ -394,7 +546,7 @@ class TestValidateModel:
         _mc(cfg)._validate_model()
 
     def test_validate_model_no_reprojection_loss_section_skips_augmentation_check(self):
-        # Missing losses section entirely should not trigger the augmentation check.
+        # missing losses section entirely should not trigger the augmentation check.
         cfg = _multiview_cfg_dict()
         del cfg['losses']['supervised_reprojection_heatmap_mse']
         cfg['training']['imgaug_3d'] = False
@@ -532,3 +684,52 @@ class TestValidate:
         cfg['losses']['temporal_norm'] = {'log_weight': 'bad'}
         with pytest.raises(AssertionError, match='log_weight must be numeric'):
             _mc(cfg).validate()
+
+
+class TestCfgForPrediction:
+    """Test the function cfg_for_prediction."""
+
+    @staticmethod
+    def _cfg(**training) -> DictConfig:
+        cfg = _singleview_cfg_dict()
+        cfg['training'].update(training)
+        out = OmegaConf.create(cfg)
+        assert isinstance(out, DictConfig)
+        return out
+
+    def test_cfg_for_prediction_switches_off_every_training_only_option(self):
+        cfg = self._cfg(
+            imgaug_hflip=True, imgaug_per_dataset_zoom={'a': 0.5}, sampling_temperature=2,
+        )
+        cfg_pred = cfg_for_prediction(cfg)
+        for key, value in TRAINING_ONLY_OPTIONS.items():
+            assert cfg_pred.training[key] == value
+
+    def test_cfg_for_prediction_does_not_mutate_input(self):
+        cfg = self._cfg(imgaug_hflip=True)
+        cfg_for_prediction(cfg)
+        assert cfg.training.imgaug == 'dlc'
+        assert cfg.training.imgaug_hflip is True
+
+    def test_cfg_for_prediction_struct_mode_with_missing_keys(self):
+        # configs saved by older versions lack the newer training-only keys
+        cfg = self._cfg()
+        assert 'imgaug_hflip' not in cfg.training
+        OmegaConf.set_struct(cfg, True)
+        cfg_pred = cfg_for_prediction(cfg)
+        assert cfg_pred.training.imgaug_hflip is False
+
+    def test_cfg_for_prediction_idempotent(self):
+        once = cfg_for_prediction(self._cfg(sampling_temperature=2))
+        assert cfg_for_prediction(once) == once
+
+    def test_cfg_for_prediction_new_csv_clears_dataset_names(self):
+        cfg = self._cfg()
+        cfg.data.dataset_names = ['a', 'b']
+        assert cfg_for_prediction(cfg).data.dataset_names == ['a', 'b']
+        assert cfg_for_prediction(cfg, new_csv=True).data.dataset_names is None
+
+    def test_cfg_for_prediction_new_csv_struct_mode_missing_key(self):
+        cfg = self._cfg()
+        OmegaConf.set_struct(cfg, True)
+        assert cfg_for_prediction(cfg, new_csv=True).data.dataset_names is None

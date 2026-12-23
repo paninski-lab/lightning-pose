@@ -78,12 +78,12 @@ class HeatmapMHCRNNHead(nn.Module):
 
     def forward(
         self,
-        features: Float[torch.Tensor, "batch features rep_height rep_width frames"],
+        features: Float[torch.Tensor, 'batch features rep_height rep_width frames'],
         batch_shape: torch.Tensor,
         is_multiview: bool,
     ) -> tuple[
-        Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-        Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
+        Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+        Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
     ]:
         """Handle context frames then upsample to get final heatmaps.
 
@@ -122,7 +122,7 @@ class HeatmapMHCRNNHead(nn.Module):
 
     def run_subpixelmaxima(
         self,
-        heatmaps: Float[torch.Tensor, "batch num_keypoints height width"],
+        heatmaps: Float[torch.Tensor, 'batch num_keypoints height width'],
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Apply soft argmax to heatmaps to obtain subpixel keypoint predictions.
 
@@ -268,8 +268,8 @@ class UpsamplingCRNN(nn.Module):
 
     def forward(
         self,
-        features: Float[torch.Tensor, "frames batch features rep_height rep_width"]
-    ) -> Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]:
+        features: Float[torch.Tensor, 'frames batch features rep_height rep_width']
+    ) -> Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width']:
         """Run the bidirectional CRNN forward pass to produce normalized heatmaps.
 
         Args:

@@ -14,19 +14,19 @@ if TYPE_CHECKING:
 
 # to ignore imports for sphix-autoapidoc
 __all__ = [
-    "BaseLabeledExampleDict",
-    "HeatmapLabeledExampleDict",
-    "MultiviewLabeledExampleDict",
-    "MultiviewHeatmapLabeledExampleDict",
-    "BaseLabeledBatchDict",
-    "HeatmapLabeledBatchDict",
-    "MultiviewLabeledBatchDict",
-    "MultiviewHeatmapLabeledBatchDict",
-    "UnlabeledBatchDict",
-    "MultiviewUnlabeledBatchDict",
-    "SemiSupervisedBatchDict",
-    "SemiSupervisedHeatmapBatchDict",
-    "SemiSupervisedDataLoaderDict",
+    'BaseLabeledExampleDict',
+    'HeatmapLabeledExampleDict',
+    'MultiviewLabeledExampleDict',
+    'MultiviewHeatmapLabeledExampleDict',
+    'BaseLabeledBatchDict',
+    'HeatmapLabeledBatchDict',
+    'MultiviewLabeledBatchDict',
+    'MultiviewHeatmapLabeledBatchDict',
+    'UnlabeledBatchDict',
+    'MultiviewUnlabeledBatchDict',
+    'SemiSupervisedBatchDict',
+    'SemiSupervisedHeatmapBatchDict',
+    'SemiSupervisedDataLoaderDict',
 ]
 
 
@@ -109,46 +109,52 @@ class ComputeMetricsSingleResult:
     pca_mv_df: pd.DataFrame | None = None
 
 
-class BaseLabeledExampleDict(TypedDict):
+class _DatasetIdExampleField(TypedDict, total=False):
+    """Optional key: only present in multi-dataset mode (dataset_names given to the dataset)."""
+
+    dataset_id: int
+
+
+class BaseLabeledExampleDict(_DatasetIdExampleField):
     """Return type when calling __getitem__() on BaseTrackingDataset."""
     images: (
-        Float[torch.Tensor, "RGB image_height image_width"]
-        | Float[torch.Tensor, "frames RGB image_height image_width"]
+        Float[torch.Tensor, 'RGB image_height image_width']
+        | Float[torch.Tensor, 'frames RGB image_height image_width']
     )
-    keypoints: Float[torch.Tensor, "num_targets"]
-    bbox: Float[torch.Tensor, "xyhw"]
+    keypoints: Float[torch.Tensor, 'num_targets']
+    bbox: Float[torch.Tensor, 'xyhw']
     idxs: int
-    visibility: Int[torch.Tensor, "num_keypoints"]
+    visibility: Int[torch.Tensor, 'num_keypoints']
 
 
 class HeatmapLabeledExampleDict(BaseLabeledExampleDict):
     """Return type when calling __getitem__() on HeatmapTrackingDataset."""
-    heatmaps: Float[torch.Tensor, "num_keypoints heatmap_height heatmap_width"]
+    heatmaps: Float[torch.Tensor, 'num_keypoints heatmap_height heatmap_width']
 
 
 class MultiviewLabeledExampleDict(TypedDict):
     """Return type when calling __getitem__() on MultiviewDataset."""
     images: (
-        Float[torch.Tensor, "num_views RGB image_height image_width"]
-        | Float[torch.Tensor, "num_views frames RGB image_height image_width"]
+        Float[torch.Tensor, 'num_views RGB image_height image_width']
+        | Float[torch.Tensor, 'num_views frames RGB image_height image_width']
     )
-    keypoints: Float[torch.Tensor, "num_targets"]
-    bbox: Float[torch.Tensor, "num_views xyhw"]
+    keypoints: Float[torch.Tensor, 'num_targets']
+    bbox: Float[torch.Tensor, 'num_views xyhw']
     idxs: int
     num_views: int
     concat_order: list[str]
     view_names: list[str]
     # these attributes exist if camera calibration info is available
-    keypoints_3d: Float[torch.Tensor, "num_keypoints 3"] | Float[torch.Tensor, "1"] | torch.Tensor
+    keypoints_3d: Float[torch.Tensor, 'num_keypoints 3'] | Float[torch.Tensor, '1'] | torch.Tensor
     intrinsic_matrix: (
-        Float[torch.Tensor, "num_views 3 3"] | Float[torch.Tensor, "1"] | torch.Tensor
+        Float[torch.Tensor, 'num_views 3 3'] | Float[torch.Tensor, '1'] | torch.Tensor
     )
     extrinsic_matrix: (
-        Float[torch.Tensor, "num_views 3 4"] | Float[torch.Tensor, "1"] | torch.Tensor
+        Float[torch.Tensor, 'num_views 3 4'] | Float[torch.Tensor, '1'] | torch.Tensor
     )
     distortions: (
-        Float[torch.Tensor, "num_views num_distortion_params"]
-        | Float[torch.Tensor, "1"]
+        Float[torch.Tensor, 'num_views num_distortion_params']
+        | Float[torch.Tensor, '1']
         | torch.Tensor
     )
     # for distortion params info see
@@ -157,60 +163,74 @@ class MultiviewLabeledExampleDict(TypedDict):
 
 class MultiviewHeatmapLabeledExampleDict(MultiviewLabeledExampleDict):
     """Return type when calling __getitem__() on MultiviewHeatmapDataset."""
-    heatmaps: Float[torch.Tensor, "num_keypoints heatmap_height heatmap_width"]
+    heatmaps: Float[torch.Tensor, 'num_keypoints heatmap_height heatmap_width']
 
 
-class BaseLabeledBatchDict(TypedDict):
+class _DatasetIdBatchField(TypedDict, total=False):
+    """Optional key: only present in multi-dataset mode (dataset_names given to the dataset)."""
+
+    dataset_id: Int[torch.Tensor, 'batch']
+
+
+class BaseLabeledBatchDict(_DatasetIdBatchField):
     """Batch type for base labeled data."""
     images: (
-        Float[torch.Tensor, "batch RGB image_height image_width"]
-        | Float[torch.Tensor, "batch frames RGB image_height image_width"]
+        Float[torch.Tensor, 'batch RGB image_height image_width']
+        | Float[torch.Tensor, 'batch frames RGB image_height image_width']
     )
-    keypoints: Float[torch.Tensor, "batch num_targets"]
-    bbox: Float[torch.Tensor, "batch xyhw"]
-    idxs: Int[torch.Tensor, "batch"]
+    keypoints: Float[torch.Tensor, 'batch num_targets']
+    bbox: Float[torch.Tensor, 'batch xyhw']
+    idxs: Int[torch.Tensor, 'batch']
 
 
-class HeatmapLabeledBatchDict(BaseLabeledBatchDict):
+class _HeatmapWeightsBatchField(TypedDict, total=False):
+    """Optional key: not produced by datasets; a callback may add it to give each
+    (frame, keypoint) target a loss weight (see ``HeatmapTracker.get_loss_inputs_labeled``).
+    """
+
+    heatmaps_weights: Float[torch.Tensor, 'batch num_keypoints']
+
+
+class HeatmapLabeledBatchDict(BaseLabeledBatchDict, _HeatmapWeightsBatchField):
     """Batch type for heatmap labeled data."""
-    heatmaps: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]
+    heatmaps: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width']
 
 
 class MultiviewLabeledBatchDict(TypedDict):
     """Batch type for multiview labeled data."""
     images: (
-        Float[torch.Tensor, "batch num_views RGB image_height image_width"]
-        | Float[torch.Tensor, "batch num_views frames RGB image_height image_width"]
+        Float[torch.Tensor, 'batch num_views RGB image_height image_width']
+        | Float[torch.Tensor, 'batch num_views frames RGB image_height image_width']
     )
-    keypoints: Float[torch.Tensor, "batch num_targets"]
-    bbox: Float[torch.Tensor, "batch num_views_x_xyhw"]
-    idxs: Int[torch.Tensor, "batch"]
-    num_views: Int[torch.Tensor, "batch"]
+    keypoints: Float[torch.Tensor, 'batch num_targets']
+    bbox: Float[torch.Tensor, 'batch num_views_x_xyhw']
+    idxs: Int[torch.Tensor, 'batch']
+    num_views: Int[torch.Tensor, 'batch']
     concat_order: list  # [Tuple[str]]
     view_names: list  # [Tuple[str]]
     # these attributes exist if camera calibration info is available
-    keypoints_3d: Float[torch.Tensor, "batch num_keypoints 3"] | Float[torch.Tensor, "batch 1"]
-    intrinsic_matrix: Float[torch.Tensor, "batch num_views 3 3"] | Float[torch.Tensor, "batch 1"]
-    extrinsic_matrix: Float[torch.Tensor, "batch num_views 3 4"] | Float[torch.Tensor, "batch 1"]
+    keypoints_3d: Float[torch.Tensor, 'batch num_keypoints 3'] | Float[torch.Tensor, 'batch 1']
+    intrinsic_matrix: Float[torch.Tensor, 'batch num_views 3 3'] | Float[torch.Tensor, 'batch 1']
+    extrinsic_matrix: Float[torch.Tensor, 'batch num_views 3 4'] | Float[torch.Tensor, 'batch 1']
     distortions: (
-        Float[torch.Tensor, "batch num_views num_distortion_params"]
-        | Float[torch.Tensor, "batch 1"]
+        Float[torch.Tensor, 'batch num_views num_distortion_params']
+        | Float[torch.Tensor, 'batch 1']
     )
 
 
 class MultiviewHeatmapLabeledBatchDict(MultiviewLabeledBatchDict):
     """Batch type for multiview heatmap labeled data."""
-    heatmaps: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]
+    heatmaps: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width']
 
 
 class UnlabeledBatchDict(TypedDict):
     """Batch type for unlabeled data."""
-    frames: Float[torch.Tensor, "seq_len RGB image_height image_width"]
+    frames: Float[torch.Tensor, 'seq_len RGB image_height image_width']
     transforms: (
-        Float[torch.Tensor, "seq_len h w"]
-        | Float[torch.Tensor, "h w"]
-        | Float[torch.Tensor, "seq_len 1"]
-        | Float[torch.Tensor, "1"]
+        Float[torch.Tensor, 'seq_len h w']
+        | Float[torch.Tensor, 'h w']
+        | Float[torch.Tensor, 'seq_len 1']
+        | Float[torch.Tensor, '1']
         | torch.Tensor
     )
     # transforms shapes
@@ -220,19 +240,19 @@ class UnlabeledBatchDict(TypedDict):
     # (1,): no transforms
     # torch.Tensor: necessary, getting error about torch.AnnotatedAlias that I don't understand
 
-    bbox: Float[torch.Tensor, "seq_len xyhw"]
+    bbox: Float[torch.Tensor, 'seq_len xyhw']
     is_multiview: bool  # always False for this type; isinstance fails on TypedDicts
 
 
 class MultiviewUnlabeledBatchDict(TypedDict):
     """Batch type for multiview unlabeled data."""
-    frames: Float[torch.Tensor, "seq_len num_views RGB image_height image_width"]
+    frames: Float[torch.Tensor, 'seq_len num_views RGB image_height image_width']
     transforms: (
-        Float[torch.Tensor, "num_views h w"]
-        | Float[torch.Tensor, "num_views 1 1"]
+        Float[torch.Tensor, 'num_views h w']
+        | Float[torch.Tensor, 'num_views 1 1']
         | torch.Tensor
     )
-    bbox: Float[torch.Tensor, "seq_len num_views_x_xyhw"]
+    bbox: Float[torch.Tensor, 'seq_len num_views_x_xyhw']
     is_multiview: bool  # always True for this type; isinstance fails on TypedDicts
 
 
