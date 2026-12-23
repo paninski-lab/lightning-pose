@@ -94,13 +94,36 @@ animal.  The two options are mutually exclusive; if neither is provided,
         litpose create_bbox $MODEL_DIR/$DETECTOR_MODEL data/videos/test_vid.mp4 --crop_ratio 2.0
 
 ``--crop_size``
-    Produces a fixed square bounding box of the given pixel size, centred on the
+    Produces a fixed square bounding box of the given pixel size, centered on the
     per-frame mean of the detected keypoints. Use this when the animal occupies a
     roughly consistent region of the frame and you want uniform crop dimensions.
 
     .. code-block:: bash
 
         litpose create_bbox $MODEL_DIR/$DETECTOR_MODEL data/videos/test_vid.mp4 --crop_size 200
+
+Detector confidence
+-------------------
+
+By default every anchor keypoint with a finite position is used, however low the detector's
+confidence in it. If the detector never learned a keypoint, its position is noise and inflates
+the box. ``--confidence_thresh`` ignores anchor keypoints whose confidence is below the given
+value; the box is then centered on and sized from the remaining ones:
+
+.. code-block:: bash
+
+    litpose create_bbox $MODEL_DIR/$DETECTOR_MODEL data/videos/test_vid.mp4 --confidence_thresh 0.5
+
+A frame left with too few usable anchor keypoints (fewer than 2 with ``--crop_ratio``, none
+with ``--crop_size``, since a fixed-size box only needs a center) gets a fallback box: the previous
+frame's box for videos (the full frame if there is no previous box), and the full frame for
+labeled frames, since these are not consecutive. A warning reports how many frames this
+affected. Keypoints with non-finite positions are always ignored.
+
+This is the same rule as ``litpose predict --detector --detector_confidence_thresh``. If you
+train the pose model on crops from ``litpose create_bbox`` and run it with
+``--detector_confidence_thresh``, use the same value in both places so the training and
+inference crops match.
 
 Bounding box smoothing
 ======================
@@ -217,9 +240,10 @@ Prediction on videos
         so the same detector gives the same boxes whether you run one command or several.
         To treat low-confidence keypoints as missing (for example, a beak that is hidden when
         the bird faces away from the camera), set ``--detector_confidence_thresh``. Anchor
-        keypoints below the threshold are then dropped, and the box is centred on and sized
-        from the remaining ones. A frame left with fewer than 2 usable anchor keypoints
-        reuses the previous frame's box (the full frame, if there is no previous box).
+        keypoints below the threshold are then dropped, and the box is centered on and sized
+        from the remaining ones. A frame left with too few usable anchor keypoints
+        reuses the previous frame's box (the full frame, if there is no previous box); see
+        `Detector confidence`_ for how many anchors are needed.
       - Full-resolution frames are held in memory while they are cropped, and both models
         are loaded at once. If inference runs out of GPU memory, lower ``--batch_size``
         (default 16 for this command).

@@ -32,8 +32,10 @@ from omegaconf.errors import ValidationError
 
 from lightning_pose.data.augmentations import (
     expand_imgaug_str_to_dict,
+    get_imgaug_transforms_per_dataset,
     imgaug_transform,
 )
+from lightning_pose.data.corpus import Corpus
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
 from lightning_pose.data.datasets import (
     BaseTrackingDataset,
@@ -41,7 +43,7 @@ from lightning_pose.data.datasets import (
     MultiviewHeatmapDataset,
     has_calibration_files,
 )
-from lightning_pose.utils.io_video import require_videos
+from lightning_pose.io.videos import require_videos
 
 # to ignore imports for sphinx-autoapidoc
 __all__: list[str] = []
@@ -75,9 +77,29 @@ def get_imgaug_transform(cfg: DictConfig | ListConfig, data_dir: str | Path) -> 
 
     """
 
+    return imgaug_transform(_imgaug_params_dict(cfg, data_dir))
+
+
+def _imgaug_params_dict(cfg: DictConfig | ListConfig, data_dir: str | Path) -> dict:
+    """Resolve ``cfg.training.imgaug`` to a plain transform-parameters dictionary.
+
+    Shared by :func:`get_imgaug_transform` (which builds the single global pipeline) and
+    :func:`get_corpus` (which builds per-dataset variants of it).
+
+    Args:
+        cfg: standard config file; see :func:`get_imgaug_transform` for the accepted
+            ``cfg.training.imgaug`` values.
+        data_dir: root directory that camera calibration files are resolved relative to.
+
+    Returns:
+        dictionary mapping imgaug transform names to their parameter dicts.
+
+    Raises:
+        TypeError: if ``cfg.training.imgaug`` is not a str, dict, or DictConfig.
+    """
     params = cfg.training.get('imgaug', 'default')
     if isinstance(params, str):
-        # Check if user explicitly wants to use 3D augmentations for multiview models
+        # check if user explicitly wants to use 3D augmentations for multiview models
         imagug_3d = cfg.training.get('imgaug_3d', None)
 
         # camera params may come from an explicit camera_params_file, or be auto-discovered
@@ -108,7 +130,48 @@ def get_imgaug_transform(cfg: DictConfig | ListConfig, data_dir: str | Path) -> 
     else:
         raise TypeError(f'params is of type {type(params)}, must be str, dict, or DictConfig')
 
-    return imgaug_transform(params_dict)  # type: ignore[arg-type]
+    return params_dict  # type: ignore[return-value]
+
+
+def get_corpus(cfg: DictConfig | ListConfig, data_dir: str | Path) -> Corpus | None:
+    """Build the multi-dataset :class:`~lightning_pose.data.corpus.Corpus` from the config.
+
+    Args:
+        cfg: standard config file; relevant parameters are ``cfg.data.dataset_names`` (the
+            registry) and ``cfg.training.imgaug_per_dataset_zoom`` (optional per-dataset zoom
+            bounds, see
+            :func:`~lightning_pose.data.augmentations.get_imgaug_transforms_per_dataset`).
+        data_dir: root directory that camera calibration files are resolved relative to.
+
+    Returns:
+        the corpus, or None when ``cfg.data.dataset_names`` is not set (stock training).
+
+    Raises:
+        ValueError: if per-dataset zoom is configured without ``cfg.data.dataset_names``, or its
+            bounds are invalid.
+    """
+    dataset_names = cfg.data.get('dataset_names', None)
+    zoom_cfg = cfg.training.get('imgaug_per_dataset_zoom', None)
+    if not dataset_names:
+        if zoom_cfg:
+            raise ValueError(
+                'training.imgaug_per_dataset_zoom requires data.dataset_names to be set'
+            )
+        return None
+
+    transforms = None
+    if zoom_cfg:
+        zoom_obj = (
+            OmegaConf.to_container(zoom_cfg) if isinstance(zoom_cfg, DictConfig) else zoom_cfg
+        )
+        if not isinstance(zoom_obj, dict):
+            raise ValueError('training.imgaug_per_dataset_zoom must map dataset names to bounds')
+        transforms = get_imgaug_transforms_per_dataset(
+            params_dict=_imgaug_params_dict(cfg, data_dir),
+            zoom={str(k): v for k, v in zoom_obj.items()},
+            dataset_names=list(dataset_names),
+        )
+    return Corpus(dataset_names=list(dataset_names), transforms=transforms)
 
 
 def get_dataset(
@@ -139,11 +202,13 @@ def get_dataset(
         dataset instance appropriate for the configured model type.
 
     Raises:
-        NotImplementedError: if ``cfg.model.model_type`` is not a recognised value, or if
-            a multi-view regression model is requested.
+        NotImplementedError: if ``cfg.model.model_type`` is not a recognized value, if
+            a multi-view regression model is requested, or if a multi-view model is combined
+            with the multi-dataset options (``imgaug_per_dataset_zoom``, ``dataset_names``).
     """
 
     imgaug_hflip = bool(cfg.training.get('imgaug_hflip', False))
+    corpus = get_corpus(cfg, data_dir)
 
     if cfg.model.model_type == 'regression':
         if cfg.data.get('view_names', None) and len(cfg.data.view_names) > 1:
@@ -158,12 +223,18 @@ def get_dataset(
                 do_context=False,  # no context for regression models
                 bbox_path=cfg.data.get('bbox_file', None),
                 imgaug_hflip=imgaug_hflip,
+                corpus=corpus,
             )
     elif cfg.model.model_type.find('heatmap') > -1:
         if cfg.data.get('view_names', None) and len(cfg.data.view_names) > 1:
             if imgaug_hflip:
                 raise ValueError(
                     'imgaug_hflip is not supported for multiview models'
+                )
+            if corpus is not None:
+                raise NotImplementedError(
+                    'data.dataset_names / imgaug_per_dataset_zoom (multi-dataset training) are '
+                    'not supported for multiview models'
                 )
             UserWarning(
                 'No precautions regarding the size of the images were considered here, '
@@ -207,6 +278,7 @@ def get_dataset(
                 uniform_heatmaps=cfg.training.get('uniform_heatmaps_for_nan_keypoints', False),
                 bbox_path=cfg.data.get('bbox_file', None),
                 imgaug_hflip=imgaug_hflip,
+                corpus=corpus,
             )
 
     else:
@@ -230,7 +302,7 @@ def get_data_module(
     Batch sizes are divided by ``cfg.training.num_gpus`` so the effective per-step batch
     size stays constant regardless of GPU count. Context models receive special treatment:
     four frames are added back after dividing to preserve the two-frame context on each
-    side of the centre frame.
+    side of the center frame.
 
     Args:
         cfg: Hydra config. Relevant fields: ``cfg.training.num_gpus``,
@@ -253,7 +325,7 @@ def get_data_module(
             available, or the ``nvidia-dali`` package isn't installed.
     """
 
-    # Old configs may have num_gpus: 0. We will remove support in a future release.
+    # old configs may have num_gpus: 0. We will remove support in a future release.
     if cfg.training.num_gpus == 0:
         warnings.warn(
             'Config contains unsupported value num_gpus: 0. '
@@ -262,12 +334,18 @@ def get_data_module(
         )
     cfg.training.num_gpus = max(cfg.training.num_gpus, 1)
 
-    # Divide config batch_size by num_gpus to maintain the same effective batch
+    # divide config batch_size by num_gpus to maintain the same effective batch
     # size in a multi-gpu setting.
     train_batch_size = int(
         np.ceil(cfg.training.train_batch_size / cfg.training.num_gpus)
     )
     val_batch_size = int(np.ceil(cfg.training.val_batch_size / cfg.training.num_gpus))
+
+    # multi-dataset sampling temperature; the string 'inf' (Hydra has no float-inf
+    # literal) maps to dataset-uniform supervision shares
+    sampling_temperature = cfg.training.get('sampling_temperature', None)
+    if isinstance(sampling_temperature, str):
+        sampling_temperature = float(sampling_temperature)
 
     from lightning_pose.models import check_if_semi_supervised
     from lightning_pose.utils.device import require_cuda_for_semi_supervised
@@ -285,18 +363,24 @@ def get_data_module(
             val_probability=cfg.training.val_prob,
             train_frames=cfg.training.train_frames,
             torch_seed=cfg.training.rng_seed_data_pt,
+            sampling_temperature=sampling_temperature,
         )
     else:
-        # Divide config batch_size by num_gpus to maintain the same effective batch
+        if sampling_temperature is not None and sampling_temperature != 1:
+            raise NotImplementedError(
+                'sampling_temperature is not supported for semi-supervised models: the '
+                'unlabeled video loader has no dataset identity to route by'
+            )
+        # divide config batch_size by num_gpus to maintain the same effective batch
         # size in a multi-gpu setting.
         base_sequence_length = int(
             np.ceil(cfg.dali.base.train.sequence_length / cfg.training.num_gpus)
         )
-        # Maintain effective context batch size in num_gpus adjustment,
+        # maintain effective context batch size in num_gpus adjustment,
         # otherwise the effective context batch size will be too small due to the
         # 2 context frames on each side of center.
         _effective_context_batch_size = max(cfg.dali.context.train.batch_size - 4, 0)
-        # Each GPU should get the effective batch size / num_gpus, + 4 for context frames.
+        # each GPU should get the effective batch size / num_gpus, + 4 for context frames.
         context_batch_size = int(
             np.ceil(_effective_context_batch_size / cfg.training.num_gpus + 4)
         )

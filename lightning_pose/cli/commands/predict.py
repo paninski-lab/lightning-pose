@@ -10,7 +10,11 @@ from pprint import pformat
 from typing import TYPE_CHECKING, Any, get_args
 
 from lightning_pose.cli import types
-from lightning_pose.cli.bbox_args import add_bbox_sizing_args, resolve_bbox_sizing
+from lightning_pose.cli.bbox_args import (
+    add_bbox_sizing_args,
+    add_confidence_thresh_arg,
+    resolve_bbox_sizing,
+)
 from lightning_pose.utils.inference_types import _OnnxPrecision, _Precision, _Reader, _Runtime
 
 logger = logging.getLogger(__name__)
@@ -29,10 +33,13 @@ _ONNX_PRECISION_CHOICES = get_args(_OnnxPrecision)
 def register_parser(subparsers: Any) -> argparse.ArgumentParser:
     """Register the predict command parser."""
     predict_parser = subparsers.add_parser(
-        "predict",
+        'predict',
         description=textwrap.dedent(
             """\
-        Predicts keypoints on videos or images.
+        Predicts keypoints on videos or images. <model_dir> is the model's directory, or the
+        name of a published model (e.g. mightymouse), with --output-dir giving the directory
+        that replaces <model_dir> in the output layout below; for a published model the
+        outputs go in a subdirectory named after it, --output-dir/mightymouse-v14-base/.
 
           Video predictions are saved to::
 
@@ -58,97 +65,114 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
 
             <model_dir>/
             └── image_preds/
-                └── <image_dirname | csv_filename | timestamp>/
+                └── <image_dirname | image_filename | csv_filename>/
                     ├── predictions.csv
-                    ├── predictions_<metric>.csv      (losses)
-                    └── <image_filename>_labeled.png
+                    └── predictions_<metric>.csv      (labeled CSV inputs only)
         """
         ),
         usage=(
-            "litpose predict <model_dir> <input_path:video|image|dir|csv>...  [OPTIONS]\n"
-            "       litpose predict <pose_model_dir> <input_path:video|dir>... "
-            "--detector <detector_model_dir> [OPTIONS]"
+            'litpose predict <model_dir> <input_path:video|image|dir|csv>...  [OPTIONS]\n'
+            '       litpose predict <published_model_name> <input_path:video|image|dir|csv>... '
+            '--output-dir <dir> [OPTIONS]\n'
+            '       litpose predict <pose_model_dir> <input_path:video|dir>... '
+            '--detector <detector_model_dir> [OPTIONS]'
         ),
     )
     predict_parser.add_argument(
-        "model_dir",
-        type=types.existing_model_dir,
-        help="path to a model directory (the pose model, when --detector is given)",
+        'model_dir',
+        type=types.model_dir_or_published_name,
+        help=(
+            'path to a model directory (the pose model, when --detector is given), or the '
+            'name of a published model, e.g. mightymouse. A published model is downloaded on '
+            'first use and needs --output-dir.'
+        ),
+    )
+    predict_parser.add_argument(
+        '--output-dir',
+        type=Path,
+        default=None,
+        help=(
+            'directory to write predictions to, instead of the model directory. Required '
+            'for a published model, whose downloaded files are not written to.'
+        ),
     )
 
     predict_parser.add_argument(
-        "input_path",
+        'input_path',
         type=Path,
-        nargs="+",
+        nargs='+',
         help=textwrap.dedent(
             """\
             one or more  video files, image files, CSV files, or directories to run prediction on
 
-            * directories: iterates over videos or images in the directory
+            * directories: iterates over the videos in the directory, and predicts on all of its
+                PNG/JPEG images together (single-view models), writing one predictions.csv
+            * images: PNG/JPEG files, single-view models only. No labels are needed. For a
+                context model, the frame number in each filename locates the neighboring frames
             * CSV file: must be formatted as a label file. predicts on the frames and computes
                 pixel error against keypoint labels
             """
         ),
     )
     predict_parser.add_argument(
-        "--overrides",
-        nargs="*",
-        metavar="KEY=VALUE",
-        help="overrides attributes of the config file. Uses hydra syntax:\n"
-        "https://hydra.cc/docs/advanced/override_grammar/basic/",
+        '--overrides',
+        nargs='*',
+        metavar='KEY=VALUE',
+        help='overrides attributes of the config file. Uses hydra syntax:\n'
+        'https://hydra.cc/docs/advanced/override_grammar/basic/',
     )
 
     predict_parser.add_argument(
-        "--precision",
+        '--precision',
         choices=sorted(_PRECISION_CHOICES),
-        default="fp32",
+        default='fp32',
         help=(
-            "precision to run inference at. Does not affect the checkpoint "
-            "on disk -- weights stay fp32; this only controls precision during "
-            "the forward pass. Default: fp32."
+            'precision to run inference at. Does not affect the checkpoint '
+            'on disk -- weights stay fp32; this only controls precision during '
+            'the forward pass. Default: fp32.'
         ),
     )
 
     predict_parser.add_argument(
-        "--overwrite",
-        action="store_true",
-        help="overwrite videos that already have prediction files",
+        '--overwrite',
+        action='store_true',
+        help='overwrite videos that already have prediction files',
     )
 
     predict_parser.add_argument(
-        "--batch_size",
+        '--batch_size',
         type=int,
         default=None,
         help=(
-            "override the batch size used during inference. For video inputs, sets "
-            "dali.base.predict.sequence_length (or dali.context.predict.sequence_length "
-            "for context models) -- the number of frames DALI loads per batch. For "
-            "CSV/image inputs, sets training.val_batch_size. Lower this if inference "
-            "runs out of GPU memory; raise it to speed up inference on a GPU with "
-            "memory to spare. Equivalent to passing the corresponding --overrides "
-            "KEY=VALUE by hand."
+            'override the batch size used during inference. For video inputs, sets '
+            'dali.base.predict.sequence_length (or dali.context.predict.sequence_length '
+            'for context models) -- the number of frames DALI loads per batch. For '
+            'CSV/image inputs, sets training.val_batch_size. Lower this if inference '
+            'runs out of GPU memory; raise it to speed up inference on a GPU with '
+            'memory to spare. Equivalent to passing the corresponding --overrides '
+            'KEY=VALUE by hand.'
         ),
     )
 
     predict_parser.add_argument(
-        "--bbox_dir",
+        '--bbox_dir',
         type=Path,
         default=None,
         help=(
-            "directory containing bbox CSV files produced by ``litpose create_bbox`` or a "
-            "compatible external source. For CSV inputs, looks for ``bbox.csv`` inside this "
-            "directory. For video inputs, looks for ``<video_stem>_bbox.csv`` inside this "
-            "directory; for multiview models, one ``<video_stem>_bbox.csv`` per view video. "
-            "When provided, each frame is cropped to its bounding box before "
-            "being passed to the model, and predictions are saved in the original coordinate "
-            "space."
+            'directory containing bbox CSV files produced by ``litpose create_bbox`` or a '
+            'compatible external source. For CSV inputs, looks for ``bbox.csv`` inside this '
+            'directory. For video inputs, looks for ``<video_stem>_bbox.csv`` inside this '
+            'directory; for multiview models, one ``<video_stem>_bbox.csv`` per view video. '
+            'When provided, each frame is cropped to its bounding box before '
+            'being passed to the model, and predictions are saved in the original coordinate '
+            'space.'
         ),
     )
 
     predict_parser.add_argument(
-        "--runtime",
+        '--runtime',
         choices=sorted(_RUNTIME_CHOICES),
-        default="eager",
+        default='eager',
         help=(
             "inference backend. 'eager' (default) runs the trained checkpoint. "
             "'onnx' and 'tensorrt' run a session previously built with "
@@ -159,19 +183,19 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
     )
 
     predict_parser.add_argument(
-        "--onnx-precision",
+        '--onnx-precision',
         choices=sorted(_ONNX_PRECISION_CHOICES),
         default=None,
         help=(
-            "which ONNX export to load (or, for --runtime tensorrt, which "
-            "engine cache). Only used with --runtime onnx or --runtime "
-            "tensorrt. If omitted and exactly one export exists, it is used "
-            "automatically; if several exist, pass this to disambiguate."
+            'which ONNX export to load (or, for --runtime tensorrt, which '
+            'engine cache). Only used with --runtime onnx or --runtime '
+            'tensorrt. If omitted and exactly one export exists, it is used '
+            'automatically; if several exist, pass this to disambiguate.'
         ),
     )
 
     predict_parser.add_argument(
-        "--reader",
+        '--reader',
         choices=sorted(_READER_CHOICES),
         default=None,
         help=(
@@ -185,19 +209,19 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
     )
 
     predict_parser.add_argument(
-        "--compile",
-        action="store_true",
+        '--compile',
+        action='store_true',
         default=False,
-        help="compile the model with torch.compile() for faster inference. The first "
-        "prediction after compiling is slower due to compilation overhead.",
+        help='compile the model with torch.compile() for faster inference. The first '
+        'prediction after compiling is slower due to compilation overhead.',
     )
 
     cropzoom_args = predict_parser.add_argument_group(
-        "cropzoom pipeline",
-        "run a detector and this (pose) model back to back in memory; video inputs only",
+        'cropzoom pipeline',
+        'run a detector and this (pose) model back to back in memory; video inputs only',
     )
     cropzoom_args.add_argument(
-        "--detector",
+        '--detector',
         type=types.existing_model_dir,
         default=None,
         help=(
@@ -209,28 +233,24 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
         ),
     )
     add_bbox_sizing_args(cropzoom_args)
-    cropzoom_args.add_argument(
-        "--detector_confidence_thresh",
-        type=float,
+    add_confidence_thresh_arg(
+        cropzoom_args,
+        '--detector_confidence_thresh',
+        fallback="reuses the previous frame's box",
         default=None,
-        help=(
-            "anchor keypoints whose detector confidence is below this value are dropped when "
-            "computing the box; a frame left with fewer than 2 anchors reuses the previous "
-            "frame's box. Default: 0, which uses every anchor keypoint regardless of "
-            "confidence, as `litpose create_bbox` does."
-        ),
+        note=', as `litpose create_bbox` does',
     )
 
-    post_prediction_args = predict_parser.add_argument_group("post-prediction")
+    post_prediction_args = predict_parser.add_argument_group('post-prediction')
     post_prediction_args.add_argument(
-        "--skip_viz",
-        action="store_true",
-        help="skip generating prediction-annotated images/videos",
+        '--skip_viz',
+        action='store_true',
+        help='skip generating prediction-annotated videos',
     )
 
-    # For app use only.
+    # for app use only.
     post_prediction_args.add_argument(
-        "--progress_file",
+        '--progress_file',
         type=Path,
         help=argparse.SUPPRESS,
     )
@@ -239,38 +259,62 @@ def register_parser(subparsers: Any) -> argparse.ArgumentParser:
 
 def get_parser() -> argparse.ArgumentParser:
     """Return an ArgumentParser for the `litpose predict` subcommand (for docs)."""
-    parser = argparse.ArgumentParser(prog="litpose")
-    subparsers = parser.add_subparsers(dest="command")
+    parser = argparse.ArgumentParser(prog='litpose')
+    subparsers = parser.add_subparsers(dest='command')
     return register_parser(subparsers)
 
 
 def handle(args: argparse.Namespace) -> None:
     """Handle the predict command."""
-    # Delay this import because it's slow.
+    # delay this import because it's slow.
     from lightning_pose.api import Model
 
+    model_dir = args.model_dir
+    if isinstance(model_dir, str):  # a published model
+        if args.output_dir is None:
+            raise ValueError(
+                f'--output-dir is required with a published model ({model_dir}): its '
+                'downloaded files are not written to'
+            )
+        if args.detector is not None:
+            raise ValueError('--detector is not supported with a published model yet')
+        from lightning_pose.models import hub
+
+        args.output_dir = hub.output_dir_for(model_dir, args.output_dir)
+        logger.info(f'writing predictions to {args.output_dir / "video_preds"}')
+        model_dir = hub.download(model_dir)
+        args.model_dir = model_dir
+
     if args.detector is not None:
+        if args.output_dir is not None:
+            raise ValueError('--output-dir is not supported with --detector yet')
         _validate_cropzoom_args(args)
         _predict_cropzoom(args)
         return
     _reject_cropzoom_only_args(args)
 
-    # Checked before constructing the model so the user gets this message rather
+    if args.output_dir is not None and args.runtime != 'eager':
+        raise ValueError(
+            f'--output-dir is not supported with --runtime {args.runtime} yet: the exported '
+            'session is looked up next to the model'
+        )
+
+    # checked before constructing the model so the user gets this message rather
     # than the equivalent RuntimeError from Model.compile(), which would surface
     # as a raw traceback well after the ONNX session had already been built.
-    if args.compile and args.runtime != "eager":
+    if args.compile and args.runtime != 'eager':
         raise ValueError(
-            f"--compile is only supported with --runtime eager, but --runtime "
-            f"{args.runtime} was given. torch.compile() has no effect on an "
-            f"ONNX Runtime or TensorRT session."
+            f'--compile is only supported with --runtime eager, but --runtime '
+            f'{args.runtime} was given. torch.compile() has no effect on an '
+            f'ONNX Runtime or TensorRT session.'
         )
 
     hydra_overrides = list(args.overrides) if args.overrides else []
     if args.batch_size is not None:
         hydra_overrides += [
-            f"training.val_batch_size={args.batch_size}",
-            f"dali.base.predict.sequence_length={args.batch_size}",
-            f"dali.context.predict.sequence_length={args.batch_size}",
+            f'training.val_batch_size={args.batch_size}',
+            f'dali.base.predict.sequence_length={args.batch_size}',
+            f'dali.context.predict.sequence_length={args.batch_size}',
         ]
 
     model = Model.from_dir2(
@@ -279,6 +323,7 @@ def handle(args: argparse.Namespace) -> None:
         precision=args.precision,
         runtime=args.runtime,
         onnx_precision=args.onnx_precision,
+        output_dir=args.output_dir,
     )
     input_paths = [Path(p) for p in args.input_path]
 
@@ -302,9 +347,9 @@ def handle(args: argparse.Namespace) -> None:
 
 
 _CROPZOOM_ONLY_FLAGS = (
-    ("crop_ratio", "--crop_ratio"),
-    ("crop_size", "--crop_size"),
-    ("detector_confidence_thresh", "--detector_confidence_thresh"),
+    ('crop_ratio', '--crop_ratio'),
+    ('crop_size', '--crop_size'),
+    ('detector_confidence_thresh', '--detector_confidence_thresh'),
 )
 
 
@@ -319,7 +364,7 @@ def _reject_cropzoom_only_args(args: argparse.Namespace) -> None:
     """
     given = [flag for attr, flag in _CROPZOOM_ONLY_FLAGS if getattr(args, attr) is not None]
     if args.anchor_keypoints:
-        given.append("--anchor_keypoints")
+        given.append('--anchor_keypoints')
     if given:
         raise ValueError(f"{', '.join(given)} only take effect together with --detector.")
 
@@ -336,10 +381,10 @@ def _validate_cropzoom_args(args: argparse.Namespace) -> None:
         ValueError: if an incompatible option is set.
     """
     incompatible = {
-        "--bbox_dir": args.bbox_dir is not None,
-        "--overrides": bool(args.overrides),
-        "--compile": args.compile,
-        "--runtime": args.runtime != "eager",
+        '--bbox_dir': args.bbox_dir is not None,
+        '--overrides': bool(args.overrides),
+        '--compile': args.compile,
+        '--runtime': args.runtime != 'eager',
     }
     given = [flag for flag, is_set in incompatible.items() if is_set]
     if given:
@@ -360,8 +405,8 @@ def _predict_cropzoom(args: argparse.Namespace) -> None:
         ValueError: if the bbox sizing options are invalid.
     """
     # delay these imports because they're slow
+    from lightning_pose.io.videos import is_video_file, list_video_files, prediction_csv_name
     from lightning_pose.pipelines import CropZoomPipeline
-    from lightning_pose.utils.io_video import is_video_file, list_video_files, prediction_csv_name
 
     sizing, anchor_keypoints = resolve_bbox_sizing(
         args.crop_ratio, args.crop_size, args.anchor_keypoints,
@@ -391,7 +436,7 @@ def _predict_cropzoom(args: argparse.Namespace) -> None:
             )
 
     output_dir = pipeline.pose_estimator.video_preds_dir()
-    extra_kwargs = {} if args.batch_size is None else {"batch_size": args.batch_size}
+    extra_kwargs = {} if args.batch_size is None else {'batch_size': args.batch_size}
     for video_file in video_files:
         if not args.overwrite and (output_dir / prediction_csv_name(video_file)).exists():
             logger.info(f'skipping {video_file} (prediction file already exists)')
@@ -415,20 +460,22 @@ def _predict_multi_type(
     bbox_dir: Path | None = None,
     reader: _Reader | None = None,
 ) -> None:
-    """Run prediction on a single path, dispatching to video, CSV, or directory handling.
+    """Run prediction on a single path, dispatching to video, image, CSV, or directory handling.
 
     Args:
         model: the model to run prediction with.
         path: input file or directory to predict on.
-        skip_viz: if True, skip generating labeled visualization outputs.
+        skip_viz: if True, skip generating labeled videos (images are never labeled).
         skip_existing: if True, skip predictions for which an output CSV already exists.
         progress_file: optional path to write prediction progress as JSON.
         bbox_dir: optional directory containing bbox CSV files. For CSV inputs, ``bbox.csv``
             inside this directory is used. For video inputs, ``<stem>_bbox.csv`` is used.
+            Not supported for image inputs.
     """
     # delay these imports because they're slow
-    from lightning_pose.utils.io import BBOX_CSV_NAME, PREDICTIONS_CSV_NAME
-    from lightning_pose.utils.io_video import (
+    from lightning_pose.io.images import is_image_file, list_image_files
+    from lightning_pose.io.paths import BBOX_CSV_NAME, PREDICTIONS_CSV_NAME
+    from lightning_pose.io.videos import (
         bbox_csv_name,
         is_video_file,
         list_video_files,
@@ -436,14 +483,10 @@ def _predict_multi_type(
     )
 
     if path.is_dir():
-        image_files = [p for p in path.iterdir() if p.is_file() and p.suffix in [".png", ".jpg"]]
-        video_files = list_video_files(path)
-
-        if len(image_files) > 0:
-            raise NotImplementedError("Predicting on image dir.")
-
         logger.info(f'processing directory {path}')
-        for p in video_files:
+        if list_image_files(path):
+            _predict_images(model, path, skip_existing, bbox_dir)
+        for p in list_video_files(path):
             _predict_multi_type(
                 model, p, skip_viz, skip_existing,
                 progress_file=progress_file,
@@ -452,7 +495,7 @@ def _predict_multi_type(
             )
 
     elif is_video_file(path):
-        # Check if prediction file already exists
+        # check if prediction file already exists
         prediction_csv_file = model.video_preds_dir() / prediction_csv_name(path)
         if skip_existing and prediction_csv_file.exists():
             logger.info(f'skipping {path} (prediction file already exists)')
@@ -465,8 +508,8 @@ def _predict_multi_type(
             bbox_file=bbox_dir / bbox_csv_name(path) if bbox_dir is not None else None,
             reader=reader,
         )
-    elif path.suffix == ".csv":
-        # Check if prediction file already exists
+    elif path.suffix == '.csv':
+        # check if prediction file already exists
         prediction_csv_file = model.image_preds_dir() / path.name / PREDICTIONS_CSV_NAME
         if skip_existing and prediction_csv_file.exists():
             logger.info(f'skipping {path} (prediction file already exists)')
@@ -476,15 +519,45 @@ def _predict_multi_type(
             csv_file=path,
             bbox_file=bbox_dir / BBOX_CSV_NAME if bbox_dir is not None else None,
         )
-    elif path.suffix in [".png", ".jpg"]:
-        raise NotImplementedError("Not yet implemented: predicting on image files.")
+    elif is_image_file(path):
+        _predict_images(model, path, skip_existing, bbox_dir)
     else:
         logger.warning(
             f'skipping {path}: unsupported input type {path.suffix!r}. '
-            f'Supported inputs are .mp4 video files, directories of .mp4 videos, and .csv '
-            f'label files. Other video formats (e.g. .avi, .mov) must be converted to .mp4 '
-            f'(h.264 codec) first; see the FAQs on video formats.'
+            f'Supported inputs are .mp4 video files, PNG/JPEG image files, directories of '
+            f'these, and .csv label files. Other video formats (e.g. .avi, .mov) must be '
+            f'converted to .mp4 (h.264 codec) first; see the FAQs on video formats.'
         )
+
+
+def _predict_images(
+    model: Model,
+    path: Path,
+    skip_existing: bool,
+    bbox_dir: Path | None = None,
+) -> None:
+    """Predict on an image file, or on all the images in a directory, without labels.
+
+    Args:
+        model: the single-view model to run prediction with.
+        path: an image file, or a directory containing images.
+        skip_existing: if True, skip when the predictions CSV already exists.
+        bbox_dir: must be None; bboxes are only supported for videos and label CSVs.
+
+    Raises:
+        ValueError: if ``bbox_dir`` is given.
+    """
+    from lightning_pose.io.paths import PREDICTIONS_CSV_NAME
+
+    if bbox_dir is not None:
+        raise ValueError(
+            f'--bbox_dir is not supported for image inputs ({path}); pass a label CSV instead'
+        )
+    prediction_csv_file = model.image_preds_dir_for(path) / PREDICTIONS_CSV_NAME
+    if skip_existing and prediction_csv_file.exists():
+        logger.info(f'skipping {path} (prediction file already exists)')
+        return
+    model.predict_on_images(path)
 
 
 def _predict_multi_type_multi_view(
@@ -509,7 +582,7 @@ def _predict_multi_type_multi_view(
             video. When provided, each view is cropped to its bboxes before inference.
     """
     # delay this import because it's slow
-    from lightning_pose.utils.io_video import (
+    from lightning_pose.io.videos import (
         bbox_csv_name,
         extract_session_name_from_video,
         group_videos_by_session,

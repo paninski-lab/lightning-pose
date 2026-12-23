@@ -18,7 +18,7 @@ from lightning_pose.data.video.pynvvc import LitPynvvcWrapper, PreparePynvvc, is
 # PyNvVideoCodec` succeeds regardless of GPU generation/driver age (see
 # lightning_pose/data/pynvvc.py module docstring), so the gate has to attempt an actual
 # decoder construction via is_pynvvc_available() rather than just checking the import.
-_TOY_VIDEO = str(lp.LP_ROOT_PATH / "data" / "mirror-mouse-example" / "videos" / "test_vid.mp4")
+_TOY_VIDEO = str(lp.LP_ROOT_PATH / 'data' / 'mirror-mouse-example' / 'videos' / 'test_vid.mp4')
 
 requires_pynvvc = pytest.mark.skipif(
     not is_pynvvc_available(_TOY_VIDEO),
@@ -309,7 +309,7 @@ class _FakeSimpleDecoder:
 
     def __getitem__(self, index: int) -> torch.Tensor:
         if not isinstance(index, int):
-            raise TypeError("SimpleDecoder batch reads require get_batch_frames_by_index()")
+            raise TypeError('SimpleDecoder batch reads require get_batch_frames_by_index()')
         return self.frames[index]
 
     def get_batch_frames_by_index(self, indices: list[int]) -> list[torch.Tensor]:
@@ -688,13 +688,13 @@ class TestPynvvcRealDecoder:
         deviation = (pynvvc_frames - dali_frames).abs()
         mean_deviation = deviation.mean().item()
         assert mean_deviation < 0.05, (
-            f"pynvvc decode deviates from DALI decode by a mean of {mean_deviation:.4f} "
-            "(normalized units) -- check RGBP color order and resize/normalize order in "
-            "LitPynvvcWrapper._resize_normalize"
+            f'pynvvc decode deviates from DALI decode by a mean of {mean_deviation:.4f} '
+            '(normalized units) -- check RGBP color order and resize/normalize order in '
+            'LitPynvvcWrapper._resize_normalize'
         )
         max_deviation = deviation.max().item()
         assert max_deviation < 3.0, (
-            f"pynvvc decode deviates from DALI decode by up to {max_deviation:.4f} "
-            "(normalized units) even after allowing for per-pixel edge disagreement -- "
-            "this is large enough to suggest a real decode bug, not resize-kernel noise"
+            f'pynvvc decode deviates from DALI decode by up to {max_deviation:.4f} '
+            '(normalized units) even after allowing for per-pixel edge disagreement -- '
+            'this is large enough to suggest a real decode bug, not resize-kernel noise'
         )

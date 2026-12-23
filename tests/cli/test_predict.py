@@ -223,6 +223,13 @@ class TestCropzoomParser:
         assert args.anchor_keypoints == ''
         assert args.detector_confidence_thresh is None
 
+    def test_detector_confidence_thresh_out_of_range_exits(self, parser, tmp_path):
+        with pytest.raises(SystemExit):
+            parser.parse_args([
+                'predict', str(self._model_dir(tmp_path)), 'video.mp4',
+                '--detector_confidence_thresh', '50',
+            ])
+
     def test_detector_arg(self, parser, tmp_path):
         model_dir = self._model_dir(tmp_path)
         detector_dir = self._model_dir(tmp_path, 'detector')
@@ -263,6 +270,7 @@ class TestHandleCropzoom:
         args = argparse.Namespace(
             model_dir=tmp_path / 'pose',
             detector=tmp_path / 'detector',
+            output_dir=None,
             input_path=[input_path or tmp_path / 'vid.mp4'],
             skip_viz=False,
             overwrite=False,
@@ -468,6 +476,80 @@ class TestPredictMultiType:
         mock_model.predict_on_video_file.assert_not_called()
 
 
+class TestPredictMultiTypeImages:
+    """Test _predict_multi_type on image files and directories of images."""
+
+    @pytest.fixture
+    def mock_model(self, tmp_path):
+        """Mock Model whose image output directory is named after the input path."""
+        model = MagicMock()
+        model.image_preds_dir_for.side_effect = (
+            lambda path: tmp_path / 'image_preds' / Path(path).name
+        )
+        return model
+
+    @pytest.mark.parametrize('suffix', ['.png', '.PNG', '.jpg', '.jpeg'])
+    def test_image_file_is_predicted(self, tmp_path, mock_model, suffix):
+        image = tmp_path / f'mouse{suffix}'
+        _predict_multi_type(mock_model, image, skip_viz=False, skip_existing=False)
+        mock_model.predict_on_images.assert_called_once_with(image)
+
+    def test_image_directory_is_predicted_once(self, tmp_path, mock_model):
+        images = tmp_path / 'frames'
+        images.mkdir()
+        for name in ['a.png', 'b.jpg', 'notes.txt']:
+            (images / name).touch()
+        _predict_multi_type(mock_model, images, skip_viz=True, skip_existing=False)
+        mock_model.predict_on_images.assert_called_once_with(images)
+        mock_model.predict_on_video_file.assert_not_called()
+
+    def test_mixed_directory_predicts_images_and_videos(self, tmp_path, mock_model):
+        mixed = tmp_path / 'mixed'
+        mixed.mkdir()
+        for name in ['a.png', 'b.jpg', 'v1.mp4', 'v2.mp4']:
+            (mixed / name).touch()
+        _predict_multi_type(mock_model, mixed, skip_viz=True, skip_existing=False)
+        mock_model.predict_on_images.assert_called_once_with(mixed)
+        assert mock_model.predict_on_video_file.call_count == 2
+
+    def test_directory_without_images_does_not_predict_images(self, tmp_path, mock_model):
+        videos = tmp_path / 'videos'
+        videos.mkdir()
+        (videos / 'v.mp4').touch()
+        _predict_multi_type(mock_model, videos, skip_viz=True, skip_existing=False)
+        mock_model.predict_on_images.assert_not_called()
+
+    def test_skip_existing_skips_when_predictions_exist(self, tmp_path, mock_model):
+        image = tmp_path / 'mouse.png'
+        output = tmp_path / 'image_preds' / 'mouse.png'
+        output.mkdir(parents=True)
+        (output / 'predictions.csv').touch()
+        _predict_multi_type(mock_model, image, skip_viz=True, skip_existing=True)
+        mock_model.predict_on_images.assert_not_called()
+
+    def test_skip_existing_runs_when_predictions_missing(self, tmp_path, mock_model):
+        image = tmp_path / 'mouse.png'
+        _predict_multi_type(mock_model, image, skip_viz=True, skip_existing=True)
+        mock_model.predict_on_images.assert_called_once_with(image)
+
+    def test_bbox_dir_raises_for_images(self, tmp_path, mock_model):
+        with pytest.raises(ValueError, match='--bbox_dir.*image'):
+            _predict_multi_type(
+                mock_model, tmp_path / 'mouse.png', skip_viz=True, skip_existing=False,
+                bbox_dir=tmp_path / 'bboxes',
+            )
+        mock_model.predict_on_images.assert_not_called()
+
+    def test_bbox_dir_with_video_only_directory_is_unaffected(self, tmp_path, mock_model):
+        videos = tmp_path / 'videos'
+        videos.mkdir()
+        (videos / 'v.mp4').touch()
+        _predict_multi_type(
+            mock_model, videos, skip_viz=True, skip_existing=False, bbox_dir=tmp_path / 'b',
+        )
+        mock_model.predict_on_video_file.assert_called_once()
+
+
 class TestPredictMultiTypeMultiView:
     """Test _predict_multi_type_multi_view bbox threading."""
 
@@ -571,6 +653,7 @@ class TestHandle:
             reader=None,
             batch_size=None,
             detector=None,
+            output_dir=None,
             crop_ratio=None,
             crop_size=None,
             anchor_keypoints='',
@@ -765,3 +848,83 @@ class TestHandle:
         call_kwargs = MockModel.from_dir2.call_args.kwargs
         assert call_kwargs['runtime'] == 'tensorrt'
         assert call_kwargs['onnx_precision'] == 'fp16'
+
+
+class TestHandlePublishedModel:
+    """Test predicting with the name of a published model instead of a directory."""
+
+    @staticmethod
+    def _make_args(tmp_path, **overrides):
+        args = argparse.Namespace(
+            model_dir='mightymouse',
+            input_path=[tmp_path / 'vid.mp4'],
+            skip_viz=False,
+            overwrite=False,
+            overrides=None,
+            progress_file=None,
+            bbox_dir=None,
+            precision='fp32',
+            compile=False,
+            runtime='eager',
+            onnx_precision=None,
+            reader=None,
+            batch_size=None,
+            detector=None,
+            output_dir=tmp_path / 'out',
+            crop_ratio=None,
+            crop_size=None,
+            anchor_keypoints='',
+            detector_confidence_thresh=None,
+        )
+        for key, value in overrides.items():
+            setattr(args, key, value)
+        return args
+
+    def test_requires_output_dir(self, tmp_path):
+        with pytest.raises(ValueError, match='--output-dir is required'):
+            handle(self._make_args(tmp_path, output_dir=None))
+
+    def test_rejects_detector(self, tmp_path):
+        with pytest.raises(ValueError, match='--detector is not supported'):
+            handle(self._make_args(tmp_path, detector=tmp_path / 'detector'))
+
+    def test_downloads_and_writes_to_output_dir(self, tmp_path):
+        model = MagicMock()
+        model.config.is_multi_view.return_value = False
+        with (
+            patch('lightning_pose.models.hub.download', return_value=tmp_path / 'cache') as dl,
+            patch('lightning_pose.api.Model') as MockModel,
+            patch('lightning_pose.cli.commands.predict._predict_multi_type'),
+        ):
+            MockModel.from_dir2.return_value = model
+            handle(self._make_args(tmp_path))
+        dl.assert_called_once_with('mightymouse')
+        args, kwargs = MockModel.from_dir2.call_args
+        assert args[0] == tmp_path / 'cache'
+        assert kwargs['output_dir'] == tmp_path / 'out' / 'mightymouse-v14-base'
+
+    def test_logs_resolved_output_dir(self, tmp_path, caplog):
+        with (
+            patch('lightning_pose.models.hub.download', return_value=tmp_path / 'cache'),
+            patch('lightning_pose.api.Model') as MockModel,
+            patch('lightning_pose.cli.commands.predict._predict_multi_type'),
+            caplog.at_level('INFO'),
+        ):
+            MockModel.from_dir2.return_value.config.is_multi_view.return_value = False
+            handle(self._make_args(tmp_path))
+        assert str(tmp_path / 'out' / 'mightymouse-v14-base' / 'video_preds') in caplog.text
+
+    def test_local_model_dir_output_dir_unchanged(self, tmp_path):
+        with (
+            patch('lightning_pose.api.Model') as MockModel,
+            patch('lightning_pose.cli.commands.predict._predict_multi_type'),
+        ):
+            MockModel.from_dir2.return_value.config.is_multi_view.return_value = False
+            handle(self._make_args(tmp_path, model_dir=tmp_path / 'model'))
+        assert MockModel.from_dir2.call_args.kwargs['output_dir'] == tmp_path / 'out'
+
+    def test_output_dir_rejected_with_exported_runtime(self, tmp_path):
+        with pytest.raises(ValueError, match='--output-dir is not supported with --runtime'):
+            handle(self._make_args(
+                tmp_path, model_dir=tmp_path, runtime='onnx',
+            ))

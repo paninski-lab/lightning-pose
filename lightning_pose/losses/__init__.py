@@ -25,7 +25,7 @@ by :func:`get_loss_classes`; the names below are the strings used in config file
 
 - ``pca_multiview``, ``pca_singleview`` — both served by
   :class:`~lightning_pose.losses.losses.PCALoss`; enforce pose-space structure via PCA.
-- ``temporal`` — penalises abrupt frame-to-frame keypoint movement
+- ``temporal`` — penalizes abrupt frame-to-frame keypoint movement
   (:class:`~lightning_pose.losses.losses.TemporalLoss`).
 - ``temporal_heatmap_mse``, ``temporal_heatmap_kl`` — both served by
   :class:`~lightning_pose.losses.losses.TemporalHeatmapLoss`; heatmap-level temporal
@@ -36,6 +36,6 @@ from lightning_pose.losses.factory import get_loss_classes, get_loss_factories
 
 # to ignore imports for sphinx-autoapidoc
 __all__ = [
-    "get_loss_classes",
-    "get_loss_factories",
+    'get_loss_classes',
+    'get_loss_factories',
 ]

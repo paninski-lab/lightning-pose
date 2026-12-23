@@ -19,7 +19,7 @@ from lightning_pose.data.video.opencv import (
 # real toy video used by the real-decode tests below -- opencv-python-headless is an
 # unconditional dependency (see module docstring), so unlike pynvvc's requires_pynvvc
 # gate, no skip marker is needed: these run on every CI runner, CPU included.
-_TOY_VIDEO = str(lp.LP_ROOT_PATH / "data" / "mirror-mouse-example" / "videos" / "test_vid.mp4")
+_TOY_VIDEO = str(lp.LP_ROOT_PATH / 'data' / 'mirror-mouse-example' / 'videos' / 'test_vid.mp4')
 
 
 class TestIsOpenCVAvailable:
@@ -590,13 +590,13 @@ class TestOpenCVRealDecode:
         deviation = (opencv_frames - dali_frames).abs()
         mean_deviation = deviation.mean().item()
         assert mean_deviation < 0.05, (
-            f"opencv decode deviates from DALI decode by a mean of {mean_deviation:.4f} "
-            "(normalized units) -- check BGR->RGB color order and resize/normalize order "
-            "in LitOpenCVWrapper._resize_normalize"
+            f'opencv decode deviates from DALI decode by a mean of {mean_deviation:.4f} '
+            '(normalized units) -- check BGR->RGB color order and resize/normalize order '
+            'in LitOpenCVWrapper._resize_normalize'
         )
         max_deviation = deviation.max().item()
         assert max_deviation < 3.0, (
-            f"opencv decode deviates from DALI decode by up to {max_deviation:.4f} "
-            "(normalized units) even after allowing for per-pixel edge disagreement -- "
-            "this is large enough to suggest a real decode bug, not resize-kernel noise"
+            f'opencv decode deviates from DALI decode by up to {max_deviation:.4f} '
+            '(normalized units) even after allowing for per-pixel edge disagreement -- '
+            'this is large enough to suggest a real decode bug, not resize-kernel noise'
         )

@@ -29,12 +29,12 @@ class RegressionTracker(BaseSupervisedTracker):
         self,
         num_keypoints: int,
         loss_factory: LossFactory | None = None,
-        backbone: ALLOWED_BACKBONES = "resnet50",
+        backbone: ALLOWED_BACKBONES = 'resnet50',
         pretrained: bool = True,
         torch_seed: int = 123,
-        optimizer: str = "Adam",
+        optimizer: str = 'Adam',
         optimizer_params: DictConfig | ListConfig | dict | None = None,
-        lr_scheduler: str = "multisteplr",
+        lr_scheduler: str = 'multisteplr',
         lr_scheduler_params: DictConfig | ListConfig | dict | None = None,
         **kwargs: Any,
     ) -> None:
@@ -57,12 +57,12 @@ class RegressionTracker(BaseSupervisedTracker):
         self.torch_seed = torch_seed
         torch.manual_seed(torch_seed)
 
-        if "vit" in backbone:
-            raise ValueError("Regression trackers are not compatible with ViT backbones")
+        if 'vit' in backbone:
+            raise ValueError('Regression trackers are not compatible with ViT backbones')
 
         # for backwards compatibility
-        if "do_context" in kwargs.keys():
-            del kwargs["do_context"]
+        if 'do_context' in kwargs.keys():
+            del kwargs['do_context']
 
         super().__init__(
             backbone=backbone,
@@ -71,7 +71,7 @@ class RegressionTracker(BaseSupervisedTracker):
             optimizer_params=optimizer_params,
             lr_scheduler=lr_scheduler,
             lr_scheduler_params=lr_scheduler_params,
-            model_type="regression",
+            model_type='regression',
             **kwargs,
         )
 
@@ -87,12 +87,12 @@ class RegressionTracker(BaseSupervisedTracker):
         # also, "loss_factory" and "loss_factory_unsupervised" cannot be pickled
         # (loss_factory_unsupervised might come from SemiSupervisedRegressionTracker.__super__().
         # otherwise it's ignored, important so that it doesn't try to pickle the dali loaders)
-        self.save_hyperparameters(ignore=["loss_factory", "loss_factory_unsupervised"])
+        self.save_hyperparameters(ignore=['loss_factory', 'loss_factory_unsupervised'])
 
     def forward(
         self,
-        images: Float[torch.Tensor, "batch channels image_height image_width"]
-    ) -> Float[torch.Tensor, "batch two_x_num_keypoints"]:
+        images: Float[torch.Tensor, 'batch channels image_height image_width']
+    ) -> Float[torch.Tensor, 'batch two_x_num_keypoints']:
         """Forward pass through the network."""
         # see input lines for shape of "images"
         representations = self.get_representations(images)
@@ -106,10 +106,10 @@ class RegressionTracker(BaseSupervisedTracker):
         batch_dict: BaseLabeledBatchDict,
     ) -> RegressionTrackerLabeledOutputsDict:
         """Return predicted coordinates for a batch of data."""
-        predicted_keypoints = self.forward(batch_dict["images"])
+        predicted_keypoints = self.forward(batch_dict['images'])
         return {
-            "keypoints_targ": batch_dict["keypoints"],
-            "keypoints_pred": predicted_keypoints,
+            'keypoints_targ': batch_dict['keypoints'],
+            'keypoints_pred': predicted_keypoints,
         }
 
     def predict_step(
@@ -125,12 +125,12 @@ class RegressionTracker(BaseSupervisedTracker):
         > predictions = trainer.predict(model, data_loader)
 
         """
-        if "images" in batch_dict.keys():  # can't do isinstance(o, c) on TypedDicts
+        if 'images' in batch_dict.keys():  # can't do isinstance(o, c) on TypedDicts
             # labeled image dataloaders
-            images = batch_dict["images"]  # type: ignore[typeddict-item]
+            images = batch_dict['images']  # type: ignore[typeddict-item]
         else:
             # unlabeled dali video dataloaders
-            images = batch_dict["frames"]  # type: ignore[typeddict-item]
+            images = batch_dict['frames']  # type: ignore[typeddict-item]
         # images -> keypoints
         predicted_keypoints = self.forward(images)
         # regression model does not include a notion of confidence, set to all zeros
@@ -146,8 +146,8 @@ class RegressionTracker(BaseSupervisedTracker):
             ``UnfreezeBackbone`` requires group 0 to be backbone and group 1 to be head.
         """
         params = [
-            {"params": self.backbone.parameters(), "lr": 0, "name": "backbone"},
-            {"params": self.head.parameters(), "name": "head"},
+            {'params': self.backbone.parameters(), 'lr': 0, 'name': 'backbone'},
+            {'params': self.head.parameters(), 'name': 'head'},
         ]
         return params
 
@@ -160,12 +160,12 @@ class SemiSupervisedRegressionTracker(SemiSupervisedTrackerMixin, RegressionTrac
         num_keypoints: int,
         loss_factory: LossFactory | None = None,
         loss_factory_unsupervised: LossFactory | None = None,
-        backbone: ALLOWED_BACKBONES = "resnet50",
+        backbone: ALLOWED_BACKBONES = 'resnet50',
         pretrained: bool = True,
         torch_seed: int = 123,
-        optimizer: str = "Adam",
+        optimizer: str = 'Adam',
         optimizer_params: DictConfig | ListConfig | dict | None = None,
-        lr_scheduler: str = "multisteplr",
+        lr_scheduler: str = 'multisteplr',
         lr_scheduler_params: DictConfig | ListConfig | dict | None = None,
         **kwargs: Any,
     ) -> None:
@@ -208,13 +208,13 @@ class SemiSupervisedRegressionTracker(SemiSupervisedTrackerMixin, RegressionTrac
         batch_dict: UnlabeledBatchDict,
     ) -> RegressionTrackerUnlabeledOutputsDict:
         """Return predicted heatmaps and their softmaxes (estimated keypoints)."""
-        predicted_keypoints = self.forward(batch_dict["frames"])
+        predicted_keypoints = self.forward(batch_dict['frames'])
         # undo augmentation if needed
-        if batch_dict["transforms"].shape[-1] == 3:
+        if batch_dict['transforms'].shape[-1] == 3:
             # reshape to (seq_len, n_keypoints, 2)
             pred_kps = torch.reshape(predicted_keypoints, (predicted_keypoints.shape[0], -1, 2))
             # undo
-            pred_kps = undo_affine_transform(pred_kps, batch_dict["transforms"])
+            pred_kps = undo_affine_transform(pred_kps, batch_dict['transforms'])
             # reshape to (seq_len, n_keypoints * 2)
             predicted_keypoints = torch.reshape(pred_kps, (pred_kps.shape[0], -1))
-        return {"keypoints_pred": predicted_keypoints}
+        return {'keypoints_pred': predicted_keypoints}

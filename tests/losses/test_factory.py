@@ -150,6 +150,7 @@ class TestGetLossFactories:
         assert 'supervised_reprojection_heatmap_mse' not in supervised_keys
 
 
+
 class TestLossFactory:
     """Test the LossFactory class."""
 

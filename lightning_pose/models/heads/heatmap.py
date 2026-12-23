@@ -35,7 +35,7 @@ def make_upsampling_layers(
         ``nn.Sequential`` starting with a ``PixelShuffle(2)`` followed by ``n_layers``
         ConvTranspose2d layers.
     """
-    # Note:
+    # note:
     # https://github.com/jgraving/DeepPoseKit/blob/
     # cecdb0c8c364ea049a3b705275ae71a2f366d4da/deepposekit/models/DeepLabCut.py#L131
     # in their model, the pixel shuffle happens only for downsample_factor=2
@@ -84,8 +84,8 @@ def initialize_upsampling_layers(layers: nn.Sequential) -> None:
 
 
 def upsample(
-    inputs: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
-) -> Float[torch.Tensor, "batch num_keypoints two_x_heatmap_height two_x_heatmap_width"]:
+    inputs: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
+) -> Float[torch.Tensor, 'batch num_keypoints two_x_heatmap_height two_x_heatmap_width']:
     """Upsample batch of heatmaps by a factor of two using interpolation (no learned weights).
 
     This is a copy of kornia's pyrup function but with better defaults.
@@ -94,17 +94,17 @@ def upsample(
     _, _, height, width = inputs.shape
     # align_corners=False is important!! otherwise the offsets below don't hold
     inputs_up = nn.functional.interpolate(
-        inputs, size=(height * 2, width * 2), mode="bicubic", align_corners=False,
+        inputs, size=(height * 2, width * 2), mode='bicubic', align_corners=False,
     )
-    inputs_up = filter2d(inputs_up, kernel, border_type="constant")
+    inputs_up = filter2d(inputs_up, kernel, border_type='constant')
     return inputs_up
 
 
 def run_subpixelmaxima(
-    heatmaps: Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"],
+    heatmaps: Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width'],
     downsample_factor: int,
     temperature: torch.Tensor,
-) -> tuple[Float[torch.Tensor, "batch num_targets"], Float[torch.Tensor, "batch num_keypoints"]]:
+) -> tuple[Float[torch.Tensor, 'batch num_targets'], Float[torch.Tensor, 'batch num_keypoints']]:
     """Use soft argmax on heatmaps.
 
     Args:
@@ -119,31 +119,37 @@ def run_subpixelmaxima(
 
     """
 
-    # upsample heatmaps
-    for _ in range(downsample_factor):
-        heatmaps = upsample(heatmaps)
-    # find soft argmax
-    # apply the temperature ourselves rather than via spatial_softmax2d's `temperature` argument:
-    # kornia < 0.9 multiplies the input by it (higher = sharper) but kornia >= 0.9 divides
-    softmaxes = spatial_softmax2d(
-        heatmaps * temperature.to(device=heatmaps.device, dtype=heatmaps.dtype),
-    )
-    preds = spatial_expectation2d(softmaxes, normalized_coordinates=False)
-    # compute confidences as softmax value pooled around prediction
-    confidences = evaluate_heatmaps_at_location(heatmaps=softmaxes, locs=preds)
-    # fix grid offsets from upsampling
-    if downsample_factor == 1:
-        preds -= 0.5
-    elif downsample_factor == 2:
-        preds -= 1.5
-    elif downsample_factor == 3:
-        preds -= 2.5
+    # disable autocast and upcast reduced-precision heatmaps to fp32:
+    # bfloat16/float16 soft-argmax quantizes pixel coordinates (e.g. >= 128 px in bf16)
+    with torch.amp.autocast(device_type=heatmaps.device.type, enabled=False):
+        if heatmaps.dtype in (torch.float16, torch.bfloat16):
+            heatmaps = heatmaps.float()
+        # upsample heatmaps
+        for _ in range(downsample_factor):
+            heatmaps = upsample(heatmaps)
+        # find soft argmax
+        # apply the temperature ourselves rather than via spatial_softmax2d's `temperature`
+        # argument: kornia < 0.9 multiplies the input by it (higher = sharper) but kornia >= 0.9
+        # divides
+        softmaxes = spatial_softmax2d(
+            heatmaps * temperature.to(device=heatmaps.device, dtype=heatmaps.dtype),
+        )
+        preds = spatial_expectation2d(softmaxes, normalized_coordinates=False)
+        # compute confidences as softmax value pooled around prediction
+        confidences = evaluate_heatmaps_at_location(heatmaps=softmaxes, locs=preds)
+        # fix grid offsets from upsampling
+        if downsample_factor == 1:
+            preds -= 0.5
+        elif downsample_factor == 2:
+            preds -= 1.5
+        elif downsample_factor == 3:
+            preds -= 2.5
 
     # NOTE: we cannot use
     # `preds.reshape(-1, self.num_targets)`
-    # This works fine for the non-multiview case
-    # This works fine for multiview training
-    # This fails during multiview inference when we might have an arbitrary number of views
+    # this works fine for the non-multiview case
+    # this works fine for multiview training
+    # this fails during multiview inference when we might have an arbitrary number of views
     # that we are processing (self.num_targets is tied to the labeled data)
     return preds.reshape(-1, heatmaps.shape[1] * 2), confidences
 
@@ -206,8 +212,8 @@ class HeatmapHead(nn.Module):
 
     def forward(
         self,
-        features: Float[torch.Tensor, "batch features features_height features_width"],
-    ) -> Float[torch.Tensor, "batch num_keypoints heatmap_height heatmap_width"]:
+        features: Float[torch.Tensor, 'batch features features_height features_width'],
+    ) -> Float[torch.Tensor, 'batch num_keypoints heatmap_height heatmap_width']:
         """Upsample representations and normalize to get final heatmaps."""
         heatmaps = self.upsampling_layers(features)
         if self.final_softmax:
@@ -217,7 +223,7 @@ class HeatmapHead(nn.Module):
 
     def run_subpixelmaxima(
         self,
-        heatmaps: Float[torch.Tensor, "batch num_keypoints height width"],
+        heatmaps: Float[torch.Tensor, 'batch num_keypoints height width'],
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Apply soft argmax to heatmaps to obtain subpixel keypoint predictions.
 

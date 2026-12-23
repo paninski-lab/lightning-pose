@@ -17,11 +17,11 @@ from lightning_pose.callbacks import JSONInferenceProgressTracker
 from lightning_pose.data.bboxes import crop_and_resize_frames
 from lightning_pose.data.datatypes import UnlabeledBatchDict
 from lightning_pose.data.video.factory import build_video_reader
+from lightning_pose.io.videos import bbox_csv_name, labeled_video_name, prediction_csv_name
 from lightning_pose.pipelines.base import Pipeline, PipelineResult
 from lightning_pose.pipelines.stages import KeypointBboxStage
 from lightning_pose.utils.device import get_accelerator
 from lightning_pose.utils.inference_types import _Precision, _Reader
-from lightning_pose.utils.io_video import bbox_csv_name, labeled_video_name, prediction_csv_name
 from lightning_pose.utils.predictions import PredictionHandler
 from lightning_pose.utils.predictions import generate_labeled_video as generate_labeled_video_fn
 
@@ -100,8 +100,9 @@ class CropZoomPipeline(Pipeline):
             crop_height: fixed box height; given together with ``crop_width``.
             crop_width: fixed box width; given together with ``crop_height``.
             confidence_thresh: anchor keypoints with detector confidence below this are dropped
-                from the box computation; frames left with fewer than 2 anchors reuse the
-                previous box. The default of 0 keeps every anchor, as ``create_bbox`` does.
+                from the box computation; frames left with too few anchors (see
+                ``usable_keypoints_to_bboxes``) reuse the previous box. The default of 0
+                keeps every anchor, as ``create_bbox`` does.
             precision: inference precision applied to both models.
 
         Returns:
@@ -298,7 +299,7 @@ class CropZoomPipeline(Pipeline):
         if self.bbox_stage.num_fallback > 0:
             logger.warning(
                 f'{self.bbox_stage.num_fallback} of {len(bbox_df)} frames had no usable '
-                f'detection and reused the previous frame\'s bbox'
+                f"detection and reused the previous frame's bbox"
             )
         preds_df.to_csv(output_dir / prediction_csv_name(video_file))
         # lineterminator='\n' keeps output byte-identical across platforms, as in generate_bbox

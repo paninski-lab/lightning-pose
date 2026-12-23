@@ -32,14 +32,12 @@ from __future__ import annotations
 
 import inspect
 import logging
-from collections import OrderedDict
-from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_type_hints
 
-import torch
-from omegaconf import DictConfig, ListConfig
+from omegaconf import DictConfig, ListConfig, OmegaConf
 
 from lightning_pose.data.datamodules import BaseDataModule, UnlabeledDataModule
+from lightning_pose.models import checkpoint
 from lightning_pose.models.base import (
     _apply_defaults_for_lr_scheduler_params,
     _apply_defaults_for_optimizer_params,
@@ -79,7 +77,7 @@ def get_model_class(
         model class (not an instance).
 
     Raises:
-        NotImplementedError: if ``model_type`` is not recognised.
+        NotImplementedError: if ``model_type`` is not recognized.
 
     """
     if not semi_supervised:
@@ -202,16 +200,18 @@ def get_model(
     Resolves optimizer and lr-scheduler defaults, then dispatches on
     ``cfg.model.model_type`` and whether unsupervised losses are present to instantiate
     the appropriate model class. Optionally loads weights from ``cfg.model.checkpoint``
-    after construction (supports both ``.ckpt`` files and directories containing one).
+    after construction (a ``.ckpt`` or ``.safetensors`` file, or a directory containing one; see
+    :func:`lightning_pose.models.checkpoint.resolve`).
 
     Args:
         cfg: Hydra config. Relevant fields:
+
             - ``cfg.model.model_type``: one of ``'regression'``, ``'heatmap'``,
               ``'heatmap_mhcrnn'``, ``'heatmap_multiview_transformer'``.
             - ``cfg.model.backbone``: backbone identifier (see ``ALLOWED_BACKBONES``).
             - ``cfg.model.losses_to_use``: list of unsupervised loss names; empty/None
               selects the fully supervised branch.
-            - ``cfg.model.checkpoint``: optional path to a ``.ckpt`` file or directory
+            - ``cfg.model.checkpoint``: optional path to a weights file or directory
               from which to load weights after construction.
             - ``cfg.data.image_resize_dims``: ViT backbones require height == width.
         data_module: data module used to infer ``num_targets`` for heatmap models;
@@ -227,7 +227,7 @@ def get_model(
         RuntimeError: if a ViT backbone is selected with non-square image dimensions, or if
             semi-supervised losses are requested but no CUDA device is available, or the
             ``nvidia-dali`` package isn't installed.
-        NotImplementedError: if ``cfg.model.model_type`` is not a recognised value.
+        NotImplementedError: if ``cfg.model.model_type`` is not a recognized value.
         ValueError: if a configured loss requires a key the model type does not produce.
     """
     optimizer = cfg.training.get('optimizer', 'Adam')
@@ -251,6 +251,23 @@ def get_model(
             raise RuntimeError('ViT model requires resized height and width to be equal')
 
     backbone_pretrained = cfg.model.get('backbone_pretrained', True)
+    backbone_config = cfg.model.get('backbone_config')
+    if backbone_config is not None:
+        backbone_config = OmegaConf.to_container(backbone_config)
+
+    # weights to start from; a model that ships its backbone architecture (see
+    # checkpoint.read_backbone_config) is built from it, with no download of the pre-trained
+    # backbone
+    weights = None
+    if cfg.model.get('checkpoint', None):
+        weights = checkpoint.resolve(cfg.model.checkpoint)
+        if weights is None:
+            raise FileNotFoundError(
+                f'no .ckpt or .safetensors weights found in {cfg.model.checkpoint}'
+            )
+        shipped = checkpoint.read_backbone_config(weights)
+        if shipped is not None and backbone_config is None:
+            backbone_config, backbone_pretrained = shipped, False
     ModelClass = get_model_class(cfg.model.model_type, semi_supervised)
     _validate_loss_model_compatibility(ModelClass, loss_factories, semi_supervised)
 
@@ -267,6 +284,8 @@ def get_model(
         lr_scheduler_params=lr_scheduler_params,
         image_size=image_h,
     )
+    if backbone_config is not None:
+        common['backbone_config'] = backbone_config
     if semi_supervised:
         common['loss_factory_unsupervised'] = loss_factories['unsupervised']
 
@@ -279,6 +298,7 @@ def get_model(
             num_targets=num_targets,
             downsample_factor=cfg.data.get('downsample_factor', 2),
             backbone_checkpoint=cfg.model.get('backbone_checkpoint'),
+            head=cfg.model.get('head', 'heatmap_cnn'),
         )
     elif cfg.model.model_type == 'heatmap_mhcrnn':
         extra = dict(
@@ -299,27 +319,19 @@ def get_model(
 
     model = ModelClass(**common, **extra)
 
-    if cfg.model.get('checkpoint', None):
-        ckpt = cfg.model.checkpoint
-        logger.info(f'loading weights from {ckpt}')
-        if Path(ckpt).suffix != '.ckpt':
-            ckpt_files = sorted(Path(ckpt).rglob('*.ckpt'))
-            if not ckpt_files:
-                raise FileNotFoundError(f'no .ckpt files found in {ckpt}')
-            ckpt = str(ckpt_files[0])
-        try:
-            state_dict = torch.load(ckpt)['state_dict']
-        except Exception as e:
-            logger.warning(f'failed to load checkpoint with default settings: {e}')
-            logger.warning('attempting to load with weights_only=False...')
-            state_dict = torch.load(ckpt, weights_only=False)['state_dict']
-        try:
-            model.load_state_dict(state_dict, strict=False)
-        except RuntimeError:
-            new_state_dict = OrderedDict()
-            for key, val in state_dict.items():
-                if 'backbone' in key:
-                    new_state_dict[key] = val
-            model.load_state_dict(new_state_dict, strict=False)
+    # LoRA on the backbone: base weights frozen, low-rank adapters trainable. Applied before
+    # checkpoint loading; LoRALinear keeps the weight/bias keys, so the trunk loads unchanged
+    # and the (zero-initialized) adapters are the only new tensors.
+    lora_cfg = cfg.model.get('lora', None)
+    if lora_cfg:
+        from lightning_pose.models.backbones.lora import apply_lora_from_config
+        apply_lora_from_config(model.backbone, lora_cfg)
+        model.lora_lr = float(lora_cfg['lr']) if lora_cfg.get('lr') is not None else None
+
+    if weights is not None:
+        logger.info(f'loading weights from {weights}')
+        state_dict = checkpoint.read(weights)['state_dict']
+        checkpoint.remap_legacy_keys(state_dict)
+        checkpoint.load_into(model, state_dict, source=weights)
 
     return model

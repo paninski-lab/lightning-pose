@@ -4,17 +4,17 @@ build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "lightning-pose"
-version = "2.4.4"
+version = "2.5.2"
 description = "Semi-supervised pose estimation using pytorch lightning"
 license = "MIT"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [
-    { name = "Dan Biderman", email = "danbider@gmail.com" },
+    { name = "Dan Biderman" },
     { name = "Matt Whiteaway" },
 ]
 maintainers = [
-    { name = "Karan Sikka", email = "karanssikka@gmail.com" },
+    { name = "Karan Sikka" },
 ]
 keywords = ["machine learning", "deep learning", "computer_vision"]
 classifiers = [
@@ -33,6 +33,7 @@ classifiers = [
 dependencies = [
     "aniposelib",
     "h5py",
+    "huggingface_hub",
     "hydra-core",
     "imaug",
     "kornia",
@@ -68,6 +69,10 @@ python = ">=3.10,<3.13"
 litpose = "lightning_pose.cli.main:main"
 
 [project.optional-dependencies]
+# reading DeepLabCut .h5 labels in `litpose convert`
+dlc = [
+    "tables",
+]
 dev = [
     "pre-commit",
     "pyright",
@@ -84,6 +89,12 @@ dev = [
     "sphinx-rtd-dark-mode",
     "sphinx_rtd_theme",
     "tbparse (<1.0.0)",
+]
+# exporting models with `litpose export`; running an exported model also needs onnxruntime or
+# onnxruntime-gpu, which conflict with each other and so are left for the user to choose
+onnx = [
+    "onnx",
+    "onnxscript",
 ]
 
 [tool.ruff]
@@ -105,6 +116,7 @@ select = [
     "I",   # isort
     "UP",  # pyupgrade (modernize syntax: Tuple->tuple, Union->|, etc.)
     "B",   # flake8-bugbear (real bugs: mutable defaults, broad excepts, etc.)
+    "Q",   # flake8-quotes (single quotes for strings, per CLAUDE.md)
     # "N",   # pep8-naming
 ]
 ignore = [
@@ -117,6 +129,9 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
 "lightning_pose/data/datatypes.py" = ["UP037"]  # jaxtyping dim labels must stay as strings
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = "single"
 
 [tool.ruff.lint.isort]
 known-first-party = ["lightning_pose"]

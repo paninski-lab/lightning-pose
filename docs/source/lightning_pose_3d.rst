@@ -172,7 +172,7 @@ The recommended workflow is:
 
 1. Train several Lightning Pose models with different random seeds (3+ recommended).
 2. Run ``litpose predict`` with each model to produce per-view CSV files.
-3. Organise the CSVs into a directory following the layout described below.
+3. Organize the CSVs into a directory following the layout described below.
 4. Run EKS to produce smoothed, ensembled predictions (and optionally 3D coordinates).
 
 **Input file layout**
@@ -219,4 +219,4 @@ For multi-camera data without calibration (linear EKS, smoothing only):
         --make-plot
 
 See the `EKS documentation <https://github.com/paninski-lab/eks>`_ for the full list of
-subcommands and options, including specialised workflows for mirrored multi-camera setups.
+subcommands and options, including specialized workflows for mirrored multi-camera setups.

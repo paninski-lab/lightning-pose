@@ -1,12 +1,18 @@
-"""Bounding-box sizing arguments shared by ``litpose create_bbox`` and ``litpose predict``.
+"""Bounding-box arguments shared by ``litpose create_bbox`` and ``litpose predict``.
 
-Both commands turn detector keypoints into per-frame boxes with the same three options
-(``--crop_ratio``, ``--crop_size``, ``--anchor_keypoints``); this module owns their
-definition and validation so the two commands cannot drift apart.
+Both commands turn detector keypoints into per-frame boxes with the same options
+(``--crop_ratio``, ``--crop_size``, ``--anchor_keypoints`` and a confidence threshold); this
+module owns their definition, validation and help text so the two commands cannot drift apart.
 """
 
 import argparse
 from typing import Any, TypedDict
+
+# user-facing statement of the minimum-anchor rule enforced by ``usable_keypoints_to_bboxes``
+# (``lightning_pose/data/bboxes.py``, the source of truth). It is restated here rather than
+# imported because that module imports torch, which the CLI avoids at startup; a test checks that
+# it matches ``MIN_ANCHORS``.
+TOO_FEW_ANCHORS = 'fewer than 2 with --crop_ratio, none with --crop_size'
 
 
 class BboxSizing(TypedDict, total=False):
@@ -38,7 +44,7 @@ def add_bbox_sizing_args(parser: argparse.ArgumentParser | Any) -> None:
         type=int,
         default=None,
         help=(
-            'fixed square bounding box side length in pixels, centred on the per-frame mean'
+            'fixed square bounding box side length in pixels, centered on the per-frame mean'
             ' of the anchor keypoints. Mutually exclusive with --crop_ratio.'
         ),
     )
@@ -86,3 +92,55 @@ def resolve_bbox_sizing(
     if crop_ratio <= 1:
         raise ValueError(f'--crop_ratio must be greater than 1, got {crop_ratio}.')
     return BboxSizing(crop_ratio=crop_ratio), names
+
+
+def confidence_thresh_type(value: str) -> float:
+    """Parse a detector confidence threshold for argparse, requiring a value in [0, 1].
+
+    Args:
+        value: command-line string.
+
+    Returns:
+        The threshold as a float.
+
+    Raises:
+        argparse.ArgumentTypeError: if ``value`` is not a number in [0, 1].
+    """
+    try:
+        thresh = float(value)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError(f'invalid float value: {value!r}') from err
+    if not 0.0 <= thresh <= 1.0:
+        raise argparse.ArgumentTypeError(f'confidence threshold must be in [0, 1], got {value}')
+    return thresh
+
+
+def add_confidence_thresh_arg(
+    parser: argparse.ArgumentParser | Any,
+    flag: str,
+    fallback: str,
+    default: float | None = 0.0,
+    note: str = '',
+) -> None:
+    """Add a detector confidence threshold option, with help text common to both commands.
+
+    Args:
+        parser: an ``ArgumentParser`` or argument group to add the option to.
+        flag: option string, e.g. ``--confidence_thresh``.
+        fallback: what a frame with too few usable anchors gets, e.g. "gets the previous
+            frame's box".
+        default: argparse default. ``None`` lets the caller tell whether the option was given;
+            the effective default is then 0 either way.
+        note: text appended to the help.
+    """
+    parser.add_argument(
+        flag,
+        type=confidence_thresh_type,
+        default=default,
+        help=(
+            'ignore anchor keypoints whose detector confidence is below this value when'
+            f' computing the box; a frame left with too few anchors ({TOO_FEW_ANCHORS})'
+            f' {fallback}. Must be in [0, 1]. Default: 0, which uses every anchor keypoint'
+            f' regardless of confidence{note}.'
+        ),
+    )

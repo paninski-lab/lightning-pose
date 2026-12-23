@@ -39,13 +39,13 @@ class HeatmapTrackerMHCRNN(BaseSupervisedTracker):
         num_keypoints: int,
         num_targets: int | None = None,
         loss_factory: LossFactory | None = None,
-        backbone: ALLOWED_BACKBONES = "resnet50",
+        backbone: ALLOWED_BACKBONES = 'resnet50',
         pretrained: bool = True,
         downsample_factor: Literal[1, 2, 3] = 2,
         torch_seed: int = 123,
-        optimizer: str = "Adam",
+        optimizer: str = 'Adam',
         optimizer_params: DictConfig | ListConfig | dict | None = None,
-        lr_scheduler: str = "multisteplr",
+        lr_scheduler: str = 'multisteplr',
         lr_scheduler_params: DictConfig | ListConfig | dict | None = None,
         **kwargs: Any,
     ) -> None:
@@ -66,15 +66,15 @@ class HeatmapTrackerMHCRNN(BaseSupervisedTracker):
         """
 
         if downsample_factor != 2:
-            raise NotImplementedError("MHCRNN currently only implements downsample_factor=2")
+            raise NotImplementedError('MHCRNN currently only implements downsample_factor=2')
 
         # for reproducible weight initialization
         self.torch_seed = torch_seed
         torch.manual_seed(torch_seed)
 
         # for backwards compatibility
-        if "do_context" in kwargs.keys():
-            del kwargs["do_context"]
+        if 'do_context' in kwargs.keys():
+            del kwargs['do_context']
 
         super().__init__(
             backbone=backbone,
@@ -111,20 +111,20 @@ class HeatmapTrackerMHCRNN(BaseSupervisedTracker):
         # also, "loss_factory" and "loss_factory_unsupervised" cannot be pickled
         # (loss_factory_unsupervised might come from SemiSupervisedHeatmapTracker.__super__().
         # otherwise it's ignored, important so that it doesn't try to pickle the dali loaders)
-        self.save_hyperparameters(ignore=["loss_factory", "loss_factory_unsupervised"])
+        self.save_hyperparameters(ignore=['loss_factory', 'loss_factory_unsupervised'])
 
     def forward(
         self,
         images: (
-            Float[torch.Tensor, "batch frames channels image_height image_width"]
-            | Float[torch.Tensor, "batch channels image_height image_width"]
-            | Float[torch.Tensor, "batch view frames channels image_height image_width"]
-            | Float[torch.Tensor, "batch view channels image_height image_width"]
+            Float[torch.Tensor, 'batch frames channels image_height image_width']
+            | Float[torch.Tensor, 'batch channels image_height image_width']
+            | Float[torch.Tensor, 'batch view frames channels image_height image_width']
+            | Float[torch.Tensor, 'batch view channels image_height image_width']
         ),
         is_multiview: bool = False,
     ) -> tuple[
-            Float[torch.Tensor, "num_valid_outputs num_keypoints heatmap_height heatmap_width"],
-            Float[torch.Tensor, "num_valid_outputs num_keypoints heatmap_height heatmap_width"],
+            Float[torch.Tensor, 'num_valid_outputs num_keypoints heatmap_height heatmap_width'],
+            Float[torch.Tensor, 'num_valid_outputs num_keypoints heatmap_height heatmap_width'],
     ]:
         """Forward pass through the network.
 
@@ -161,20 +161,20 @@ class HeatmapTrackerMHCRNN(BaseSupervisedTracker):
     ) -> HeatmapTrackerLabeledOutputsDict:
         """Return predicted heatmaps and their softmaxes (estimated keypoints)."""
         # images -> heatmaps
-        pred_heatmaps_sf, pred_heatmaps_mf = self.forward(batch_dict["images"])
+        pred_heatmaps_sf, pred_heatmaps_mf = self.forward(batch_dict['images'])
         # heatmaps -> keypoints
         pred_keypoints_sf, confidence_sf = self.head.run_subpixelmaxima(pred_heatmaps_sf)
         pred_keypoints_mf, confidence_mf = self.head.run_subpixelmaxima(pred_heatmaps_mf)
         # bounding box coords -> original image coords
-        target_keypoints = model_to_frame_batch(batch_dict, batch_dict["keypoints"])
+        target_keypoints = model_to_frame_batch(batch_dict, batch_dict['keypoints'])
         pred_keypoints_sf = model_to_frame_batch(batch_dict, pred_keypoints_sf)
         pred_keypoints_mf = model_to_frame_batch(batch_dict, pred_keypoints_mf)
         return {
-            "heatmaps_targ": torch.cat([batch_dict["heatmaps"], batch_dict["heatmaps"]], dim=0),
-            "heatmaps_pred": torch.cat([pred_heatmaps_sf, pred_heatmaps_mf], dim=0),
-            "keypoints_targ": torch.cat([target_keypoints, target_keypoints], dim=0),
-            "keypoints_pred": torch.cat([pred_keypoints_sf, pred_keypoints_mf], dim=0),
-            "confidences": torch.cat([confidence_sf, confidence_mf], dim=0),
+            'heatmaps_targ': torch.cat([batch_dict['heatmaps'], batch_dict['heatmaps']], dim=0),
+            'heatmaps_pred': torch.cat([pred_heatmaps_sf, pred_heatmaps_mf], dim=0),
+            'keypoints_targ': torch.cat([target_keypoints, target_keypoints], dim=0),
+            'keypoints_pred': torch.cat([pred_keypoints_sf, pred_keypoints_mf], dim=0),
+            'confidences': torch.cat([confidence_sf, confidence_mf], dim=0),
         }
 
     def predict_step(
@@ -192,12 +192,12 @@ class HeatmapTrackerMHCRNN(BaseSupervisedTracker):
         > predictions = trainer.predict(model, data_loader)
 
         """
-        if "images" in batch_dict.keys():  # can't do isinstance(o, c) on TypedDicts
+        if 'images' in batch_dict.keys():  # can't do isinstance(o, c) on TypedDicts
             # labeled image dataloaders
-            images = batch_dict["images"]  # type: ignore[typeddict-item]
+            images = batch_dict['images']  # type: ignore[typeddict-item]
         else:
             # unlabeled dali video dataloaders
-            images = batch_dict["frames"]  # type: ignore[typeddict-item]
+            images = batch_dict['frames']  # type: ignore[typeddict-item]
 
         # images -> heatmaps
         pred_heatmaps_sf, pred_heatmaps_mf = self.forward(images)
@@ -237,8 +237,8 @@ class HeatmapTrackerMHCRNN(BaseSupervisedTracker):
             ``UnfreezeBackbone`` requires group 0 to be backbone and group 1 to be head.
         """
         params = [
-            {"params": self.backbone.parameters(), "name": "backbone", "lr": 0.0},
-            {"params": self.head.parameters(), "name": "head"},
+            {'params': self.backbone.parameters(), 'name': 'backbone', 'lr': 0.0},
+            {'params': self.head.parameters(), 'name': 'head'},
         ]
         return params
 
@@ -251,13 +251,13 @@ class SemiSupervisedHeatmapTrackerMHCRNN(SemiSupervisedTrackerMixin, HeatmapTrac
         num_keypoints: int,
         loss_factory: LossFactory | None = None,
         loss_factory_unsupervised: LossFactory | None = None,
-        backbone: ALLOWED_BACKBONES = "resnet50",
+        backbone: ALLOWED_BACKBONES = 'resnet50',
         downsample_factor: Literal[2, 3] = 2,
         pretrained: bool = True,
         torch_seed: int = 123,
-        optimizer: str = "Adam",
+        optimizer: str = 'Adam',
         optimizer_params: DictConfig | ListConfig | dict | None = None,
-        lr_scheduler: str = "multisteplr",
+        lr_scheduler: str = 'multisteplr',
         lr_scheduler_params: DictConfig | ListConfig | dict | None = None,
         **kwargs: Any,
     ) -> None:
@@ -307,7 +307,7 @@ class SemiSupervisedHeatmapTrackerMHCRNN(SemiSupervisedTrackerMixin, HeatmapTrac
 
         # images -> heatmaps
         pred_heatmaps_crnn, pred_heatmaps_sf = self.forward(
-            batch_dict["frames"], is_multiview=batch_dict["is_multiview"],
+            batch_dict['frames'], is_multiview=batch_dict['is_multiview'],
         )
 
         # heatmaps -> keypoints
@@ -317,13 +317,13 @@ class SemiSupervisedHeatmapTrackerMHCRNN(SemiSupervisedTrackerMixin, HeatmapTrac
         # undo augmentations if needed
         pred_keypoints_crnn = undo_affine_transform_batch(
             keypoints_augmented=pred_keypoints_crnn,
-            transforms=batch_dict["transforms"],
-            is_multiview=batch_dict["is_multiview"],
+            transforms=batch_dict['transforms'],
+            is_multiview=batch_dict['is_multiview'],
         )
         pred_keypoints_sf = undo_affine_transform_batch(
             keypoints_augmented=pred_keypoints_sf,
-            transforms=batch_dict["transforms"],
-            is_multiview=batch_dict["is_multiview"],
+            transforms=batch_dict['transforms'],
+            is_multiview=batch_dict['is_multiview'],
         )
 
         # keypoints -> original image coords keypoints
@@ -331,7 +331,7 @@ class SemiSupervisedHeatmapTrackerMHCRNN(SemiSupervisedTrackerMixin, HeatmapTrac
         pred_keypoints_sf = model_to_frame_batch(batch_dict, pred_keypoints_sf)
 
         return {
-            "heatmaps_pred": torch.cat([pred_heatmaps_crnn, pred_heatmaps_sf], dim=0),
-            "keypoints_pred": torch.cat([pred_keypoints_crnn, pred_keypoints_sf], dim=0),
-            "confidences": torch.cat([confidence_crnn, confidence_sf], dim=0),
+            'heatmaps_pred': torch.cat([pred_heatmaps_crnn, pred_heatmaps_sf], dim=0),
+            'keypoints_pred': torch.cat([pred_keypoints_crnn, pred_keypoints_sf], dim=0),
+            'confidences': torch.cat([confidence_crnn, confidence_sf], dim=0),
         }

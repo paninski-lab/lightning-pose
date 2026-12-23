@@ -35,9 +35,9 @@ BBOX_COLOR = (0, 255, 0)
 
 # to ignore imports for sphinx-autoapidoc
 __all__ = [
-    "predict_dataset",
-    "predict_video",
-    "generate_labeled_video",
+    'predict_dataset',
+    'predict_video',
+    'generate_labeled_video',
 ]
 
 
@@ -58,10 +58,10 @@ class PredictionHandler:
             video_file: for prediction on video, path to the video file; used to get frame_count.
         """
         if data_module is None and video_file is None:
-            raise ValueError("must pass either data_module or video_file")
+            raise ValueError('must pass either data_module or video_file')
 
-        if cfg.data.get("keypoint_names", None) is None:
-            raise ValueError("must include `keypoint_names` field in cfg.data")
+        if cfg.data.get('keypoint_names', None) is None:
+            raise ValueError('must include `keypoint_names` field in cfg.data')
 
         self.cfg = cfg
         self.data_module = data_module
@@ -95,19 +95,19 @@ class PredictionHandler:
         if self.data_module:
             return self.data_module.dataset.do_context  # type: ignore[union-attr]
         else:
-            return self.cfg.model.model_type == "heatmap_mhcrnn"
+            return self.cfg.model.model_type == 'heatmap_mhcrnn'
 
     def unpack_preds(
         self,
         preds: list[
             tuple[
-                Float[torch.Tensor, "batch two_times_num_keypoints"],
-                Float[torch.Tensor, "batch num_keypoints"],
+                Float[torch.Tensor, 'batch two_times_num_keypoints'],
+                Float[torch.Tensor, 'batch num_keypoints'],
             ]
         ],
     ) -> tuple[
-        Float[torch.Tensor, "num_frames two_times_num_keypoints"],
-        Float[torch.Tensor, "num_frames num_keypoints"],
+        Float[torch.Tensor, 'num_frames two_times_num_keypoints'],
+        Float[torch.Tensor, 'num_frames num_keypoints'],
     ]:
         """unpack list of preds coming out from pl.trainer.predict, confs tuples into tensors.
         It still returns unnecessary final rows, which should be discarded at the dataframe stage.
@@ -134,7 +134,7 @@ class PredictionHandler:
             if self.do_context:
                 # fix shifts in the context model
                 stacked_preds = self.fix_context_preds_confs(stacked_preds)
-                if self.cfg.model.model_type == "heatmap_mhcrnn":
+                if self.cfg.model.model_type == 'heatmap_mhcrnn':
                     stacked_confs = self.fix_context_preds_confs(
                         stacked_confs, zero_pad_confidence=False
                     )
@@ -209,7 +209,7 @@ class PredictionHandler:
         return predictions
 
     def make_dlc_pandas_index(self, keypoint_names: list | None = None) -> pd.MultiIndex:
-        """Build a DLC-style pandas MultiIndex for labelling prediction DataFrames.
+        """Build a DLC-style pandas MultiIndex for labeling prediction DataFrames.
 
         Args:
             keypoint_names: optional override for the list of keypoint names; defaults to
@@ -225,19 +225,19 @@ class PredictionHandler:
     def add_split_indices_to_df(self, df: pd.DataFrame) -> pd.DataFrame:
         """Add split indices to the dataframe."""
         assert self.data_module is not None
-        df["set"] = np.array(["unused"] * df.shape[0])
+        df['set'] = np.array(['unused'] * df.shape[0])
 
         assert self.data_module.train_dataset is not None
         assert self.data_module.val_dataset is not None
         assert self.data_module.test_dataset is not None
         dataset_split_indices = {
-            "train": self.data_module.train_dataset.indices,
-            "validation": self.data_module.val_dataset.indices,
-            "test": self.data_module.test_dataset.indices,
+            'train': self.data_module.train_dataset.indices,
+            'validation': self.data_module.val_dataset.indices,
+            'test': self.data_module.test_dataset.indices,
         }
 
         for key, val in dataset_split_indices.items():
-            df.loc[val, ("set", "", "")] = np.repeat(key, len(val))
+            df.loc[val, ('set', '', '')] = np.repeat(key, len(val))
         return df
 
     @overload
@@ -245,8 +245,8 @@ class PredictionHandler:
         self,
         preds: list[
             tuple[
-                Float[torch.Tensor, "batch two_times_num_keypoints"],
-                Float[torch.Tensor, "batch num_keypoints"],
+                Float[torch.Tensor, 'batch two_times_num_keypoints'],
+                Float[torch.Tensor, 'batch num_keypoints'],
             ]
         ],
         is_multiview_video: Literal[False] = ...,
@@ -257,8 +257,8 @@ class PredictionHandler:
         self,
         preds: list[
             tuple[
-                Float[torch.Tensor, "batch two_times_num_keypoints"],
-                Float[torch.Tensor, "batch num_keypoints"],
+                Float[torch.Tensor, 'batch two_times_num_keypoints'],
+                Float[torch.Tensor, 'batch num_keypoints'],
             ]
         ],
         is_multiview_video: Literal[True],
@@ -268,8 +268,8 @@ class PredictionHandler:
         self,
         preds: list[
             tuple[
-                Float[torch.Tensor, "batch two_times_num_keypoints"],
-                Float[torch.Tensor, "batch num_keypoints"],
+                Float[torch.Tensor, 'batch two_times_num_keypoints'],
+                Float[torch.Tensor, 'batch num_keypoints'],
             ]
         ],
         is_multiview_video: bool = False,
@@ -288,8 +288,9 @@ class PredictionHandler:
 
         """
         stacked_preds, stacked_confs = self.unpack_preds(preds=preds)
+        # cast below before converting: numpy has no bfloat16, which autocast can return
         if (
-            self.cfg.data.get("view_names", None)
+            self.cfg.data.get('view_names', None)
             and len(self.cfg.data.view_names) > 1
             and (self.video_file is None or is_multiview_video)
         ):
@@ -304,7 +305,8 @@ class PredictionHandler:
                 stacked_preds_single = stacked_preds[:, idx_beg * 2:idx_end * 2]
                 stacked_confs_single = stacked_confs[:, idx_beg:idx_end]
                 pred_arr = self.make_pred_arr_undo_resize(
-                    stacked_preds_single.cpu().numpy(), stacked_confs_single.cpu().numpy()
+                    stacked_preds_single.float().cpu().numpy(),
+                    stacked_confs_single.float().cpu().numpy(),
                 )
                 pdindex = self.make_dlc_pandas_index(self.keypoint_names)
                 df = pd.DataFrame(pred_arr, columns=pdindex)
@@ -318,7 +320,7 @@ class PredictionHandler:
             retval = view_to_df
         else:
             pred_arr = self.make_pred_arr_undo_resize(
-                stacked_preds.cpu().numpy(), stacked_confs.cpu().numpy()
+                stacked_preds.float().cpu().numpy(), stacked_confs.float().cpu().numpy()
             )
             pdindex = self.make_dlc_pandas_index()
             df = pd.DataFrame(pred_arr, columns=pdindex)
@@ -385,7 +387,7 @@ def predict_dataset(
             # preds_file is a list of views corresponding to cfg.data.view_names.
             # this allows the caller to specify the output locations more flexibly.
 
-            # Check the order of labeled_preds_df keys matches the order of the views in the cfg.
+            # check the order of labeled_preds_df keys matches the order of the views in the cfg.
             assert list(labeled_preds_df.keys()) == list(cfg_eff.data.view_names)
 
             for (_view_name, df), _pred_file in zip(
@@ -510,7 +512,7 @@ def predict_video(
         )
 
     if is_multiview:
-        # Validate output_pred_file is a list
+        # validate output_pred_file is a list
         if output_pred_file is not None and not isinstance(output_pred_file, list):
             raise ValueError(
                 "for multiview prediction, 'output_pred_file' should be a list corresponding to "
@@ -524,7 +526,7 @@ def predict_video(
         ):
             assert (
                 view_name in Path(single_video_file).stem
-            ), "expected video_file to correspond 1-1 with cfg.data.view_name"
+            ), 'expected video_file to correspond 1-1 with cfg.data.view_name'
 
     bbox_df: pd.DataFrame | list[pd.DataFrame] | None = None
     if bbox_file is not None:
@@ -539,8 +541,8 @@ def predict_video(
             [JSONInferenceProgressTracker(progress_file)] if progress_file is not None else None
         ),
     )
-    model_type: Literal["base", "context"] = (
-        "context" if model.config.cfg.model.model_type == "heatmap_mhcrnn" else "base"
+    model_type: Literal['base', 'context'] = (
+        'context' if model.config.cfg.model.model_type == 'heatmap_mhcrnn' else 'base'
     )
 
     filenames = [[f] for f in video_paths] if is_multiview else video_paths
@@ -549,7 +551,7 @@ def predict_video(
         model.config.cfg.data.image_resize_dims.width,
     ]
 
-    # Resolve the reader backend and build its loader. Probed against the first
+    # resolve the reader backend and build its loader. Probed against the first
     # view's video since availability checks need a real file. Deliberately done
     # here rather than in the CLI handler, so every caller (CLI, direct Model
     # API/notebook use) gets the same fail-fast behavior and log line for free.
@@ -581,7 +583,7 @@ def predict_video(
     preds_typed = cast(list[tuple[torch.Tensor, torch.Tensor]], preds)
     preds_df = pred_handler(preds=preds_typed, is_multiview_video=is_multiview)
 
-    # Convert to a 1-1 correspondence list similar to video_files, for multiview.
+    # convert to a 1-1 correspondence list similar to video_files, for multiview.
     if isinstance(preds_df, dict):
         preds_df = [
             preds_df[view_name] for view_name in model.config.cfg.data.view_names
@@ -623,19 +625,19 @@ def make_dlc_pandas_index(
         ``pd.MultiIndex`` with levels ``["scorer", "bodyparts", "coords"]`` where coords are
         ``["x", "y", "likelihood"]``.
     """
-    xyl_labels = ["x", "y", "likelihood"]
+    xyl_labels = ['x', 'y', 'likelihood']
     pdindex = pd.MultiIndex.from_product(
-        [[f"{cfg.model.model_type}_tracker"], keypoint_names, xyl_labels],
-        names=["scorer", "bodyparts", "coords"],
+        [[f'{cfg.model.model_type}_tracker'], keypoint_names, xyl_labels],
+        names=['scorer', 'bodyparts', 'coords'],
     )
     return pdindex
 
 
 def _make_cmap(number_colors: int, cmap: str) -> np.ndarray:
-    """Sample ``number_colors`` evenly spaced RGB colours from a matplotlib colormap.
+    """Sample ``number_colors`` evenly spaced RGB colors from a matplotlib colormap.
 
     Args:
-        number_colors: number of discrete colours to sample.
+        number_colors: number of discrete colors to sample.
         cmap: matplotlib colormap name (e.g., ``"cool"``).
 
     Returns:
@@ -653,9 +655,9 @@ def _create_labeled_video(
     ys_arr: np.ndarray,
     mask_array: np.ndarray | None = None,
     dotsize: int = 4,
-    colormap: str | None = "cool",
+    colormap: str | None = 'cool',
     fps: float | None = None,
-    output_video_path: str | Path = "movie.mp4",
+    output_video_path: str | Path = 'movie.mp4',
     start_time: float = 0.0,
     bbox_arr: np.ndarray | None = None,
 ) -> None:
@@ -681,7 +683,7 @@ def _create_labeled_video(
     n_frames, n_keypoints = xs_arr.shape
 
     # set colormap for each color
-    colors = _make_cmap(n_keypoints, cmap=colormap or "cool")
+    colors = _make_cmap(n_keypoints, cmap=colormap or 'cool')
 
     # extract info from clip
     nx, ny = clip.size
@@ -706,16 +708,16 @@ def _create_labeled_video(
 
     def seconds_to_hms(seconds: float) -> str:
         """Format a duration in seconds as an ``HH:MM:SS`` string."""
-        # Convert seconds to a timedelta object
+        # convert seconds to a timedelta object
         td = datetime.timedelta(seconds=seconds)
 
-        # Extract hours, minutes, and seconds from the timedelta object
+        # extract hours, minutes, and seconds from the timedelta object
         hours = td // datetime.timedelta(hours=1)
         minutes = (td // datetime.timedelta(minutes=1)) % 60
         remainder = td % datetime.timedelta(minutes=1)
 
-        # Format the hours, minutes, and seconds into a string
-        hms_str = f"{hours:02}:{minutes:02}:{remainder.seconds:02}"
+        # format the hours, minutes, and seconds into a string
+        hms_str = f'{hours:02}:{minutes:02}:{remainder.seconds:02}'
 
         return hms_str
 
@@ -761,7 +763,7 @@ def _create_labeled_video(
         seconds_from_start = t + start_time
         time_from_start = seconds_to_hms(seconds_from_start)
         idx_from_start = int(np.round(seconds_from_start * fps_og))
-        text = f"t={time_from_start}, frame={idx_from_start}"
+        text = f't={time_from_start}, frame={idx_from_start}'
         # define text info
         font = cv2.FONT_HERSHEY_SIMPLEX
         font_scale = 0.5
@@ -794,7 +796,7 @@ def _create_labeled_video(
 
     clip_marked = clip.transform(add_marker_and_timestamps)
     clip_marked.write_videofile(
-        str(output_video_path), codec="libx264", fps=fps or fps_og or 20.0
+        str(output_video_path), codec='libx264', fps=fps or fps_og or 20.0
     )
     clip_marked.close()
 
@@ -815,7 +817,7 @@ def generate_labeled_video(
             ``(scorer, bodypart, coord)`` where coord is x, y, or likelihood.
         output_mp4_file: path where the labeled video will be saved.
         confidence_thresh_for_vid: keypoints with confidence below this value are not plotted.
-        colormap: matplotlib colormap name used to colour each keypoint.
+        colormap: matplotlib colormap name used to color each keypoint.
         bbox_df: optional per-frame bboxes (columns x, y, h, w; one row per frame, in the
             coordinates of ``video_file``); when given, the bbox is drawn on each frame in
             bright green.
